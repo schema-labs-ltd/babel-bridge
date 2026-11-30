@@ -1,6 +1,6 @@
 # Code review guidelines
 
-Automated and human reviewers (Codex, Copilot, Claude) follow this file when reviewing pull requests. It says what matters in this repository; [AGENTS.md](AGENTS.md) describes the project itself. Keep this file short, and when the same review comment keeps coming up, add it here.
+Automated and human reviewers (Codex, Claude) follow this file when reviewing pull requests. It says what matters in this repository; [AGENTS.md](AGENTS.md) describes the project itself. Keep this file short, and when the same review comment keeps coming up, add it here.
 
 ## What failure looks like here
 
