@@ -11,9 +11,9 @@
     "graph": "nx graph"
   },
   "devDependencies": {
-    "@nx/playwright": "24.0.2",
-    "@nx/storybook": "24.0.2",
-    "nx": "24.0.2",
+    "@nx/playwright": "24.1.0",
+    "@nx/storybook": "24.1.0",
+    "nx": "24.1.0",
     "prettier": "3.9.4"
   },
   "overrides": {
