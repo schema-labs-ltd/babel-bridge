@@ -1,40 +1,56 @@
 name: Deploy
 
-# Deploys the production Worker and container (apps/cloudflare) for each
-# commit on main once the CI workflow has passed for it. README.md ("Deploy on
-# Cloudflare") lists the secrets this needs.
+# Deploys the production server on AWS (apps/aws) for each commit on main once
+# the CI workflow has passed for it, or for the head of main when run by hand.
+# README.md ("Deploy on AWS") covers the setup. The job skips until the
+# AWS_DEPLOY_ROLE_ARN repository variable is set.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  id-token: write
 
 # One deploy at a time, and never cancel one halfway through. A newer commit's
 # run waits and replaces any older run still waiting.
 concurrency:
-  group: deploy-cloudflare
+  group: deploy-aws
   cancel-in-progress: false
 
+env:
+  AWS_REGION: eu-west-2
+  DEPLOY_PATH: /babel-bridge/production/deploy
+
 jobs:
-  cloudflare:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+  aws:
+    if: >-
+      vars.AWS_DEPLOY_ROLE_ARN != '' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Checkout the commit CI passed
+      - name: Pick the commit
+        id: commit
+        env:
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: echo "sha=${RUN_SHA:-$GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ steps.commit.outputs.sha }}
           fetch-depth: 0
 
       # Deploying an older commit after a newer one would roll production back.
       - name: Skip commits main has moved past
         id: latest
         env:
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          SHA: ${{ steps.commit.outputs.sha }}
         run: |
           git fetch --quiet origin main
           if [ "$(git rev-parse origin/main)" = "$SHA" ]; then
@@ -44,25 +60,119 @@ jobs:
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Set up Node
+      # Short-lived credentials through GitHub's OIDC. The role trusts only
+      # this repository's main branch (apps/aws/terraform/iam.tf).
+      - name: Sign in to AWS
         if: steps.latest.outputs.deploy == 'true'
-        uses: actions/setup-node@v4
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
 
-      - name: Install Nx
+      - name: Read the deploy settings
         if: steps.latest.outputs.deploy == 'true'
-        run: npm ci
+        id: settings
+        run: |
+          get() {
+            aws ssm get-parameter --name "$DEPLOY_PATH/$1" --query Parameter.Value --output text
+          }
+          {
+            echo "repository=$(get image-repository)"
+            echo "instance=$(get instance-id)"
+            echo "document=$(get restart-document)"
+            echo "url=$(get public-url)"
+          } >> "$GITHUB_OUTPUT"
 
-      # Wrangler builds the root Dockerfile with the runner's Docker, pushes it
-      # to Cloudflare's registry and uploads the Worker. The Durable Object
-      # then restarts the container on the new image.
-      - name: Deploy to Cloudflare
+      - name: Sign in to ECR
+        if: steps.latest.outputs.deploy == 'true'
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        if: steps.latest.outputs.deploy == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      # Tags are immutable, so a re-run for the same commit reuses the image.
+      - name: Check for an existing image
+        if: steps.latest.outputs.deploy == 'true'
+        id: image
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+          REPOSITORY: ${{ steps.settings.outputs.repository }}
+        run: |
+          if aws ecr describe-images --repository-name "${REPOSITORY#*/}" \
+            --image-ids "imageTag=$SHA" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push the image
+        if: steps.latest.outputs.deploy == 'true' && steps.image.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.settings.outputs.repository }}:${{ steps.commit.outputs.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The instance runs whatever tag SSM names, so the restart picks it up.
+      # If the new image does not become healthy, the previous tag goes back
+      # and the server restarts on it, so production is not left down.
+      - name: Restart the server on the new image
         if: steps.latest.outputs.deploy == 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
-        run: npx nx run cloudflare:deploy --outputStyle=stream -- --var "WA_GIT_COMMIT:$SHA"
+          SHA: ${{ steps.commit.outputs.sha }}
+          INSTANCE: ${{ steps.settings.outputs.instance }}
+          DOCUMENT: ${{ steps.settings.outputs.document }}
+        run: |
+          restart() {
+            local command_id status
+            aws ssm put-parameter --name "$DEPLOY_PATH/image-tag" --value "$1" --overwrite >/dev/null
+            command_id="$(aws ssm send-command --instance-ids "$INSTANCE" \
+              --document-name "$DOCUMENT" --comment "Deploy $1" \
+              --query Command.CommandId --output text)" || return 1
+            echo "Restarting on $1 (SSM command $command_id)"
+            for _ in $(seq 1 120); do
+              sleep 10
+              status="$(aws ssm get-command-invocation --command-id "$command_id" \
+                --instance-id "$INSTANCE" --query Status --output text 2>/dev/null || echo Pending)"
+              case "$status" in
+                Success) return 0 ;;
+                Pending | InProgress | Delayed) ;;
+                *)
+                  aws ssm get-command-invocation --command-id "$command_id" \
+                    --instance-id "$INSTANCE" --query StandardErrorContent --output text || true
+                  echo "The restart on $1 ended with status $status."
+                  return 1
+                  ;;
+              esac
+            done
+            echo "The restart on $1 did not finish within 20 minutes."
+            return 1
+          }
+
+          previous="$(aws ssm get-parameter --name "$DEPLOY_PATH/image-tag" \
+            --query Parameter.Value --output text)"
+          if restart "$SHA"; then
+            echo "The server is healthy on $SHA."
+            exit 0
+          fi
+          if [ "$previous" != none ] && [ "$previous" != "$SHA" ]; then
+            if restart "$previous"; then
+              echo "::error::$SHA did not become healthy; rolled back to $previous."
+            else
+              echo "::error::$SHA did not become healthy, and neither did $previous after rolling back."
+            fi
+          else
+            echo "::error::$SHA did not become healthy, and there is no earlier deploy to roll back to."
+          fi
+          exit 1
+
+      - name: Check the public URL
+        if: steps.latest.outputs.deploy == 'true'
+        env:
+          URL: ${{ steps.settings.outputs.url }}
+        run: curl --silent --show-error --fail --retry 6 --retry-all-errors --retry-delay 10 "$URL/api/health"

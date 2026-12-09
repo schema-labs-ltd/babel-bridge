@@ -2,7 +2,7 @@
 
 Small WhatsApp Web client with a local web UI, message history, translation, AI replies, and MCP access. Native apps for iPhone, iPad, Mac and Apple Watch live in [`apps/ios/`](apps/ios/README.md).
 
-Production runs on [Cloudflare Containers](https://developers.cloudflare.com/containers/) behind a Worker, with the WhatsApp session and message history backed up to R2. See [Deploy on Cloudflare](#deploy-on-cloudflare). Any host that runs one long-lived Docker container with a persistent `/data` volume works too.
+Production runs on AWS, defined in Terraform: one EC2 instance with the WhatsApp session and message history on an EBS volume, behind CloudFront. See [Deploy on AWS](#deploy-on-aws). Any host that runs one long-lived Docker container with a persistent `/data` volume works too.
 
 ## Architecture
 
@@ -88,7 +88,7 @@ all currently registered iPhones.
 Hosted deploy recommendation:
 
 - `WA_PASSWORD` is required on non-loopback hosts; startup fails without it
-- keep `/data` across restarts: a persistent volume, or the R2 backup the Cloudflare deploy uses
+- keep `/data` across restarts: a persistent volume, such as the EBS volume the AWS deploy uses
 - if `WA_PORT` is not set, the app uses the host's `PORT` when it sets one
 - MCP OAuth supports explicitly approved local clients and ChatGPT. Dynamic client
   registration accepts loopback HTTP/HTTPS callbacks and the documented HTTPS
@@ -158,7 +158,7 @@ cargo run
 
 ## Tests
 
-[Nx](https://nx.dev) runs the builds, tests and lint for every part of the repository, and caches the results so a rerun with unchanged inputs finishes in seconds. Deployable apps live in `apps/` (`server`, `wa-bridge`, `web`, `ios`, `cloudflare`), shared code in `libs/` (`web-extension`) and repository tooling in `tools/` (`tools-scripts`); each is an Nx project with its own `project.json`. The root holds the Cargo workspace and the npm workspaces, so one `npm ci` installs everything. CI runs the Go, Rust and web checks through Nx on every pull request (`.github/workflows/ci.yml`), and the `apple` workflow builds and tests the Apple apps when `apps/ios/` changes. Run the same steps locally with:
+[Nx](https://nx.dev) runs the builds, tests and lint for every part of the repository, and caches the results so a rerun with unchanged inputs finishes in seconds. Deployable apps live in `apps/` (`server`, `wa-bridge`, `web`, `ios`, `aws`), shared code in `libs/` (`web-extension`) and repository tooling in `tools/` (`tools-scripts`); each is an Nx project with its own `project.json`. The root holds the Cargo workspace and the npm workspaces, so one `npm ci` installs everything. CI runs the Go, Rust and web checks through Nx on every pull request (`.github/workflows/ci.yml`), and the `apple` workflow builds and tests the Apple apps when `apps/ios/` changes. Run the same steps locally with:
 
 ```bash
 make check             # every project's checks, as CI's go, rust and web jobs run them
@@ -170,41 +170,58 @@ npx nx graph           # the project graph
 
 The targets are `format-check`, `lint`, `typecheck`, `test`, `check` (the committed `chats.html` drift check), `e2e` and `build`. `make help` lists the rest. The Rust targets set `SKIP_GO_BUILD=1`, which stops `build.rs` from rebuilding the bridge when only Rust changed.
 
-## Deploy on Cloudflare
+## Deploy on AWS
 
-`apps/cloudflare/` runs the image from the root `Dockerfile` on Cloudflare Containers. A Worker passes every HTTP and websocket request, including `/api/health`, to one container, which holds the WhatsApp connection:
+[`apps/aws/`](apps/aws) defines production in Terraform, in `eu-west-2`:
 
-- **One container, always on.** A Durable Object named `primary` owns the only container. A cron trigger wakes it every minute and its alarm starts the container again if it stops, so it never sleeps.
-- **Data in R2.** The container disk does not survive a restart. The image's entrypoint ([`apps/cloudflare/container/entrypoint.sh`](apps/cloudflare/container/entrypoint.sh)) restores `/data` from the `babel-bridge-data` R2 bucket before the server starts, backs it up every five minutes when a file was written, added or removed (SQLite's online backup, so copies are consistent), and takes a last backup when the server stops. A crash loses at most the changes since the last backup; after one, WhatsApp may need a moment to re-establish encryption with some contacts. If the restore fails, the container exits rather than start empty, so a failed restore never overwrites the real backup. Backups are kept under `wa-data/backups/`: the six newest, plus the newest from at least a day before the current one. `wa-data/current` names the one restored; point it at an older key to roll back.
-- **Updates.** After a deploy that changes the image, or a change to a secret, the Durable Object stops the container with `SIGTERM` (final backup included) and starts the new one. WhatsApp reconnects without a new QR scan.
+- **One instance, always on.** An EC2 instance (Amazon Linux 2023, `t3.medium` by default) runs the image from the root `Dockerfile` under systemd. WhatsApp allows one session per linked device, so there is only ever one. If AWS's status checks fail, CloudWatch alarms reboot or recover it.
+- **Data on its own disk.** `/data` is an encrypted EBS volume that survives restarts, deploys and instance replacement, with daily snapshots kept for 14 days. Terraform refuses to destroy it.
+- **HTTPS through CloudFront, private behind it.** CloudFront serves the site and websockets on its own `*.cloudfront.net` name, or on a custom domain in Route 53 (`domain_name` and `route53_zone_id`). Nothing is cached. CloudFront reaches the server through a VPC origin and an internal load balancer, so traffic after CloudFront never crosses the public internet; the instance accepts connections only from that load balancer and has no SSH: use `aws ssm start-session --target <instance_id>`. CloudFront drops `Forwarded` and `X-Forwarded-Host` from requests, so clients cannot change the host the server uses in OAuth and MCP URLs.
+- **Slow responses.** CloudFront waits 60 seconds for each part of a response by default, and ChatGPT-plan AI requests can take up to 90. Ask AWS Support (Service Quotas, CloudFront, "Response timeout per origin") to raise it to 180, then set `-var origin_read_timeout=180`.
+- **Settings in SSM.** The server's secrets are SecureString parameters under `/babel-bridge/production/env/`, which never pass through Terraform state. Only the names listed in [`locals.tf`](apps/aws/terraform/locals.tf) reach the server.
+- **Deploys from `main`.** [`deploy.yml`](.github/workflows/deploy.yml) runs for each commit on `main` once `CI` has passed, skipping commits `main` has moved past. It assumes the `babel-bridge-github-deploy` role through GitHub's OIDC (no stored AWS keys), pushes the image to ECR tagged with the commit, records the tag in SSM and restarts the server, which stops with `SIGTERM` so SQLite is checkpointed. The job fails if the server is not healthy within ten minutes. Logs are in CloudWatch under `/babel-bridge/production/server`.
 
-One-time setup, with [Wrangler](https://developers.cloudflare.com/workers/wrangler/) signed in to the account (`npx wrangler login`), from `apps/cloudflare/`:
+The stack costs roughly 60 US dollars a month at list prices (the instance, the load balancer, the volumes and snapshots), plus CloudFront traffic.
 
-1. Create the bucket: `npx wrangler r2 bucket create babel-bridge-data`.
-2. Set the secrets, each with `npx wrangler secret put <NAME>`:
+One-time setup, with AWS credentials for the account and Terraform 1.10 or later:
+
+1. Create the state bucket: `terraform -chdir=apps/aws/bootstrap init && terraform -chdir=apps/aws/bootstrap apply`.
+2. Create the stack, passing the bucket from step 1:
+
+   ```bash
+   cd apps/aws/terraform
+   terraform init -backend-config="bucket=babel-bridge-tfstate-$(aws sts get-caller-identity --query Account --output text)"
+   terraform apply   # add -var domain_name=... -var route53_zone_id=... for a custom domain
+   ```
+
+3. Set the server's settings, each with `aws ssm put-parameter --region eu-west-2 --type SecureString --name /babel-bridge/production/env/<NAME> --value '<value>'`:
    - `WA_PASSWORD` (required)
    - `OPENAI_API_KEY` if you want AI features
    - `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` and `APNS_PRIVATE_KEY_BASE64` for iPhone push
-   - optionally `WA_DEFAULT_LANGUAGE`, `WA_OPENAI_DETECTION_MODEL`, `WA_OPENAI_TRANSLATION_MODEL`, `WA_OPENAI_HIGH_END_MODEL`, `WA_VERBOSE` and `WA_BACKUP_INTERVAL_SECONDS`
+   - optionally `WA_DEFAULT_LANGUAGE`, `WA_OPENAI_DETECTION_MODEL`, `WA_OPENAI_TRANSLATION_MODEL`, `WA_OPENAI_HIGH_END_MODEL` and `WA_VERBOSE`
 
-   Only these names reach the server ([`container-env.ts`](apps/cloudflare/src/container-env.ts)). Secrets set before the first deploy need the Worker to exist; run step 4 first if Wrangler asks.
+   A changed setting takes effect at the next deploy, or straight away with `aws ssm send-command --region eu-west-2 --document-name babel-bridge-restart --instance-ids <instance_id>`.
 
-3. In the GitHub repository, add the Actions secrets `CLOUDFLARE_API_TOKEN` (a token with Workers Scripts, Containers, Durable Objects and R2 edit rights for the account) and `CLOUDFLARE_ACCOUNT_ID`.
-4. Deploy. [`deploy.yml`](.github/workflows/deploy.yml) runs `npx nx run cloudflare:deploy` for each commit on `main` once the `CI` workflow has passed for it, skipping commits that `main` has already moved past. To deploy by hand, run the same command with Docker running. The Worker is served at `https://babel-bridge.<account>.workers.dev`; add a custom domain under the Worker's **Settings → Domains & Routes** if you want one.
-5. Open the site, sign in with `WA_PASSWORD` and scan the QR code.
+4. In the GitHub repository, add the Actions variable `AWS_DEPLOY_ROLE_ARN` with the `github_deploy_role_arn` output. Until it is set, the Deploy workflow skips.
+5. Deploy: run the `Deploy` workflow from the Actions tab (**Run workflow** deploys the head of `main`), or merge to `main`.
+6. Open the `public_url` output, sign in with `WA_PASSWORD` and scan the QR code, or restore existing data first as below.
 
-To keep the chats and WhatsApp session from an existing server (for example a Railway volume) instead of scanning again, seed the bucket before the first deploy. Stop the old server so the SQLite files are consistent, copy its data directory, then from `apps/cloudflare/`:
+### Moving the data from Cloudflare
 
-```bash
-tar -czf seed.tar.gz -C path/to/old-data .
-npx wrangler r2 object put --remote babel-bridge-data/wa-data/backups/2026-01-01T00-00-00-000Z.tar.gz --file seed.tar.gz
-printf 'wa-data/backups/2026-01-01T00-00-00-000Z.tar.gz' > current
-npx wrangler r2 object put --remote babel-bridge-data/wa-data/current --file current
-```
+To keep the chats and WhatsApp session that the old Cloudflare deploy holds in R2, instead of scanning again, after step 4 above:
 
-Keep the key in the `wa-data/backups/<time>.tar.gz` form shown (any past time works); the container refuses to start from a pointer to any other key. Keep the old server stopped once the container has started, because one WhatsApp session cannot run in two places.
+1. Stop the Cloudflare server so it cannot hold the session any more: `npx wrangler delete --name babel-bridge`. The container takes a final backup when it is stopped; the copy in R2 can still miss up to five minutes of changes, which WhatsApp mostly re-delivers when the session reconnects.
+2. Download the backup that `wa-data/current` points to:
 
-`CONTAINER_INSTANCE` in [`wrangler.jsonc`](apps/cloudflare/wrangler.jsonc) sets the instance size (`standard-1` by default: half a vCPU, 4 GiB memory, 8 GB disk). Logs are in the Worker's **Observability** tab in the Cloudflare dashboard.
+   ```bash
+   npx wrangler r2 object get --remote babel-bridge-data/wa-data/current --file current
+   npx wrangler r2 object get --remote "babel-bridge-data/$(cat current)" --file backup.tar.gz
+   ```
+
+3. Restore it onto the instance: `apps/aws/scripts/restore-data.sh backup.tar.gz`. The script stops the server, moves any data already there to `/srv/babel-bridge/previous-<time>/`, unpacks the archive into `/data` and starts the server again.
+4. Check the site, then point the apps at the new `public_url` if it changed. Once AWS is working, delete the `babel-bridge-data` R2 bucket and the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
+
+The same script restores any `.tar.gz` of a data directory, for example from an EBS snapshot. To roll back a deploy without a revert commit, set the SSM parameter `/babel-bridge/production/deploy/image-tag` to the SHA of an earlier commit whose image is still in ECR (the 30 newest are kept) and run the restart command above. The next deploy from `main` moves forward again.
 
 ## Run With Docker
 
@@ -217,7 +234,7 @@ docker build -t whatsapp-translator .
 Run:
 
 ```bash
-docker run --rm -it \
+docker run --rm -it --init \
   -p 3000:3000 \
   -v whatsapp-translator-data:/data \
   -e WA_WEB=true \
