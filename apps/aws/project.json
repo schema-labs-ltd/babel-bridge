@@ -1,0 +1,41 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "aws",
+  "projectType": "application",
+  "sourceRoot": "apps/aws/terraform",
+  "tags": ["type:app", "lang:hcl"],
+  "namedInputs": {
+    "terraform": [
+      "{projectRoot}/**/*.tf",
+      "{projectRoot}/**/*.tftest.hcl",
+      "{projectRoot}/**/*.tftpl",
+      "{projectRoot}/**/.terraform.lock.hcl",
+      "{projectRoot}/scripts/*.sh"
+    ]
+  },
+  "targets": {
+    "format-check": {
+      "command": "terraform fmt -check -recursive -diff apps/aws",
+      "inputs": ["terraform"]
+    },
+    "format": {
+      "command": "terraform fmt -recursive apps/aws",
+      "cache": false
+    },
+    "lint": {
+      "command": "for dir in terraform bootstrap; do terraform -chdir=$dir init -backend=false -input=false -lockfile=readonly >/dev/null && terraform -chdir=$dir validate || exit 1; done; for script in scripts/*.sh; do bash -n $script || exit 1; done",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "inputs": ["terraform"]
+    },
+    "test": {
+      "command": "terraform -chdir=terraform init -backend=false -input=false -lockfile=readonly >/dev/null && terraform -chdir=terraform test",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "inputs": ["terraform"],
+      "dependsOn": ["lint"]
+    }
+  }
+}

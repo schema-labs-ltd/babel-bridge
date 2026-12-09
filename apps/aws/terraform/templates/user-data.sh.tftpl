@@ -1,0 +1,79 @@
+#!/bin/bash
+# Boot script for the babel-bridge server instance (apps/aws/terraform).
+# cloud-init runs it once, when the instance is first created. It installs
+# Docker, then writes and enables three systemd units:
+#
+#   ${name}-data.service  waits for the data volume, formats it the first
+#                         time only, and mounts it at ${mount_point}
+#   ${name}.service       runs the server image with /data on that volume
+#
+# A changed version of this file replaces the instance (the data volume is
+# kept), so the instance never runs a mix of old and new setup.
+set -euxo pipefail
+
+dnf install -y docker jq
+systemctl enable --now docker
+
+cat >/etc/${name}.env <<'CONF'
+REGION=${region}
+NAME=${name}
+DATA_VOLUME_ID=${data_volume_id}
+MOUNT_POINT=${mount_point}
+ENV_PATH=${env_path}
+IMAGE_TAG_PARAM=${image_tag_param}
+IMAGE_REPOSITORY=${image_repository}
+LOG_GROUP=${log_group}
+SERVER_PORT=${server_port}
+ENV_ALLOWLIST="${env_allowlist}"
+CONF
+
+cat >/usr/local/bin/${name}-mount-data <<'SCRIPT'
+${mount_script}
+SCRIPT
+
+cat >/usr/local/bin/${name}-run <<'SCRIPT'
+${run_script}
+SCRIPT
+
+chmod 0755 /usr/local/bin/${name}-mount-data /usr/local/bin/${name}-run
+
+cat >/etc/systemd/system/${name}-data.service <<'UNIT'
+[Unit]
+Description=Mount the ${name} data volume
+Before=${name}.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/${name}.env
+ExecStart=/usr/local/bin/${name}-mount-data
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+cat >/etc/systemd/system/${name}.service <<'UNIT'
+[Unit]
+Description=${name} server
+Requires=docker.service ${name}-data.service
+After=docker.service ${name}-data.service network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/${name}.env
+ExecStartPre=-/usr/bin/docker rm --force ${name}
+ExecStart=/usr/local/bin/${name}-run
+# The server checkpoints SQLite and closes the WhatsApp connection on SIGTERM.
+ExecStop=/usr/bin/docker stop --time 60 ${name}
+TimeoutStopSec=90
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable ${name}-data.service ${name}.service
+systemctl start --no-block ${name}.service

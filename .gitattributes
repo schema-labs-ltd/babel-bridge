@@ -5,4 +5,5 @@ package-lock.json linguist-generated
 apps/wa-bridge/go.sum linguist-generated
 libs/web-extension/dist/** linguist-generated
 *.pbxproj linguist-generated
+**/.terraform.lock.hcl linguist-generated
 *.xcassets/** linguist-generated

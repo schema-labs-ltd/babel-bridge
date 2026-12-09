@@ -127,7 +127,7 @@ const HIGH_RISK_EXAMPLES = {
   "**/Package.resolved": "apps/ios/Package.resolved",
   "**/Dockerfile": "Dockerfile",
   ".dockerignore": ".dockerignore",
-  "apps/cloudflare/**": "apps/cloudflare/wrangler.jsonc",
+  "apps/aws/**": "apps/aws/terraform/iam.tf",
   "**/.env*": ".env.example",
   "apps/server/src/storage/schema.rs": "apps/server/src/storage/schema.rs",
   "apps/server/src/storage/schema/**":

@@ -52,12 +52,8 @@ COPY --from=rust-builder /build/target/release/whatsapp-translator /app/whatsapp
 # Copy web frontend
 COPY apps/web/public/ /app/web/public/
 
-# Runs the server. On Cloudflare Containers it also restores and backs up
-# /data through R2; elsewhere it starts the server directly.
-COPY apps/cloudflare/container/entrypoint.sh /app/entrypoint.sh
-
 # Make binaries executable
-RUN chmod +x /app/wa-bridge /app/whatsapp-translator /app/entrypoint.sh
+RUN chmod +x /app/wa-bridge /app/whatsapp-translator
 
 # Environment variables with defaults
 # WA_VERBOSE - Enable verbose logging (true/false)
@@ -84,7 +80,8 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD port="${WA_PORT:-${PORT:-3000}}"; curl -f "http://localhost:${port}/api/health" || exit 1
 
-# Note: For persistent data (WhatsApp session), mount a volume to /data.
-# On Cloudflare, the entrypoint keeps /data in R2 instead.
+# Note: For persistent data (WhatsApp session), mount a volume to /data. On
+# AWS (apps/aws) /data is an EBS volume. Run with --init so the bridge and
+# ffmpeg child processes are reaped.
 
-ENTRYPOINT ["/app/entrypoint.sh"]
+ENTRYPOINT ["/app/whatsapp-translator"]
