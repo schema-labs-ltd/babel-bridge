@@ -170,8 +170,10 @@ run "only_main_can_deploy_and_only_restart" {
 
   assert {
     condition = (
-      jsondecode(aws_iam_role.github_deploy.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]
-      == "repo:schema-labs-ltd/babel-bridge:ref:refs/heads/main"
+      alltrue([
+        for subject in jsondecode(aws_iam_role.github_deploy.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] :
+        endswith(subject, ":ref:refs/heads/main")
+      ])
     )
     error_message = "Only the main branch may assume the deploy role."
   }

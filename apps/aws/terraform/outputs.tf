@@ -23,7 +23,7 @@ output "ecr_repository_url" {
 }
 
 output "github_deploy_role_arn" {
-  description = "Set as the AWS_DEPLOY_ROLE_ARN repository variable in GitHub."
+  description = "The role the Deploy workflow assumes."
   value       = aws_iam_role.github_deploy.arn
 }
 
