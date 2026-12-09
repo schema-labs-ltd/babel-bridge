@@ -23,9 +23,12 @@ if ! terraform version 2>/dev/null | grep -q "v$TERRAFORM_VERSION"; then
   echo "Installing Terraform $TERRAFORM_VERSION for apps/aws"
   if [ "$(id -u)" = 0 ]; then sudo_cmd=""; else sudo_cmd="sudo -n"; fi
   tmp="$(mktemp -d)"
-  if curl -fsSL -o "$tmp/terraform.zip" \
-    "https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION/terraform_${TERRAFORM_VERSION}_linux_amd64.zip" \
-    && unzip -q -o "$tmp/terraform.zip" -d "$tmp" \
+  base="https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION"
+  zip="terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+  if curl -fsSL -o "$tmp/$zip" "$base/$zip" \
+    && curl -fsSL -o "$tmp/SHA256SUMS" "$base/terraform_${TERRAFORM_VERSION}_SHA256SUMS" \
+    && (cd "$tmp" && sha256sum --check --ignore-missing --quiet SHA256SUMS) \
+    && unzip -q -o "$tmp/$zip" -d "$tmp" \
     && $sudo_cmd install -m 0755 "$tmp/terraform" /usr/local/bin/terraform; then
     :
   else

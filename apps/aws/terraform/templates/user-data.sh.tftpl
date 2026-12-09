@@ -1,7 +1,7 @@
 #!/bin/bash
 # Boot script for the babel-bridge server instance (apps/aws/terraform).
 # cloud-init runs it once, when the instance is first created. It installs
-# Docker, then writes and enables three systemd units:
+# Docker, then writes and enables two systemd units:
 #
 #   ${name}-data.service  waits for the data volume, formats it the first
 #                         time only, and mounts it at ${mount_point}

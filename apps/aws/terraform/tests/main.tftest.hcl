@@ -21,6 +21,15 @@ mock_provider "aws" {
   mock_resource "aws_s3_bucket" {
     defaults = { arn = "arn:aws:s3:::babel-bridge-transfer-123456789012" }
   }
+  mock_resource "aws_lb" {
+    defaults = {
+      arn      = "arn:aws:elasticloadbalancing:eu-west-2:123456789012:loadbalancer/app/babel-bridge/0123456789abcdef"
+      dns_name = "internal-babel-bridge-123.eu-west-2.elb.amazonaws.com"
+    }
+  }
+  mock_resource "aws_lb_target_group" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:eu-west-2:123456789012:targetgroup/babel-bridge/0123456789abcdef" }
+  }
   mock_resource "aws_ebs_volume" {
     defaults = { id = "vol-0123456789abcdef0" }
   }
@@ -82,17 +91,53 @@ run "only_cloudfront_reaches_the_server" {
 
   assert {
     condition = (
-      aws_vpc_security_group_ingress_rule.server_from_cloudfront.prefix_list_id == "pl-93a247fa"
-      && aws_vpc_security_group_ingress_rule.server_from_cloudfront.from_port == 3000
-      && aws_vpc_security_group_ingress_rule.server_from_cloudfront.to_port == 3000
-      && aws_vpc_security_group_ingress_rule.server_from_cloudfront.cidr_ipv4 == null
+      aws_vpc_security_group_ingress_rule.load_balancer_from_cloudfront.prefix_list_id == "pl-93a247fa"
+      && aws_vpc_security_group_ingress_rule.load_balancer_from_cloudfront.cidr_ipv4 == null
     )
-    error_message = "The only inbound rule is port 3000 from CloudFront's prefix list."
+    error_message = "Only CloudFront reaches the load balancer."
+  }
+
+  assert {
+    condition     = aws_lb.server.internal && alltrue([for subnet in aws_lb.server.subnets : contains(aws_subnet.private[*].id, subnet)])
+    error_message = "The load balancer is internal, in the private subnets."
+  }
+
+  assert {
+    condition     = length([for route in aws_route_table.private.route : route if route.gateway_id != null && route.gateway_id != ""]) == 0
+    error_message = "The private subnets have no route to the internet."
+  }
+
+  assert {
+    condition = (
+      aws_vpc_security_group_ingress_rule.server_from_load_balancer.referenced_security_group_id == aws_security_group.load_balancer.id
+      && aws_vpc_security_group_ingress_rule.server_from_load_balancer.from_port == 3000
+    )
+    error_message = "The server takes inbound traffic from the load balancer only."
+  }
+
+  assert {
+    condition     = one(aws_cloudfront_distribution.site.origin).vpc_origin_config[0].vpc_origin_id == aws_cloudfront_vpc_origin.server.id
+    error_message = "CloudFront reaches the server through the VPC origin."
   }
 
   assert {
     condition     = one(aws_instance.server.metadata_options).http_tokens == "required"
     error_message = "IMDSv2 must be required."
+  }
+}
+
+run "clients_cannot_override_the_host" {
+  command = apply
+
+  assert {
+    condition = (
+      one(aws_cloudfront_origin_request_policy.server.headers_config).header_behavior == "allExcept"
+      && length(setintersection(
+        toset(one(one(aws_cloudfront_origin_request_policy.server.headers_config).headers).items),
+        toset(["Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto"])
+      )) == 3
+    )
+    error_message = "Forwarded, X-Forwarded-Host and X-Forwarded-Proto never reach the server."
   }
 }
 

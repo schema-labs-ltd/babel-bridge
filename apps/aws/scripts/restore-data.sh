@@ -57,8 +57,25 @@ command_id="$(aws ssm send-command --region "$region" \
 	--parameters "$params" \
 	--query Command.CommandId --output text)"
 
-aws ssm wait command-executed --region "$region" \
-	--command-id "$command_id" --instance-id "$instance" || true
+# Large archives take a while to download and unpack, so wait until the
+# command has finished, however long that takes.
+while :; do
+	sleep 10
+	status="$(aws ssm get-command-invocation --region "$region" \
+		--command-id "$command_id" --instance-id "$instance" \
+		--query Status --output text 2>/dev/null || echo Pending)"
+	case "$status" in
+	Pending | InProgress | Delayed) echo "  $status" ;;
+	*) break ;;
+	esac
+done
+
 aws ssm get-command-invocation --region "$region" \
 	--command-id "$command_id" --instance-id "$instance" \
-	--query '[Status, StandardOutputContent, StandardErrorContent]' --output text
+	--query '[StandardOutputContent, StandardErrorContent]' --output text
+if [ "$status" != Success ]; then
+	echo "The restore ended with status $status. The server may be stopped; check" >&2
+	echo "it with: aws ssm start-session --target $instance" >&2
+	exit 1
+fi
+echo "Restore complete."

@@ -56,21 +56,11 @@ resource "aws_instance" "server" {
   tags = { Name = var.name }
 
   lifecycle {
-    # A new Amazon Linux release should not replace the running server.
-    # Set ami_id, or taint the instance, to move to a newer AMI.
+    # A new Amazon Linux release, or a changed ami_id, does not replace the
+    # running server. To move to a newer AMI, run
+    # terraform apply -replace=aws_instance.server (the data volume is kept).
     ignore_changes = [ami]
   }
-}
-
-# A fixed public address, so CloudFront's origin name never changes.
-resource "aws_eip" "server" {
-  domain = "vpc"
-  tags   = { Name = var.name }
-}
-
-resource "aws_eip_association" "server" {
-  instance_id   = aws_instance.server.id
-  allocation_id = aws_eip.server.id
 }
 
 # Restarts the instance on new hardware if AWS's own checks fail.

@@ -1,14 +1,49 @@
 # CloudFront gives the server HTTPS (including websockets) on its own
 # *.cloudfront.net name, or on var.domain_name. Nothing is cached: every
-# request, with all its headers, goes to the instance. The server builds its
-# OAuth and MCP URLs from the Host header, so the viewer's Host is forwarded.
+# request goes through a VPC origin to the internal load balancer.
+#
+# The server builds its OAuth and MCP URLs from the Host header, so the
+# viewer's Host is forwarded. axum reads Forwarded and X-Forwarded-Host before
+# Host, so those are never passed on: a client cannot pick the host the server
+# believes it is serving.
 
 data "aws_cloudfront_cache_policy" "disabled" {
   name = "Managed-CachingDisabled"
 }
 
-data "aws_cloudfront_origin_request_policy" "all_viewer" {
-  name = "Managed-AllViewer"
+resource "aws_cloudfront_origin_request_policy" "server" {
+  name    = "${var.name}-server"
+  comment = "Every viewer header except the ones that override Host"
+
+  headers_config {
+    header_behavior = "allExcept"
+    headers {
+      items = ["Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-Port", "X-Original-Host"]
+    }
+  }
+
+  cookies_config {
+    cookie_behavior = "all"
+  }
+
+  query_strings_config {
+    query_string_behavior = "all"
+  }
+}
+
+resource "aws_cloudfront_vpc_origin" "server" {
+  vpc_origin_endpoint_config {
+    name                   = var.name
+    arn                    = aws_lb.server.arn
+    http_port              = 80
+    https_port             = 443
+    origin_protocol_policy = "http-only"
+
+    origin_ssl_protocols {
+      items    = ["TLSv1.2"]
+      quantity = 1
+    }
+  }
 }
 
 resource "aws_cloudfront_distribution" "site" {
@@ -21,14 +56,11 @@ resource "aws_cloudfront_distribution" "site" {
 
   origin {
     origin_id   = "server"
-    domain_name = aws_eip.server.public_dns
+    domain_name = aws_lb.server.dns_name
 
-    custom_origin_config {
-      http_port                = local.server_port
-      https_port               = 443
-      origin_protocol_policy   = "http-only"
-      origin_ssl_protocols     = ["TLSv1.2"]
-      origin_read_timeout      = 60
+    vpc_origin_config {
+      vpc_origin_id            = aws_cloudfront_vpc_origin.server.id
+      origin_read_timeout      = var.origin_read_timeout
       origin_keepalive_timeout = 5
     }
   }
@@ -40,7 +72,7 @@ resource "aws_cloudfront_distribution" "site" {
     cached_methods           = ["GET", "HEAD"]
     compress                 = true
     cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    origin_request_policy_id = aws_cloudfront_origin_request_policy.server.id
   }
 
   restrictions {

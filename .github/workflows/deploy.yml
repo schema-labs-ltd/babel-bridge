@@ -119,6 +119,8 @@ jobs:
           cache-to: type=gha,mode=max
 
       # The instance runs whatever tag SSM names, so the restart picks it up.
+      # If the new image does not become healthy, the previous tag goes back
+      # and the server restarts on it, so production is not left down.
       - name: Restart the server on the new image
         if: steps.latest.outputs.deploy == 'true'
         env:
@@ -126,27 +128,47 @@ jobs:
           INSTANCE: ${{ steps.settings.outputs.instance }}
           DOCUMENT: ${{ steps.settings.outputs.document }}
         run: |
-          aws ssm put-parameter --name "$DEPLOY_PATH/image-tag" --value "$SHA" --overwrite >/dev/null
-          command_id="$(aws ssm send-command --instance-ids "$INSTANCE" \
-            --document-name "$DOCUMENT" --comment "Deploy $SHA" \
-            --query Command.CommandId --output text)"
-          echo "SSM command $command_id"
-          for _ in $(seq 1 120); do
-            sleep 10
-            status="$(aws ssm get-command-invocation --command-id "$command_id" \
-              --instance-id "$INSTANCE" --query Status --output text 2>/dev/null || echo Pending)"
-            case "$status" in
-              Success) echo "The server is healthy on $SHA."; exit 0 ;;
-              Pending | InProgress | Delayed) ;;
-              *)
-                aws ssm get-command-invocation --command-id "$command_id" \
-                  --instance-id "$INSTANCE" --query StandardErrorContent --output text || true
-                echo "::error::The restart ended with status $status."
-                exit 1
-                ;;
-            esac
-          done
-          echo "::error::The restart did not finish within 20 minutes."
+          restart() {
+            local command_id status
+            aws ssm put-parameter --name "$DEPLOY_PATH/image-tag" --value "$1" --overwrite >/dev/null
+            command_id="$(aws ssm send-command --instance-ids "$INSTANCE" \
+              --document-name "$DOCUMENT" --comment "Deploy $1" \
+              --query Command.CommandId --output text)" || return 1
+            echo "Restarting on $1 (SSM command $command_id)"
+            for _ in $(seq 1 120); do
+              sleep 10
+              status="$(aws ssm get-command-invocation --command-id "$command_id" \
+                --instance-id "$INSTANCE" --query Status --output text 2>/dev/null || echo Pending)"
+              case "$status" in
+                Success) return 0 ;;
+                Pending | InProgress | Delayed) ;;
+                *)
+                  aws ssm get-command-invocation --command-id "$command_id" \
+                    --instance-id "$INSTANCE" --query StandardErrorContent --output text || true
+                  echo "The restart on $1 ended with status $status."
+                  return 1
+                  ;;
+              esac
+            done
+            echo "The restart on $1 did not finish within 20 minutes."
+            return 1
+          }
+
+          previous="$(aws ssm get-parameter --name "$DEPLOY_PATH/image-tag" \
+            --query Parameter.Value --output text)"
+          if restart "$SHA"; then
+            echo "The server is healthy on $SHA."
+            exit 0
+          fi
+          if [ "$previous" != none ] && [ "$previous" != "$SHA" ]; then
+            if restart "$previous"; then
+              echo "::error::$SHA did not become healthy; rolled back to $previous."
+            else
+              echo "::error::$SHA did not become healthy, and neither did $previous after rolling back."
+            fi
+          else
+            echo "::error::$SHA did not become healthy, and there is no earlier deploy to roll back to."
+          fi
           exit 1
 
       - name: Check the public URL

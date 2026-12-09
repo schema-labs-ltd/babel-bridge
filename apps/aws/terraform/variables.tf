@@ -23,7 +23,7 @@ variable "instance_type" {
 }
 
 variable "ami_id" {
-  description = "AMI to launch. Empty uses the latest Amazon Linux 2023 x86_64 at the time the instance is first created; later AMI releases do not replace the instance."
+  description = "AMI to launch. Empty uses the latest Amazon Linux 2023 x86_64. Only used when the instance is created or replaced (terraform apply -replace=aws_instance.server)."
   type        = string
   default     = ""
 }
@@ -67,4 +67,15 @@ variable "vpc_cidr" {
   description = "CIDR block of the VPC."
   type        = string
   default     = "10.42.0.0/16"
+}
+
+variable "origin_read_timeout" {
+  description = "Seconds CloudFront waits for each part of a response. Above 60 needs a raised 'Response timeout per origin' quota; ChatGPT-plan AI requests can take 90 seconds, so 180 is recommended once the quota allows it."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.origin_read_timeout >= 1 && var.origin_read_timeout <= 180
+    error_message = "origin_read_timeout must be between 1 and 180 seconds."
+  }
 }

@@ -21,6 +21,15 @@ aws ecr get-login-password --region "$REGION" |
 	docker login --username AWS --password-stdin "$registry" >/dev/null
 docker pull --quiet "$IMAGE_REPOSITORY:$tag"
 
+# Keep the running image and the two newest others (for a quick rollback);
+# remove older ones so deploys never fill the root volume.
+docker images "$IMAGE_REPOSITORY" --format '{{.Tag}}' |
+	{ grep -vxF "$tag" || true; } | tail -n +3 |
+	while read -r old; do
+		docker rmi "$IMAGE_REPOSITORY:$old" >/dev/null || true
+	done
+docker image prune --force >/dev/null || true
+
 # The env file lives in /run (memory only) and only root can read it.
 env_file="/run/$NAME/server.env"
 install -d -m 0700 "/run/$NAME"
