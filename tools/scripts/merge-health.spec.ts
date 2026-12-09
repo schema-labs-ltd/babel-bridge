@@ -6,7 +6,6 @@ import {
   isRevert,
   median,
   reviewRounds,
-  riskOf,
   summarise,
 } from "./merge-health.mjs";
 
@@ -26,7 +25,6 @@ const pr = (
   number: number,
   overrides: Partial<{
     title: string;
-    labels: { name: string }[];
     hours: number;
     rounds: number;
   }> = {},
@@ -35,7 +33,6 @@ const pr = (
   return {
     number,
     title: overrides.title ?? `feat: change ${number}`,
-    labels: overrides.labels ?? [],
     created_at: new Date(created).toISOString(),
     merged_at: new Date(
       created + (overrides.hours ?? 1) * 3_600_000,
@@ -43,16 +40,6 @@ const pr = (
     rounds: overrides.rounds ?? 1,
   };
 };
-
-test("reads the risk label and prefers the highest when several are set", () => {
-  assert.equal(riskOf([{ name: "risk:low" }]), "risk:low");
-  assert.equal(
-    riskOf([{ name: "risk:low" }, { name: "risk:high" }]),
-    "risk:high",
-  );
-  assert.equal(riskOf([{ name: "bug" }]), null);
-  assert.equal(riskOf([{ name: "risk:standard" }]), "risk:medium");
-});
 
 test("spots reverts by their title", () => {
   assert.equal(isRevert('Revert "feat(web): add topics"'), true);
@@ -92,19 +79,13 @@ test("counts a clean Codex run from its summary comment", () => {
 
 test("summarises the week and lists PRs over three rounds, worst first", () => {
   const summary = summarise([
-    pr(1, { labels: [{ name: "risk:low" }], hours: 2, rounds: 1 }),
-    pr(2, { labels: [{ name: "risk:high" }], hours: 10, rounds: 5 }),
+    pr(1, { hours: 2, rounds: 1 }),
+    pr(2, { hours: 10, rounds: 5 }),
     pr(3, { title: 'Revert "feat: change 1"', hours: 1, rounds: 0 }),
-    pr(4, { labels: [{ name: "risk:medium" }], hours: 4, rounds: 4 }),
+    pr(4, { hours: 4, rounds: 4 }),
   ]);
 
   assert.equal(summary.merged, 4);
-  assert.deepEqual(summary.byRisk, {
-    "risk:low": 1,
-    "risk:medium": 1,
-    "risk:high": 1,
-    unlabelled: 1,
-  });
   assert.deepEqual(
     summary.reverts.map((p) => p.number),
     [3],

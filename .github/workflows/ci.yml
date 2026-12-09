@@ -176,7 +176,7 @@ jobs:
       - name: Test frontend
         run: npx nx run web:test --outputStyle=stream
 
-      - name: Test the risk tier and merge health scripts
+      - name: Test the merge health script
         run: npx nx run tools-scripts:test --outputStyle=stream
 
       # The production infrastructure (apps/aws). The tests plan and apply
