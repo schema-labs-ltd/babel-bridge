@@ -16,6 +16,12 @@ variable "github_repository" {
   default     = "schema-labs-ltd/babel-bridge"
 }
 
+variable "github_repository_ids" {
+  description = "The same repository in GitHub's immutable OIDC subject form (owner@owner-id/name@repo-id), which some organisations' tokens use."
+  type        = string
+  default     = "schema-labs-ltd@262793818/babel-bridge@1138257735"
+}
+
 variable "instance_type" {
   description = "EC2 instance type. The image is built for x86_64, so use an x86 type. t3.medium has 2 vCPUs and 4 GiB, like the old Cloudflare standard-1."
   type        = string

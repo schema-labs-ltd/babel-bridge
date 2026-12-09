@@ -178,50 +178,47 @@ The targets are `format-check`, `lint`, `typecheck`, `test`, `check` (the commit
 - **Data on its own disk.** `/data` is an encrypted EBS volume that survives restarts, deploys and instance replacement, with daily snapshots kept for 14 days. Terraform refuses to destroy it.
 - **HTTPS through CloudFront, private behind it.** CloudFront serves the site and websockets on its own `*.cloudfront.net` name, or on a custom domain in Route 53 (`domain_name` and `route53_zone_id`). Nothing is cached. CloudFront reaches the server through a VPC origin and an internal load balancer, so traffic after CloudFront never crosses the public internet; the instance accepts connections only from that load balancer and has no SSH: use `aws ssm start-session --target <instance_id>`. CloudFront drops `Forwarded` and `X-Forwarded-Host` from requests, so clients cannot change the host the server uses in OAuth and MCP URLs.
 - **Slow responses.** CloudFront waits 60 seconds for each part of a response by default, and ChatGPT-plan AI requests can take up to 90. Ask AWS Support (Service Quotas, CloudFront, "Response timeout per origin") to raise it to 180, then set `-var origin_read_timeout=180`.
-- **Settings in SSM.** The server's secrets are SecureString parameters under `/babel-bridge/production/env/`, which never pass through Terraform state. Only the names listed in [`locals.tf`](apps/aws/terraform/locals.tf) reach the server.
-- **Deploys from `main`.** [`deploy.yml`](.github/workflows/deploy.yml) runs for each commit on `main` once `CI` has passed, skipping commits `main` has moved past. It assumes the `babel-bridge-github-deploy` role through GitHub's OIDC (no stored AWS keys), pushes the image to ECR tagged with the commit, records the tag in SSM and restarts the server, which stops with `SIGTERM` so SQLite is checkpointed. The job fails if the server is not healthy within ten minutes. Logs are in CloudWatch under `/babel-bridge/production/server`.
+- **Settings in SSM.** The server's secrets are SecureString parameters under `/babel-bridge/production/env/`, copied there from GitHub Actions secrets, so they never pass through Terraform state. Only the names listed in [`locals.tf`](apps/aws/terraform/locals.tf) reach the server.
+- **Deploys from `main`.** [`deploy.yml`](.github/workflows/deploy.yml) runs for each commit on `main` once `CI` has passed, skipping commits `main` has moved past. It runs again after each Terraform apply, and assumes the `babel-bridge-github-deploy` role through GitHub's OIDC (no stored AWS keys), pushes the image to ECR tagged with the commit, records the tag in SSM and restarts the server, which stops with `SIGTERM` so SQLite is checkpointed. The job fails if the server is not healthy within ten minutes. Logs are in CloudWatch under `/babel-bridge/production/server`.
 
 The stack costs roughly 60 US dollars a month at list prices (the instance, the load balancer, the volumes and snapshots), plus CloudFront traffic.
 
-One-time setup, with AWS credentials for the account and Terraform 1.10 or later:
+Everything runs through GitHub Actions with short-lived OIDC credentials, so no AWS keys are stored anywhere. [`terraform.yml`](.github/workflows/terraform.yml) plans the stack on pull requests that change `apps/aws/` and applies it when they merge to `main`. It also copies the server's settings from Actions secrets into SSM, so they never pass through Terraform state.
 
-1. Create the state bucket: `terraform -chdir=apps/aws/bootstrap init && terraform -chdir=apps/aws/bootstrap apply`.
-2. Create the stack, passing the bucket from step 1:
+One-time setup:
+
+1. **Bootstrap, once, with your own AWS access.** [`apps/aws/bootstrap`](apps/aws/bootstrap/main.tf) creates the state bucket and the two roles the Terraform workflow assumes: `babel-bridge-github-terraform` (main only, administrator) and `babel-bridge-github-terraform-plan` (pull requests, read-only). The quickest way is [AWS CloudShell](https://console.aws.amazon.com/cloudshell/home?region=eu-west-2) in the account, which needs no keys:
 
    ```bash
-   cd apps/aws/terraform
-   terraform init -backend-config="bucket=babel-bridge-tfstate-$(aws sts get-caller-identity --query Account --output text)"
-   terraform apply   # add -var domain_name=... -var route53_zone_id=... for a custom domain
+   sudo dnf install -y dnf-plugins-core && sudo dnf config-manager --add-repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo && sudo dnf install -y terraform
+   git clone https://github.com/schema-labs-ltd/babel-bridge && cd babel-bridge/apps/aws/bootstrap
+   terraform init && terraform apply
    ```
 
-3. Set the server's settings, each with `aws ssm put-parameter --region eu-west-2 --type SecureString --name /babel-bridge/production/env/<NAME> --value '<value>'`:
+2. **Add the server's settings** as GitHub Actions secrets (Settings → Secrets and variables → Actions) with these names:
    - `WA_PASSWORD` (required)
    - `OPENAI_API_KEY` if you want AI features
    - `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` and `APNS_PRIVATE_KEY_BASE64` for iPhone push
    - optionally `WA_DEFAULT_LANGUAGE`, `WA_OPENAI_DETECTION_MODEL`, `WA_OPENAI_TRANSLATION_MODEL`, `WA_OPENAI_HIGH_END_MODEL` and `WA_VERBOSE`
 
-   A changed setting takes effect at the next deploy, or straight away with `aws ssm send-command --region eu-west-2 --document-name babel-bridge-restart --instance-ids <instance_id>`.
+   The Terraform workflow writes each one that is set to `/babel-bridge/production/env/<NAME>` as a SecureString, and leaves the others alone. A changed secret reaches the server after the next Terraform run and deploy.
 
-4. In the GitHub repository, add the Actions variable `AWS_DEPLOY_ROLE_ARN` with the `github_deploy_role_arn` output. Until it is set, the Deploy workflow skips.
-5. Deploy: run the `Deploy` workflow from the Actions tab (**Run workflow** deploys the head of `main`), or merge to `main`.
-6. Open the `public_url` output, sign in with `WA_PASSWORD` and scan the QR code, or restore existing data first as below.
+3. **Run the `Terraform` workflow** from the Actions tab (**Run workflow** on `main`). It creates the stack; when it finishes, the `Deploy` workflow builds the image and starts the server. The run's log ends with the `public_url` output.
+4. Open the `public_url`, sign in with `WA_PASSWORD` and scan the QR code, or move the existing data first as below.
+
+To use a custom domain, set `domain_name` and `route53_zone_id` in [`variables.tf`](apps/aws/terraform/variables.tf) (or a `terraform.tfvars` next to it) in a pull request.
 
 ### Moving the data from Cloudflare
 
-To keep the chats and WhatsApp session that the old Cloudflare deploy holds in R2, instead of scanning again, after step 4 above:
+To keep the chats and WhatsApp session that the old Cloudflare deploy holds in R2, instead of scanning again, run the **`Move data from Cloudflare`** workflow on `main` once the stack exists, typing `move` to confirm. It uses the existing `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets to:
 
-1. Stop the Cloudflare server so it cannot hold the session any more: `npx wrangler delete --name babel-bridge`. The container takes a final backup when it is stopped; the copy in R2 can still miss up to five minutes of changes, which WhatsApp mostly re-delivers when the session reconnects.
-2. Download the backup that `wa-data/current` points to:
+1. Delete the `babel-bridge` Worker, so the WhatsApp session can only run on AWS, and wait for the container's final backup. The copy in R2 can still miss a few minutes of changes, which WhatsApp mostly re-delivers when the session reconnects.
+2. Download the backup that `wa-data/current` names.
+3. Restore it with [`restore-data.sh`](apps/aws/scripts/restore-data.sh): stop the server, move any data already there to `/srv/babel-bridge/previous-<time>/`, unpack the archive into `/data` and start the server again.
 
-   ```bash
-   npx wrangler r2 object get --remote babel-bridge-data/wa-data/current --file current
-   npx wrangler r2 object get --remote "babel-bridge-data/$(cat current)" --file backup.tar.gz
-   ```
+Then check the site and point the apps at the new `public_url` if it changed. Once AWS is working, delete the `babel-bridge-data` R2 bucket and the two `CLOUDFLARE_*` secrets.
 
-3. Restore it onto the instance: `apps/aws/scripts/restore-data.sh backup.tar.gz`. The script stops the server, moves any data already there to `/srv/babel-bridge/previous-<time>/`, unpacks the archive into `/data` and starts the server again.
-4. Check the site, then point the apps at the new `public_url` if it changed. Once AWS is working, delete the `babel-bridge-data` R2 bucket and the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
-
-The same script restores any `.tar.gz` of a data directory, for example from an EBS snapshot. To roll back a deploy without a revert commit, set the SSM parameter `/babel-bridge/production/deploy/image-tag` to the SHA of an earlier commit whose image is still in ECR (the 30 newest are kept) and run the restart command above. The next deploy from `main` moves forward again.
+`restore-data.sh` also restores any other `.tar.gz` of a data directory, for example from an EBS snapshot, when run with AWS access. To roll back a deploy without a revert commit, set the SSM parameter `/babel-bridge/production/deploy/image-tag` to the SHA of an earlier commit whose image is still in ECR (the 30 newest are kept) and run the `babel-bridge-restart` SSM document on the instance (`aws ssm send-command --document-name babel-bridge-restart --instance-ids <instance_id>`). The next deploy from `main` moves forward again.
 
 ## Run With Docker
 

@@ -1,8 +1,15 @@
-# Creates the S3 bucket that holds the main stack's Terraform state. Run it
-# once per account, before the first `terraform init` in ../terraform. Its
-# own state is local (terraform.tfstate here, git-ignored); if it is lost,
-# `terraform import aws_s3_bucket.state <bucket>` brings the bucket back
-# under management.
+# The one-time setup that lets GitHub Actions run everything else: the S3
+# bucket for the main stack's Terraform state, and the two roles the
+# Terraform workflow (.github/workflows/terraform.yml) assumes through
+# GitHub's OIDC, so no AWS keys are stored anywhere.
+#
+#   babel-bridge-github-terraform       main branch only; applies the stack
+#   babel-bridge-github-terraform-plan  pull requests; read-only, for plans
+#
+# Run it once per account with your own AWS access, for example from AWS
+# CloudShell (README.md, "Deploy on AWS"). Its state is local
+# (terraform.tfstate here, git-ignored); if it is lost, `terraform import`
+# brings the bucket and roles back under management.
 
 terraform {
   required_version = ">= 1.10"
@@ -18,6 +25,18 @@ terraform {
 variable "name" {
   type    = string
   default = "babel-bridge"
+}
+
+variable "github_repository" {
+  description = "owner/name of the repository whose workflows may run Terraform."
+  type        = string
+  default     = "schema-labs-ltd/babel-bridge"
+}
+
+variable "github_repository_ids" {
+  description = "The same repository in GitHub's immutable OIDC subject form (owner@owner-id/name@repo-id), which some organisations' tokens use."
+  type        = string
+  default     = "schema-labs-ltd@262793818/babel-bridge@1138257735"
 }
 
 variable "region" {
@@ -105,6 +124,69 @@ resource "aws_s3_bucket_policy" "state" {
       Condition = { Bool = { "aws:SecureTransport" = "false" } }
     }]
   })
+}
+
+# The account's GitHub OIDC provider already exists (other projects use it).
+data "aws_iam_openid_connect_provider" "github" {
+  url = "https://token.actions.githubusercontent.com"
+}
+
+locals {
+  github_subjects = ["repo:${var.github_repository}", "repo:${var.github_repository_ids}"]
+}
+
+resource "aws_iam_role" "terraform" {
+  name                 = "${var.name}-github-terraform"
+  description          = "GitHub Actions applies apps/aws Terraform from main"
+  max_session_duration = 3600
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Federated = data.aws_iam_openid_connect_provider.github.arn }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = {
+          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub" = [for subject in local.github_subjects : "${subject}:ref:refs/heads/main"]
+        }
+      }
+    }]
+  })
+}
+
+# The stack creates IAM roles, networks, CloudFront and more, so applying it
+# needs broad rights. Only workflow runs on main can assume this role.
+resource "aws_iam_role_policy_attachment" "terraform" {
+  role       = aws_iam_role.terraform.name
+  policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
+}
+
+resource "aws_iam_role" "terraform_plan" {
+  name                 = "${var.name}-github-terraform-plan"
+  description          = "GitHub Actions plans apps/aws Terraform on pull requests"
+  max_session_duration = 3600
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Federated = data.aws_iam_openid_connect_provider.github.arn }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = {
+          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub" = [for subject in local.github_subjects : "${subject}:pull_request"]
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "terraform_plan" {
+  role       = aws_iam_role.terraform_plan.name
+  policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
 output "state_bucket" {
