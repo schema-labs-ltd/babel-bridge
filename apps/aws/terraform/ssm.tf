@@ -1,3 +1,21 @@
+# The server's settings. Terraform creates each parameter with the value
+# "unset" and never changes it again, so the real values are set in the AWS
+# console (Systems Manager > Parameter Store) and never pass through GitHub
+# or Terraform state. The instance skips any that are still "unset"; the
+# server refuses to start until WA_PASSWORD is set.
+resource "aws_ssm_parameter" "server_env" {
+  for_each = toset(local.server_env_allowlist)
+
+  name        = "${local.env_path}/${each.key}"
+  description = "Server setting ${each.key}. Edit the value in the console; \"unset\" leaves it out."
+  type        = "SecureString"
+  value       = "unset"
+
+  lifecycle {
+    ignore_changes = [value, description]
+  }
+}
+
 # Settings the Deploy workflow reads, so the repository only needs the role
 # ARN as a variable.
 
