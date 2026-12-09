@@ -79,7 +79,7 @@ data "aws_ec2_managed_prefix_list" "cloudfront" {
 
 resource "aws_security_group" "load_balancer" {
   name        = "${var.name}-load-balancer"
-  description = "HTTP from CloudFront's VPC origin to the internal load balancer"
+  description = "HTTP from the CloudFront VPC origin to the internal load balancer"
   vpc_id      = aws_vpc.main.id
 
   tags = { Name = "${var.name}-load-balancer" }

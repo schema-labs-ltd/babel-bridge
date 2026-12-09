@@ -174,14 +174,14 @@ The targets are `format-check`, `lint`, `typecheck`, `test`, `check` (the commit
 
 [`apps/aws/`](apps/aws) defines production in Terraform, in `eu-west-2`:
 
-- **One instance, always on.** An EC2 instance (Amazon Linux 2023, `t3.medium` by default) runs the image from the root `Dockerfile` under systemd. WhatsApp allows one session per linked device, so there is only ever one. If AWS's status checks fail, CloudWatch alarms reboot or recover it.
+- **One instance, always on.** An EC2 instance (Amazon Linux 2023, `c7i-flex.large` by default: 2 vCPUs and 4 GiB, launchable on an AWS Free plan account) runs the image from the root `Dockerfile` under systemd. WhatsApp allows one session per linked device, so there is only ever one. If AWS's status checks fail, CloudWatch alarms reboot or recover it.
 - **Data on its own disk.** `/data` is an encrypted EBS volume that survives restarts, deploys and instance replacement, with daily snapshots kept for 14 days. Terraform refuses to destroy it.
 - **HTTPS through CloudFront, private behind it.** CloudFront serves the site and websockets on its own `*.cloudfront.net` name, or on a custom domain in Route 53 (`domain_name` and `route53_zone_id`). Nothing is cached. CloudFront reaches the server through a VPC origin and an internal load balancer, so traffic after CloudFront never crosses the public internet; the instance accepts connections only from that load balancer and has no SSH: use `aws ssm start-session --target <instance_id>`. CloudFront drops `Forwarded` and `X-Forwarded-Host` from requests, so clients cannot change the host the server uses in OAuth and MCP URLs.
 - **Slow responses.** CloudFront waits 60 seconds for each part of a response by default, and ChatGPT-plan AI requests can take up to 90. Ask AWS Support (Service Quotas, CloudFront, "Response timeout per origin") to raise it to 180, then set `-var origin_read_timeout=180`.
 - **Settings in SSM.** The server's secrets are SecureString parameters under `/babel-bridge/production/env/`, filled in in the AWS console, so they never pass through GitHub or Terraform state. Only the names listed in [`locals.tf`](apps/aws/terraform/locals.tf) reach the server.
 - **Deploys from `main`.** [`deploy.yml`](.github/workflows/deploy.yml) runs for each commit on `main` once `CI` has passed, skipping commits `main` has moved past. It runs again after each Terraform apply, and assumes the `babel-bridge-github-deploy` role through GitHub's OIDC (no stored AWS keys), pushes the image to ECR tagged with the commit, records the tag in SSM and restarts the server, which stops with `SIGTERM` so SQLite is checkpointed. The job fails if the server is not healthy within ten minutes. Logs are in CloudWatch under `/babel-bridge/production/server`.
 
-The stack costs roughly 60 US dollars a month at list prices (the instance, the load balancer, the volumes and snapshots), plus CloudFront traffic.
+The stack costs roughly 60 US dollars a month at list prices (the instance, the load balancer, the volumes and snapshots), less while Free plan credits last, plus CloudFront traffic.
 
 Everything runs through GitHub Actions with short-lived OIDC credentials, so no AWS keys are stored anywhere. [`terraform.yml`](.github/workflows/terraform.yml) plans the stack on pull requests that change `apps/aws/` and applies it when they merge to `main`.
 
