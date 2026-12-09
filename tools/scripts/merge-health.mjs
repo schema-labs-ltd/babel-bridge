@@ -6,11 +6,7 @@ import { fileURLToPath } from "node:url";
 // rounds of bot review each PR needed. Posts it as a comment on one tracking
 // issue, or prints it with --dry-run.
 
-export const REVIEW_BOTS = [
-  "copilot-pull-request-reviewer[bot]",
-  "Copilot",
-  "chatgpt-codex-connector[bot]",
-];
+export const REVIEW_BOTS = ["chatgpt-codex-connector[bot]"];
 export const ROUND_LIMIT = 3;
 export const ISSUE_TITLE = "Weekly merge health";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -49,10 +45,9 @@ export function codexReviewedCommit(comments) {
   return null;
 }
 
-// A round is one commit that Copilot or Codex reviewed, so a bot looking at
-// the same commit twice, or both bots reviewing it, is still one round.
-// Earlier clean Codex runs leave no trace, so this is a lower bound; Copilot
-// reviews every push here, which keeps the gap small.
+// A round is one commit that Codex reviewed, so Codex looking at the same
+// commit twice is still one round. Earlier clean Codex runs leave no trace,
+// so this is a lower bound.
 export function reviewRounds(reviews, comments) {
   const commits = new Set(
     reviews
@@ -114,7 +109,7 @@ export function formatReport(summary, { since, until }) {
   }
   lines.push(
     "",
-    "<sub>A review round is a commit that Copilot or Codex reviewed. Codex keeps only its latest clean run, so round counts are a lower bound. Hours run from when the PR was opened, drafts included.</sub>",
+    "<sub>A review round is a commit that Codex reviewed. Codex keeps only its latest clean run, so round counts are a lower bound. Hours run from when the PR was opened, drafts included.</sub>",
   );
   return lines.join("\n");
 }

@@ -9,10 +9,6 @@ import {
   summarise,
 } from "./merge-health.mjs";
 
-const copilot = (commit_id: string) => ({
-  user: { login: "copilot-pull-request-reviewer[bot]" },
-  commit_id,
-});
 const codex = (commit_id: string) => ({
   user: { login: "chatgpt-codex-connector[bot]" },
   commit_id,
@@ -53,11 +49,11 @@ test("takes the median of odd and even lists", () => {
   assert.equal(median([4, 1, 3, 2]), 2.5);
 });
 
-test("counts one round per commit either bot reviewed", () => {
+test("counts one round per commit Codex reviewed", () => {
   const reviews = [
-    copilot("a"),
     codex("a"),
-    copilot("b"),
+    codex("a"),
+    codex("b"),
     { user: { login: "vultuk" }, commit_id: "c" },
   ];
   assert.equal(reviewRounds(reviews, []), 2);
@@ -68,11 +64,8 @@ test("counts a clean Codex run from its summary comment", () => {
     codexReviewedCommit([{ body: "hello" }, codexSummary("c")]),
     "c",
   );
-  assert.equal(
-    reviewRounds([copilot("a"), copilot("c")], [codexSummary("c")]),
-    2,
-  );
-  assert.equal(reviewRounds([copilot("a")], [codexSummary("b")]), 2);
+  assert.equal(reviewRounds([codex("a"), codex("c")], [codexSummary("c")]), 2);
+  assert.equal(reviewRounds([codex("a")], [codexSummary("b")]), 2);
   assert.equal(reviewRounds([], [codexSummary(null)]), 0);
   assert.equal(reviewRounds([], [codexSummary("d", "running")]), 0);
 });
