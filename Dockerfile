@@ -37,6 +37,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     ffmpeg \
     curl \
+    sqlite3 \
     && rm -rf /var/lib/apt/lists/*
 
 # Create data directory
@@ -79,7 +80,8 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD port="${WA_PORT:-${PORT:-3000}}"; curl -f "http://localhost:${port}/api/health" || exit 1
 
-# Note: For persistent data (WhatsApp session), mount a volume to /data
-# On Railway, use Railway Volumes: https://docs.railway.com/reference/volumes
+# Note: For persistent data (WhatsApp session), mount a volume to /data. On
+# AWS (apps/aws) /data is an EBS volume. Run with --init so the bridge and
+# ffmpeg child processes are reaped.
 
 ENTRYPOINT ["/app/whatsapp-translator"]

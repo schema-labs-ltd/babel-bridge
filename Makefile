@@ -49,7 +49,7 @@ check-rust: nx-deps require-ffmpeg
 	$(NX) run-many -t format-check test lint -p server --outputStyle=stream
 
 check-web: web-deps extension-browser
-	$(NX) run-many -t $(CHECK_TARGETS) -p web web-extension tools-scripts --outputStyle=stream
+	$(NX) run-many -t $(CHECK_TARGETS) -p web web-extension tools-scripts aws --outputStyle=stream
 
 ci: check container-check
 
@@ -103,7 +103,7 @@ web-deps: nx-deps
 web-test: web-deps
 	$(NX) run web:test
 
-# The risk tier and merge health scripts in tools/scripts (CI's web job).
+# The merge health script in tools/scripts (CI's web job).
 scripts-test: nx-deps
 	$(NX) run tools-scripts:test
 

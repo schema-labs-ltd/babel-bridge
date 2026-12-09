@@ -1,0 +1,136 @@
+name: Terraform
+
+# Plans the AWS stack (apps/aws/terraform) on pull requests that change it and
+# applies it from main, through GitHub's OIDC: no AWS keys are stored. The two
+# roles and the state bucket come from apps/aws/bootstrap, which is set up
+# once (README.md, "Deploy on AWS"). Until then, every job here skips itself.
+#
+# The apply job also copies the server's settings from GitHub Actions secrets
+# into SSM Parameter Store, so they never pass through Terraform state.
+on:
+  pull_request:
+    paths:
+      - apps/aws/**
+      - .github/workflows/terraform.yml
+  push:
+    branches: [main]
+    paths:
+      - apps/aws/**
+      - .github/workflows/terraform.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+# Never run two applies at once, and never cancel one halfway through.
+concurrency:
+  group: terraform-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-2
+  AWS_ACCOUNT_ID: "926114524989"
+  TERRAFORM_VERSION: 1.17.3
+
+jobs:
+  plan:
+    name: Plan
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/aws/terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Sign in to AWS (read-only)
+        id: aws
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/babel-bridge-github-terraform-plan
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Note that the bootstrap has not run
+        if: steps.aws.outcome != 'success'
+        run: echo "::notice::The plan role does not exist yet; run apps/aws/bootstrap once (README, Deploy on AWS)."
+
+      # The plan role is read-only, so it cannot take the state lock.
+      - name: Plan
+        if: steps.aws.outcome == 'success'
+        run: |
+          terraform init -input=false -backend-config="bucket=babel-bridge-tfstate-$AWS_ACCOUNT_ID"
+          terraform plan -input=false -lock=false -no-color
+
+  apply:
+    name: Apply
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/aws/terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Sign in to AWS
+        id: aws
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/babel-bridge-github-terraform
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Note that the bootstrap has not run
+        if: steps.aws.outcome != 'success'
+        run: echo "::notice::The Terraform role does not exist yet; run apps/aws/bootstrap once (README, Deploy on AWS)."
+
+      - name: Apply
+        if: steps.aws.outcome == 'success'
+        run: |
+          terraform init -input=false -backend-config="bucket=babel-bridge-tfstate-$AWS_ACCOUNT_ID"
+          terraform apply -input=false -auto-approve -no-color
+
+      # Each secret that is set is written as a SecureString; one that is not
+      # set is left as it is in SSM. A change reaches the server at the next
+      # deploy, which restarts it.
+      - name: Copy the server's settings into SSM
+        if: steps.aws.outcome == 'success'
+        env:
+          WA_PASSWORD: ${{ secrets.WA_PASSWORD }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          WA_DEFAULT_LANGUAGE: ${{ secrets.WA_DEFAULT_LANGUAGE }}
+          WA_OPENAI_DETECTION_MODEL: ${{ secrets.WA_OPENAI_DETECTION_MODEL }}
+          WA_OPENAI_TRANSLATION_MODEL: ${{ secrets.WA_OPENAI_TRANSLATION_MODEL }}
+          WA_OPENAI_HIGH_END_MODEL: ${{ secrets.WA_OPENAI_HIGH_END_MODEL }}
+          WA_VERBOSE: ${{ secrets.WA_VERBOSE }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_TEAM_ID: ${{ secrets.APNS_TEAM_ID }}
+          APNS_BUNDLE_ID: ${{ secrets.APNS_BUNDLE_ID }}
+          APNS_PRIVATE_KEY_BASE64: ${{ secrets.APNS_PRIVATE_KEY_BASE64 }}
+        run: |
+          path="$(terraform output -raw server_settings_path)"
+          for name in WA_PASSWORD OPENAI_API_KEY WA_DEFAULT_LANGUAGE WA_OPENAI_DETECTION_MODEL \
+            WA_OPENAI_TRANSLATION_MODEL WA_OPENAI_HIGH_END_MODEL WA_VERBOSE \
+            APNS_KEY_ID APNS_TEAM_ID APNS_BUNDLE_ID APNS_PRIVATE_KEY_BASE64; do
+            if [ -n "${!name}" ]; then
+              aws ssm put-parameter --name "$path/$name" --type SecureString \
+                --value "${!name}" --overwrite >/dev/null
+              echo "Set $name"
+            fi
+          done
+          if ! aws ssm get-parameter --name "$path/WA_PASSWORD" >/dev/null 2>&1; then
+            echo "::warning::WA_PASSWORD is not set; add it as an Actions secret and re-run this workflow. The server refuses to start without it."
+          fi

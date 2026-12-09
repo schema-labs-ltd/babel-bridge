@@ -27,6 +27,7 @@ Thumbs.db
 # Local configuration
 .env
 .env.local
+.dev.vars
 
 # Build artifacts
 /dist/
@@ -41,6 +42,12 @@ apps/ios/TestFlight/
 
 # Local fake-mode data (see .env.example)
 /.data/
+
+# Terraform working directories and the bootstrap stack's local state
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
 
 # Nx
 .nx/

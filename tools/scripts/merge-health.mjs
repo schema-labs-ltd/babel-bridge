@@ -2,27 +2,14 @@ import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // Builds the weekly merge health report for merge-health.yml: PRs merged in
-// the last week by risk label, reverts, time from open to merge and how many
+// the last week, reverts, time from open to merge and how many
 // rounds of bot review each PR needed. Posts it as a comment on one tracking
 // issue, or prints it with --dry-run.
 
-export const RISK_LABELS = ["risk:low", "risk:medium", "risk:high"];
 export const REVIEW_BOTS = ["chatgpt-codex-connector[bot]"];
 export const ROUND_LIMIT = 3;
 export const ISSUE_TITLE = "Weekly merge health";
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-export function riskOf(labels) {
-  // risk:standard is the medium label of the risk workflow risk-gate.yml
-  // replaced, so PRs labelled before the switch still count as medium.
-  const names = labels
-    .map((label) => label.name ?? label)
-    .map((name) => (name === "risk:standard" ? "risk:medium" : name));
-  // A PR carrying several risk labels counts at its highest.
-  return (
-    [...RISK_LABELS].reverse().find((risk) => names.includes(risk)) ?? null
-  );
-}
 
 export function isRevert(title) {
   return /^revert\b/i.test(title.trim());
@@ -73,14 +60,9 @@ export function reviewRounds(reviews, comments) {
 }
 
 export function summarise(prs) {
-  const byRisk = Object.fromEntries(
-    [...RISK_LABELS, "unlabelled"].map((risk) => [risk, 0]),
-  );
-  for (const pr of prs) byRisk[riskOf(pr.labels) ?? "unlabelled"] += 1;
   const rounds = prs.map((pr) => pr.rounds);
   return {
     merged: prs.length,
-    byRisk,
     reverts: prs.filter((pr) => isRevert(pr.title)),
     medianHours: median(prs.map(hoursOpen)),
     medianRounds: median(rounds),
@@ -103,8 +85,6 @@ export function formatReport(summary, { since, until }) {
     "| Measure | Value |",
     "| --- | --- |",
     `| PRs merged | ${summary.merged} |`,
-    ...RISK_LABELS.map((risk) => `| \`${risk}\` | ${summary.byRisk[risk]} |`),
-    `| No risk label | ${summary.byRisk.unlabelled} |`,
     `| Reverts | ${summary.reverts.length} |`,
     `| Median hours open to merge | ${fixed(summary.medianHours)} |`,
     `| Median review rounds per PR | ${fixed(summary.medianRounds)} |`,
@@ -232,7 +212,6 @@ async function main(argv) {
     prs.push({
       number: item.number,
       title: item.title,
-      labels: item.labels,
       created_at: item.created_at,
       merged_at: item.pull_request.merged_at,
       rounds: reviewRounds(reviews, comments),
