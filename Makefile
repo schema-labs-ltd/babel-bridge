@@ -103,7 +103,7 @@ web-deps: nx-deps
 web-test: web-deps
 	$(NX) run web:test
 
-# The risk tier and merge health scripts in tools/scripts (CI's web job).
+# The merge health script in tools/scripts (CI's web job).
 scripts-test: nx-deps
 	$(NX) run tools-scripts:test
 

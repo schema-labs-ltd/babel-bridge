@@ -1,4 +1,4 @@
-<!-- Fill in every section. AGENTS.md ("Risk Tiers & Merging") explains the tiers. -->
+<!-- Fill in every section. AGENTS.md ("Reviews & Merging") explains how PRs merge. -->
 
 ## Problem
 
@@ -7,10 +7,6 @@
 ## Change
 
 <!-- What behaves differently after this PR. -->
-
-## Risk
-
-<!-- low, medium or high, and why. The risk-gate label is a floor: raise it, never lower it. Name anything that touches sign-in, OAuth or MCP permissions, message content in logs or diagnostics, the storage schema, push, the API fixtures the apps decode, Apple signing or release, or CI. -->
 
 ## Testing
 
