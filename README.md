@@ -178,12 +178,12 @@ The targets are `format-check`, `lint`, `typecheck`, `test`, `check` (the commit
 - **Data on its own disk.** `/data` is an encrypted EBS volume that survives restarts, deploys and instance replacement, with daily snapshots kept for 14 days. Terraform refuses to destroy it.
 - **HTTPS through CloudFront, private behind it.** CloudFront serves the site and websockets on its own `*.cloudfront.net` name, or on a custom domain in Route 53 (`domain_name` and `route53_zone_id`). Nothing is cached. CloudFront reaches the server through a VPC origin and an internal load balancer, so traffic after CloudFront never crosses the public internet; the instance accepts connections only from that load balancer and has no SSH: use `aws ssm start-session --target <instance_id>`. CloudFront drops `Forwarded` and `X-Forwarded-Host` from requests, so clients cannot change the host the server uses in OAuth and MCP URLs.
 - **Slow responses.** CloudFront waits 60 seconds for each part of a response by default, and ChatGPT-plan AI requests can take up to 90. Ask AWS Support (Service Quotas, CloudFront, "Response timeout per origin") to raise it to 180, then set `-var origin_read_timeout=180`.
-- **Settings in SSM.** The server's secrets are SecureString parameters under `/babel-bridge/production/env/`, copied there from GitHub Actions secrets, so they never pass through Terraform state. Only the names listed in [`locals.tf`](apps/aws/terraform/locals.tf) reach the server.
+- **Settings in SSM.** The server's secrets are SecureString parameters under `/babel-bridge/production/env/`, filled in in the AWS console, so they never pass through GitHub or Terraform state. Only the names listed in [`locals.tf`](apps/aws/terraform/locals.tf) reach the server.
 - **Deploys from `main`.** [`deploy.yml`](.github/workflows/deploy.yml) runs for each commit on `main` once `CI` has passed, skipping commits `main` has moved past. It runs again after each Terraform apply, and assumes the `babel-bridge-github-deploy` role through GitHub's OIDC (no stored AWS keys), pushes the image to ECR tagged with the commit, records the tag in SSM and restarts the server, which stops with `SIGTERM` so SQLite is checkpointed. The job fails if the server is not healthy within ten minutes. Logs are in CloudWatch under `/babel-bridge/production/server`.
 
 The stack costs roughly 60 US dollars a month at list prices (the instance, the load balancer, the volumes and snapshots), plus CloudFront traffic.
 
-Everything runs through GitHub Actions with short-lived OIDC credentials, so no AWS keys are stored anywhere. [`terraform.yml`](.github/workflows/terraform.yml) plans the stack on pull requests that change `apps/aws/` and applies it when they merge to `main`. It also copies the server's settings from Actions secrets into SSM, so they never pass through Terraform state.
+Everything runs through GitHub Actions with short-lived OIDC credentials, so no AWS keys are stored anywhere. [`terraform.yml`](.github/workflows/terraform.yml) plans the stack on pull requests that change `apps/aws/` and applies it when they merge to `main`.
 
 One-time setup:
 
@@ -195,16 +195,17 @@ One-time setup:
    terraform init && terraform apply
    ```
 
-2. **Add the server's settings** as GitHub Actions secrets (Settings → Secrets and variables → Actions) with these names:
-   - `WA_PASSWORD` (required)
+2. **Run the `Terraform` workflow** from the Actions tab (**Run workflow** on `main`), or merge a change under `apps/aws/`. It creates the stack, including an SSM parameter for each server setting with the value `unset`.
+3. **Fill in the server's settings in the AWS console**, under Systems Manager → Parameter Store → `/babel-bridge/production/env/`. They never pass through GitHub (the repository is public) or Terraform state, and Terraform does not change them after creating them. Settings left as `unset` are not passed to the server.
+   - `WA_PASSWORD` (required: the server does not start without it)
    - `OPENAI_API_KEY` if you want AI features
    - `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` and `APNS_PRIVATE_KEY_BASE64` for iPhone push
    - optionally `WA_DEFAULT_LANGUAGE`, `WA_OPENAI_DETECTION_MODEL`, `WA_OPENAI_TRANSLATION_MODEL`, `WA_OPENAI_HIGH_END_MODEL` and `WA_VERBOSE`
 
-   The Terraform workflow writes each one that is set to `/babel-bridge/production/env/<NAME>` as a SecureString, and leaves the others alone. A changed secret reaches the server after the next Terraform run and deploy.
+   The server reads them when it starts: run the `Deploy` workflow (or the `babel-bridge-restart` SSM document) after changing one.
 
-3. **Run the `Terraform` workflow** from the Actions tab (**Run workflow** on `main`). It creates the stack; when it finishes, the `Deploy` workflow builds the image and starts the server. The run's log ends with the `public_url` output.
-4. Open the `public_url`, sign in with `WA_PASSWORD` and scan the QR code, or move the existing data first as below.
+4. **Run the `Deploy` workflow** (it also runs by itself after each Terraform apply). It builds the image and starts the server; the `public_url` is in the Terraform run's log and in SSM at `/babel-bridge/production/deploy/public-url`.
+5. Open the `public_url`, sign in with `WA_PASSWORD` and scan the QR code, or move the existing data first as below.
 
 To use a custom domain, set `domain_name` and `route53_zone_id` in [`variables.tf`](apps/aws/terraform/variables.tf) (or a `terraform.tfvars` next to it) in a pull request.
 

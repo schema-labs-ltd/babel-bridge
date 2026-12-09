@@ -196,6 +196,14 @@ run "only_allowlisted_settings_reach_the_server" {
   }
 
   assert {
+    condition = (
+      length(aws_ssm_parameter.server_env) == 11
+      && alltrue([for parameter in aws_ssm_parameter.server_env : parameter.type == "SecureString" && parameter.value == "unset"])
+    )
+    error_message = "Every server setting starts as an unset SecureString, filled in in the console."
+  }
+
+  assert {
     condition     = !strcontains(aws_instance.server.user_data, "WA_BACKUP_URL")
     error_message = "The Cloudflare backup gateway is gone."
   }

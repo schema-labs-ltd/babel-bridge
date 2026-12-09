@@ -5,8 +5,9 @@ name: Terraform
 # roles and the state bucket come from apps/aws/bootstrap, which is set up
 # once (README.md, "Deploy on AWS"). Until then, every job here skips itself.
 #
-# The apply job also copies the server's settings from GitHub Actions secrets
-# into SSM Parameter Store, so they never pass through Terraform state.
+# The server's secrets never touch GitHub (the repository is public): the
+# stack creates their SSM parameters with the value "unset", and they are
+# filled in in the AWS console.
 on:
   pull_request:
     paths:
@@ -102,35 +103,3 @@ jobs:
         run: |
           terraform init -input=false -backend-config="bucket=babel-bridge-tfstate-$AWS_ACCOUNT_ID"
           terraform apply -input=false -auto-approve -no-color
-
-      # Each secret that is set is written as a SecureString; one that is not
-      # set is left as it is in SSM. A change reaches the server at the next
-      # deploy, which restarts it.
-      - name: Copy the server's settings into SSM
-        if: steps.aws.outcome == 'success'
-        env:
-          WA_PASSWORD: ${{ secrets.WA_PASSWORD }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          WA_DEFAULT_LANGUAGE: ${{ secrets.WA_DEFAULT_LANGUAGE }}
-          WA_OPENAI_DETECTION_MODEL: ${{ secrets.WA_OPENAI_DETECTION_MODEL }}
-          WA_OPENAI_TRANSLATION_MODEL: ${{ secrets.WA_OPENAI_TRANSLATION_MODEL }}
-          WA_OPENAI_HIGH_END_MODEL: ${{ secrets.WA_OPENAI_HIGH_END_MODEL }}
-          WA_VERBOSE: ${{ secrets.WA_VERBOSE }}
-          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
-          APNS_TEAM_ID: ${{ secrets.APNS_TEAM_ID }}
-          APNS_BUNDLE_ID: ${{ secrets.APNS_BUNDLE_ID }}
-          APNS_PRIVATE_KEY_BASE64: ${{ secrets.APNS_PRIVATE_KEY_BASE64 }}
-        run: |
-          path="$(terraform output -raw server_settings_path)"
-          for name in WA_PASSWORD OPENAI_API_KEY WA_DEFAULT_LANGUAGE WA_OPENAI_DETECTION_MODEL \
-            WA_OPENAI_TRANSLATION_MODEL WA_OPENAI_HIGH_END_MODEL WA_VERBOSE \
-            APNS_KEY_ID APNS_TEAM_ID APNS_BUNDLE_ID APNS_PRIVATE_KEY_BASE64; do
-            if [ -n "${!name}" ]; then
-              aws ssm put-parameter --name "$path/$name" --type SecureString \
-                --value "${!name}" --overwrite >/dev/null
-              echo "Set $name"
-            fi
-          done
-          if ! aws ssm get-parameter --name "$path/WA_PASSWORD" >/dev/null 2>&1; then
-            echo "::warning::WA_PASSWORD is not set; add it as an Actions secret and re-run this workflow. The server refuses to start without it."
-          fi

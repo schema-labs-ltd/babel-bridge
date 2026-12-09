@@ -41,6 +41,7 @@ aws ssm get-parameters-by-path --region "$REGION" --path "$ENV_PATH" \
 		| .Parameters[]
 		| {name: (.Name | split("/") | last), value: .Value}
 		| select(.name as $n | $names | index($n))
+		| select(.value != "unset")
 		| select(.value | test("\n") | not)
 		| "\(.name)=\(.value)"' >"$env_file"
 
