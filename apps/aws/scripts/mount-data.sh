@@ -5,15 +5,27 @@
 set -euo pipefail
 
 # Nitro instances expose EBS volumes as NVMe devices whose serial is the
-# volume id without its dash.
-device="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${DATA_VOLUME_ID//-/}"
+# volume id without its dash. udev links it by id; lsblk finds it by serial
+# if the link is missing.
+serial="${DATA_VOLUME_ID//-/}"
+find_device() {
+	local link="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$serial" name
+	if [ -e "$link" ]; then
+		readlink -f "$link"
+		return
+	fi
+	name="$(lsblk --nodeps --noheadings --output NAME,SERIAL | awk -v s="$serial" '$2 == s { print $1; exit }')"
+	if [ -n "$name" ]; then echo "/dev/$name"; fi
+}
 
 # Terraform attaches the volume after the instance starts, so wait for it.
+device=""
 for _ in $(seq 1 180); do
-	[ -e "$device" ] && break
+	device="$(find_device)"
+	[ -n "$device" ] && break
 	sleep 5
 done
-if [ ! -e "$device" ]; then
+if [ -z "$device" ]; then
 	echo "data volume $DATA_VOLUME_ID is not attached" >&2
 	exit 1
 fi

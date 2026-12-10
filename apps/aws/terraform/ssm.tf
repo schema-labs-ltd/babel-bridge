@@ -60,7 +60,13 @@ resource "aws_ssm_document" "restart" {
         timeoutSeconds = "900"
         runCommand = [
           "set -euo pipefail",
-          "systemctl restart ${var.name}.service",
+          # When a unit fails to start, show why in the Deploy log.
+          "if ! systemctl restart ${var.name}.service; then",
+          "  systemctl --no-pager status ${var.name}-data.service ${var.name}.service docker.service >&2 || true",
+          "  journalctl --unit ${var.name}-data.service --unit ${var.name}.service --boot --lines 80 --no-pager >&2",
+          "  lsblk --output NAME,SERIAL,SIZE,FSTYPE,MOUNTPOINT >&2",
+          "  exit 1",
+          "fi",
           "for i in $(seq 1 120); do",
           "  if curl --silent --fail --max-time 5 http://127.0.0.1:${local.server_port}/api/health >/dev/null; then echo healthy; exit 0; fi",
           "  sleep 5",
