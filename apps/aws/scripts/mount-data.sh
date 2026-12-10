@@ -36,7 +36,8 @@ fi
 
 if ! blkid "$device" >/dev/null 2>&1; then
 	echo "formatting the new data volume $DATA_VOLUME_ID"
-	mkfs.xfs -L "$NAME-data" "$device"
+	# XFS labels are at most 12 characters.
+	mkfs.xfs -L "${NAME:0:12}" "$device"
 fi
 
 mkdir -p "$MOUNT_POINT"
