@@ -1,5 +1,8 @@
 # CloudFront gives the server HTTPS (including websockets) on its own
-# *.cloudfront.net name, or on var.domain_name. Nothing is cached: every
+# *.cloudfront.net name, or on var.domain_name, whose DNS is either a Route 53
+# zone that Terraform manages or another provider (such as Cloudflare) where
+# the records in the custom_domain_dns_records output are added by hand.
+# Nothing is cached: every
 # request goes through a VPC origin to the internal load balancer.
 #
 # The server builds its OAuth and MCP URLs from the Host header, so the
@@ -51,7 +54,7 @@ resource "aws_cloudfront_distribution" "site" {
   is_ipv6_enabled = true
   comment         = "${var.name} server"
   price_class     = "PriceClass_100"
-  aliases         = local.use_custom_domain ? [var.domain_name] : []
+  aliases         = local.serve_custom_domain ? [var.domain_name] : []
   http_version    = "http2and3"
 
   origin {
@@ -82,10 +85,10 @@ resource "aws_cloudfront_distribution" "site" {
   }
 
   viewer_certificate {
-    cloudfront_default_certificate = !local.use_custom_domain
-    acm_certificate_arn            = local.use_custom_domain ? aws_acm_certificate_validation.site[0].certificate_arn : null
-    ssl_support_method             = local.use_custom_domain ? "sni-only" : null
-    minimum_protocol_version       = local.use_custom_domain ? "TLSv1.2_2021" : "TLSv1"
+    cloudfront_default_certificate = !local.serve_custom_domain
+    acm_certificate_arn            = local.serve_custom_domain ? aws_acm_certificate_validation.site[0].certificate_arn : null
+    ssl_support_method             = local.serve_custom_domain ? "sni-only" : null
+    minimum_protocol_version       = local.serve_custom_domain ? "TLSv1.2_2021" : "TLSv1"
   }
 }
 
@@ -98,18 +101,13 @@ resource "aws_acm_certificate" "site" {
 
   lifecycle {
     create_before_destroy = true
-
-    precondition {
-      condition     = var.route53_zone_id != ""
-      error_message = "Set route53_zone_id when domain_name is set."
-    }
   }
 }
 
 resource "aws_route53_record" "certificate_validation" {
   # Keyed by the domain, which is known at plan time; the record itself is
   # only known once ACM has issued the request.
-  for_each = local.use_custom_domain ? toset([var.domain_name]) : toset([])
+  for_each = local.use_custom_domain && local.dns_in_route53 ? toset([var.domain_name]) : toset([])
 
   zone_id         = var.route53_zone_id
   name            = one([for option in aws_acm_certificate.site[0].domain_validation_options : option.resource_record_name if option.domain_name == each.key])
@@ -119,16 +117,19 @@ resource "aws_route53_record" "certificate_validation" {
   allow_overwrite = true
 }
 
+# With DNS elsewhere, this waits for the validation record that
+# custom_domain_dns_records lists, so it only exists once domain_dns_ready is
+# set.
 resource "aws_acm_certificate_validation" "site" {
-  count    = local.use_custom_domain ? 1 : 0
+  count    = local.serve_custom_domain ? 1 : 0
   provider = aws.us_east_1
 
   certificate_arn         = aws_acm_certificate.site[0].arn
-  validation_record_fqdns = [for record in aws_route53_record.certificate_validation : record.fqdn]
+  validation_record_fqdns = local.dns_in_route53 ? [for record in aws_route53_record.certificate_validation : record.fqdn] : null
 }
 
 resource "aws_route53_record" "site" {
-  for_each = local.use_custom_domain ? toset(["A", "AAAA"]) : toset([])
+  for_each = local.use_custom_domain && local.dns_in_route53 ? toset(["A", "AAAA"]) : toset([])
 
   zone_id = var.route53_zone_id
   name    = var.domain_name

@@ -251,14 +251,85 @@ run "serves_on_a_custom_domain" {
   }
 }
 
-run "a_domain_needs_its_zone" {
-  command = plan
+run "lists_the_records_for_dns_outside_route53" {
+  command = apply
 
   variables {
     domain_name = "chat.example.com"
   }
 
-  expect_failures = [aws_acm_certificate.site]
+  override_resource {
+    target = aws_acm_certificate.site[0]
+    values = {
+      arn = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+      domain_validation_options = [{
+        domain_name           = "chat.example.com"
+        resource_record_name  = "_abc.chat.example.com."
+        resource_record_type  = "CNAME"
+        resource_record_value = "_def.acm-validations.aws."
+      }]
+    }
+  }
+
+  assert {
+    condition     = length(aws_acm_certificate_validation.site) == 0 && length(aws_route53_record.certificate_validation) == 0 && length(aws_route53_record.site) == 0
+    error_message = "Nothing waits on or writes DNS that Terraform does not manage."
+  }
+
+  assert {
+    condition     = length(aws_cloudfront_distribution.site.aliases) == 0
+    error_message = "CloudFront keeps its own name until the records exist."
+  }
+
+  assert {
+    condition     = output.public_url == "https://${aws_cloudfront_distribution.site.domain_name}"
+    error_message = "The public URL stays on CloudFront until the records exist."
+  }
+
+  assert {
+    condition = jsonencode(output.custom_domain_dns_records) == jsonencode([
+      { name = "_abc.chat.example.com.", type = "CNAME", value = "_def.acm-validations.aws." },
+      { name = "chat.example.com.", type = "CNAME", value = "${aws_cloudfront_distribution.site.domain_name}." },
+    ])
+    error_message = "The output lists the validation record and the domain's CNAME."
+  }
+}
+
+run "serves_a_domain_outside_route53_once_its_records_exist" {
+  command = apply
+
+  variables {
+    domain_name      = "chat.example.com"
+    domain_dns_ready = true
+  }
+
+  override_resource {
+    target = aws_acm_certificate.site[0]
+    values = {
+      arn = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+      domain_validation_options = [{
+        domain_name           = "chat.example.com"
+        resource_record_name  = "_abc.chat.example.com."
+        resource_record_type  = "CNAME"
+        resource_record_value = "_def.acm-validations.aws."
+      }]
+    }
+  }
+
+  override_resource {
+    target = aws_acm_certificate_validation.site[0]
+    values = { certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000" }
+  }
+
+  assert {
+    condition     = aws_cloudfront_distribution.site.aliases == toset(["chat.example.com"])
+    error_message = "The custom domain is an alias of the distribution."
+  }
+
+  assert {
+    condition     = output.public_url == "https://chat.example.com"
+    error_message = "The public URL uses the custom domain."
+  }
 }
 
 run "rejects_a_malformed_zone_id" {

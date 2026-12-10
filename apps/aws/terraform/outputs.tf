@@ -3,6 +3,18 @@ output "public_url" {
   value       = "https://${local.public_host}"
 }
 
+output "custom_domain_dns_records" {
+  description = "For a domain_name outside Route 53: the DNS-only records to add (certificate validation, then the domain itself)."
+  value = local.use_custom_domain && !local.dns_in_route53 ? concat(
+    [for option in aws_acm_certificate.site[0].domain_validation_options : {
+      name  = option.resource_record_name
+      type  = option.resource_record_type
+      value = option.resource_record_value
+    }],
+    [{ name = "${var.domain_name}.", type = "CNAME", value = "${aws_cloudfront_distribution.site.domain_name}." }],
+  ) : []
+}
+
 output "cloudfront_domain" {
   description = "The distribution's own domain, which always works."
   value       = aws_cloudfront_distribution.site.domain_name

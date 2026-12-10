@@ -26,5 +26,8 @@ locals {
   data_mount_point  = "/srv/${var.name}"
   log_group_name    = "/${var.name}/production/server"
   use_custom_domain = var.domain_name != ""
-  public_host       = local.use_custom_domain ? var.domain_name : aws_cloudfront_distribution.site.domain_name
+  dns_in_route53    = var.route53_zone_id != ""
+  # Without Route 53, CloudFront takes the domain only once its records exist.
+  serve_custom_domain = local.use_custom_domain && (local.dns_in_route53 || var.domain_dns_ready)
+  public_host         = local.serve_custom_domain ? var.domain_name : aws_cloudfront_distribution.site.domain_name
 }

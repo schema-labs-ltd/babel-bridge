@@ -59,7 +59,7 @@ variable "domain_name" {
 }
 
 variable "route53_zone_id" {
-  description = "Route 53 hosted zone that holds domain_name. Required when domain_name is set."
+  description = "Route 53 hosted zone that holds domain_name. Empty when its DNS is elsewhere: add the custom_domain_dns_records output there, then set domain_dns_ready."
   type        = string
   default     = ""
 
@@ -67,6 +67,12 @@ variable "route53_zone_id" {
     condition     = var.route53_zone_id == "" || can(regex("^Z[A-Z0-9]+$", var.route53_zone_id))
     error_message = "route53_zone_id must be a Route 53 hosted zone id, such as Z0123456789ABCDEFGHIJ."
   }
+}
+
+variable "domain_dns_ready" {
+  description = "For a domain_name outside Route 53: true once the custom_domain_dns_records are in its DNS, so the certificate validates and CloudFront serves the domain."
+  type        = bool
+  default     = false
 }
 
 variable "vpc_cidr" {
