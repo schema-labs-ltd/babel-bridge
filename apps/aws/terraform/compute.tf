@@ -47,10 +47,14 @@ resource "aws_instance" "server" {
     delete_on_termination = true
   }
 
-  # The CPU credits of a t3 run out under sustained load; unlimited keeps
-  # voice-note transcoding from stalling, at a small cost only when used.
-  credit_specification {
-    cpu_credits = "unlimited"
+  # A burstable (t*) type's CPU credits run out under sustained load;
+  # unlimited keeps voice-note transcoding from stalling, at a small cost
+  # only when used. Other types have no credits.
+  dynamic "credit_specification" {
+    for_each = startswith(var.instance_type, "t") ? [1] : []
+    content {
+      cpu_credits = "unlimited"
+    }
   }
 
   tags = { Name = var.name }

@@ -23,9 +23,9 @@ variable "github_repository_ids" {
 }
 
 variable "instance_type" {
-  description = "EC2 instance type. The image is built for x86_64, so use an x86 type. t3.medium has 2 vCPUs and 4 GiB, like the old Cloudflare standard-1."
+  description = "EC2 instance type. The image is built for x86_64, so use an x86 type. c7i-flex.large has 2 vCPUs and 4 GiB, like the old Cloudflare standard-1, and is one of the types an AWS Free plan account may launch. On a paid plan, t3.medium has the same size for less."
   type        = string
-  default     = "t3.medium"
+  default     = "c7i-flex.large"
 }
 
 variable "ami_id" {
