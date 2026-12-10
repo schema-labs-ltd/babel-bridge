@@ -88,9 +88,15 @@ jobs:
           get() {
             aws ssm get-parameter --name "$DEPLOY_PATH/$1" --query Parameter.Value --output text
           }
+          # The deploy role can exist before a first apply has finished.
+          if ! repository="$(get image-repository 2>/dev/null)"; then
+            echo "::notice::The AWS stack is not complete yet; the Terraform workflow's apply triggers a deploy when it finishes."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           {
             echo "deploy=true"
-            echo "repository=$(get image-repository)"
+            echo "repository=$repository"
             echo "instance=$(get instance-id)"
             echo "document=$(get restart-document)"
             echo "url=$(get public-url)"
