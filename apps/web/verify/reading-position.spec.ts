@@ -78,12 +78,20 @@ test("read history through arrivals and edits, then jump to latest", async ({
   const baseline = await top();
   await message(12).evaluate((el) => el.setAttribute("data-retained", "yes"));
 
+  const family = "120363000000000001@g.us";
+  const chat = page.locator(`.contact-item[data-contact-id="${family}"]`);
+  const unread = chat.locator(".unread-badge");
+  const before = Number((await unread.allTextContents())[0] || 0);
   emit(row(30));
   await expect(control).toHaveAccessibleName("Jump to latest, 1 new message");
   emit(row(30));
-  emit({ ...row(40), contactId: "120363000000000001@g.us" });
+  emit({ ...row(40), contactId: family });
+  emit({ ...row(40), contactId: family });
+  emit({ ...row(41), contactId: family });
   emit(row(31));
   await expect(control).toHaveAccessibleName("Jump to latest, 2 new messages");
+  await expect(chat).toContainText("Reading message 41");
+  await expect(unread).toHaveText(String(before + 2));
   await expect(message(30)).toHaveCount(1);
   await expect(message(12)).toHaveAttribute("data-retained", "yes");
   await expect(message(31)).not.toBeInViewport();

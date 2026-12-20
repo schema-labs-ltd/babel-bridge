@@ -233,6 +233,7 @@ export const inboxMethods = {
     const demo = createDemoWorkspace();
     this.demoMode = true;
     this.textSends?.clear();
+    this.recentArrivals?.clear();
     this.connected = true;
     this.setLiveReconnectBanner(false);
 

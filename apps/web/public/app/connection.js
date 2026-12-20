@@ -1,5 +1,6 @@
 // Viewport, WebSocket connection, live status and QR linking.
 
+import { markArrivalsViewed } from './live-arrivals.js';
 import { reconnectDelay, mergeMessageUpdate } from '../send-recovery.js';
 import { calculateViewportLayout } from '../viewport.js?v=20260616-reactions-ui';
 
@@ -99,6 +100,7 @@ export const connectionMethods = {
         this.currentContactId = null;
         this.composerSession = Symbol();
         this.textSends?.clear();
+        this.recentArrivals?.clear();
         this.photoUpload = null;
         this.qrData = null;
 
@@ -337,6 +339,11 @@ export const connectionMethods = {
         break;
 
       case 'messages_viewed': {
+        markArrivalsViewed(
+          this,
+          data.chat_id,
+          data.unread_count === 0 ? null : data.message_ids || [],
+        );
         const contact = this.contacts.find((c) => c.id === data.chat_id);
         if (contact) {
           contact.unreadCount = data.unread_count;
@@ -357,6 +364,7 @@ export const connectionMethods = {
 
   // Handle mark-as-read event from another device
   handleMarkAsRead(chatId) {
+    markArrivalsViewed(this, chatId);
     const contact = this.contacts.find((c) => c.id === chatId);
     if (contact) {
       contact.unreadCount = 0;
