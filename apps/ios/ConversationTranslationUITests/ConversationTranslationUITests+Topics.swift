@@ -59,6 +59,8 @@ extension ConversationTranslationUITests {
         XCTAssertLessThan(first.frame.minY - groups.frame.maxY, 60, "The first chat must sit directly below the filters")
         XCTAssertLessThan(second.frame.minY - first.frame.minY, 100, "Standard chat rows must not stack list padding on top of row padding")
         groups.tap()
+        XCTAssertTrue(groups.wait(for: \.isSelected, toEqual: true, timeout: 5),
+                      "Select Groups before exercising the tap back to All")
         let filterY = groups.frame.minY
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
         XCTAssertEqual(groups.frame.minY, filterY, accuracy: 2, "Pulling the list must not expand a blank navigation title")
@@ -73,8 +75,12 @@ extension ConversationTranslationUITests {
         // After a scroll the iOS 26.5 simulator reports the chips as not
         // hittable although they are drawn in place, so check what a person
         // sees and does: the chips stay put and a tap on one still selects it.
-        let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"), object: groups)
-        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
+        // The pinned filter bar can exist while the list is still moving.
+        // Wait for a visible row inside the scrolled list to settle instead.
+        let middle = app.named("Community group 10")
+        XCTAssertTrue(middle.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        middle.waitUntilStill()
+        XCTAssertTrue(groups.exists)
         // On iPhone the chips stay exactly in place. The iPad sidebar collapses
         // its large title as the list scrolls, so there they may only move up
         // with it, and must stay on screen.
@@ -89,9 +95,12 @@ extension ConversationTranslationUITests {
         }
         checkFilterPosition()
         let all = app.buttons["All"].firstMatch
-        all.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: all)
-        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, "A tap on a chip after scrolling must still select it")
+        let chip = all.frame
+        let origin = app.frame.origin
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: chip.midX - origin.x, dy: chip.midY - origin.y)).tap()
+        XCTAssertTrue(all.wait(for: \.isSelected, toEqual: true, timeout: 5),
+                      "One tap on the scrolled filter must select it\n\(app.debugDescription)")
         checkFilterPosition()
         let scrolled = XCTAttachment(screenshot: app.screenshot())
         scrolled.name = "Chat list after scrolling"

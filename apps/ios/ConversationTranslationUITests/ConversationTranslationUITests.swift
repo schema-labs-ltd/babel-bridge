@@ -36,7 +36,12 @@ extension XCUIElement {
         }) else {
             return XCTFail("Missing the timestamp beside the message\n\(app.debugDescription)")
         }
-        timestamp.press(forDuration: 1.5)
+        // Press the centre of the timestamp we actually measured. Several
+        // messages can have the same time label, and XCTest may otherwise
+        // resolve a different element when the list finishes an update.
+        timestamp.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.5)
+        XCTAssertTrue(app.named("Reply").wait(for: \.isHittable, toEqual: true, timeout: 10),
+                      "The long press must show the message menu\n\(app.debugDescription)")
     }
 
     /// Waits until the element has stayed put for half a second. A feed that
