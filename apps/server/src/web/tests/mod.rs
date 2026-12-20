@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use tower::ServiceExt;
 
 mod auth;
+mod avatars;
 mod feed;
 mod images;
 mod live_events;

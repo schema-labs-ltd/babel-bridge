@@ -86,6 +86,30 @@ fn setup(action: DuringFirstSend) -> (Arc<AppState>, Arc<Provider>, StoredMessag
     (state, provider, message, dir)
 }
 
+#[tokio::test(start_paused = true)]
+async fn missing_avatar_reply_releases_the_lookup_and_still_sends_the_alert() {
+    let (state, provider, mut message, dir) = setup(DuringFirstSend::Nothing);
+    message.sender_phone = Some("sender@example.test".into());
+    let (tx, mut commands) = mpsc::channel(1);
+    state.set_command_tx(tx).await;
+    let mut send = Box::pin(state.send_push_notification(&message));
+    assert!(futures::poll!(&mut send).is_pending());
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(BridgeCommand::GetProfilePicture { .. })
+    ));
+    // Step across the two-second deadline, allowing for timer resolution.
+    tokio::time::advance(Duration::from_millis(1999)).await;
+    assert!(futures::poll!(&mut send).is_pending());
+    assert!(provider.recipients.lock().unwrap().is_empty());
+    tokio::time::advance(Duration::from_millis(2)).await;
+    assert!(futures::poll!(&mut send).is_ready());
+    assert_eq!(provider.recipients.lock().unwrap().len(), 5);
+    assert!(state.avatar_cache.read().await.is_empty());
+    assert!(state.pending_avatar_requests.lock().unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test]
 async fn viewed_while_loading_the_avatar_cancels_the_alert() {
     let (state, provider, mut message, dir) = setup(DuringFirstSend::Nothing);
@@ -100,9 +124,7 @@ async fn viewed_while_loading_the_avatar_cancels_the_alert() {
             .store
             .record_message_views(CHAT, &[MESSAGE.into()], 2)
             .unwrap();
-        state
-            .handle_profile_picture_response(request_id, None)
-            .await;
+        state.handle_profile_picture_response(request_id, None);
     };
     tokio::time::timeout(Duration::from_secs(3), async {
         tokio::join!(state.send_push_notification(&message), lookup);
