@@ -66,6 +66,132 @@ final class ConversationTranslationTests: XCTestCase {
 }
 
 @MainActor
+final class PendingAIReplyTests: XCTestCase {
+    private func incoming() throws -> ChatMessage {
+        let json = #"{"id":"source","contactId":"family@g.us","timestamp":100,"isFromMe":false,"isForwarded":false,"chatType":"group","contentType":"Image","content":{"caption":"Dinner?"},"isTranslated":false}"#
+        return try JSONDecoder().decode(ChatMessage.self, from: Data(json.utf8))
+    }
+
+    func testEditingOrReselectingDuringGenerationProtectsTheNewDraft() async throws {
+        let session = AppSession(demoMode: true)
+        session.phase = .ready
+        let message = try incoming()
+        var draft = UnifiedReplyDraft()
+        draft.select(message)
+        draft.updateText("Earlier", latestMessage: nil)
+        var attempts = 0
+        for action in ["edit", "undo", "reselect", "attachment", "send"] {
+            draft.select(message)
+            let original = draft.text
+            let task = draft.pendingAIReply.start(to: message, in: session, source: { draft.selected }, generate: { _ in
+                attempts += 1
+                switch action {
+                case "edit":
+                    draft.updateText("Newer", latestMessage: nil)
+                case "undo":
+                    draft.updateText("Temporary", latestMessage: nil)
+                    draft.updateText(original, latestMessage: nil)
+                case "reselect":
+                    draft.cancelSelection()
+                    draft.select(message)
+                case "attachment":
+                    draft.beginAttachment(latestMessage: message)
+                default:
+                    draft.finishSending(to: message)
+                    draft.select(message)
+                }
+                return "Obsolete"
+            }, apply: { draft.updateText($0, latestMessage: nil) })
+            await task.value
+            XCTAssertTrue(task.isCancelled, action)
+            XCTAssertEqual(draft.text, action == "send" ? "" : "Newer", action)
+        }
+        XCTAssertEqual(attempts, 5)
+    }
+
+    func testOnlyTheLatestRequestAppliesEvenWhenThePreviousOneIgnoresCancellation() async throws {
+        let session = AppSession(demoMode: true)
+        session.phase = .ready
+        let message = try incoming()
+        var pending = PendingAIReply()
+        var results = [String]()
+        let first = pending.start(to: message, in: session, source: { message }, generate: { _ in
+            XCTAssertTrue(session.activeMessageActionIDs.contains(message.id))
+            let next = pending.start(to: message, in: session, source: { message }, generate: session.generateAIReply) {
+                results.append($0)
+            }
+            await next.value
+            return "Late result"
+        }, apply: { results.append($0) })
+        await first.value
+        XCTAssertTrue(first.isCancelled)
+        XCTAssertEqual(results.count, 1)
+        XCTAssertNotEqual(results.first, "Late result")
+        XCTAssertTrue(session.activeMessageActionIDs.isEmpty)
+        XCTAssertTrue(session.aiReplyOwners.isEmpty)
+        XCTAssertNil(session.errorMessage)
+    }
+
+    func testReplacedRequestCannotClearANewerBusyIndicatorOrATranslation() async throws {
+        let session = AppSession(demoMode: true)
+        session.phase = .ready
+        let message = try incoming()
+        var pending = PendingAIReply()
+        let newer = UUID()
+        let task = pending.start(to: message, in: session, source: { message }, generate: { _ in
+            session.aiReplyOwners[message.id] = newer
+            throw APIError.server("Old failure")
+        }, apply: { _ in XCTFail("A replaced request applied") })
+        await task.value
+        XCTAssertNil(session.errorMessage)
+        XCTAssertEqual(session.aiReplyOwners[message.id], newer)
+        XCTAssertTrue(session.activeMessageActionIDs.contains(message.id))
+
+        // A non-AI action holds the message busy.
+        session.aiReplyOwners[message.id] = nil
+        let blocked = pending.start(to: message, in: session, source: { message }, generate: { _ in
+            XCTFail("Started during another action")
+            return nil
+        }, apply: { _ in XCTFail("Applied during another action") })
+        await blocked.value
+        XCTAssertTrue(session.activeMessageActionIDs.contains(message.id))
+    }
+
+    func testChatNavigationSessionAndSourceChangesSuppressBothResultsAndErrors() async throws {
+        let message = try incoming()
+        for change in ["chat", "tab", "source", "account", "dismiss", "current"] {
+            for fails in [false, true] {
+                let session = AppSession(demoMode: true)
+                session.phase = .ready
+                session.mainTab = .chats
+                session.selectedContactID = message.contactId
+                var source: ChatMessage? = message
+                var pending = PendingAIReply()
+                var applied: String?
+                var requested = false
+                let task = pending.start(to: message, in: session, source: { source }, generate: { _ in
+                    requested = true
+                    switch change {
+                    case "chat": session.selectedContactID = "another"
+                    case "tab": session.mainTab = .messages
+                    case "source": source = nil
+                    case "account": session.topicAccountEpoch = UUID()
+                    case "dismiss": pending.cancel()
+                    default: break
+                    }
+                    if fails { throw APIError.server("Unavailable") }
+                    return "Editable reply"
+                }, apply: { applied = $0 })
+                await task.value
+                XCTAssertTrue(requested)
+                XCTAssertEqual(applied, change == "current" && !fails ? "Editable reply" : nil, change)
+                XCTAssertEqual(session.errorMessage != nil, change == "current" && fails, change)
+            }
+        }
+    }
+}
+
+@MainActor
 final class ReplyOnlyTests: XCTestCase {
     func testSettingDefaultsOffAndEncodesExplicitChoice() throws {
         let old = try JSONDecoder().decode(ConversationSettings.self, from: Data("{}".utf8))
