@@ -78,6 +78,11 @@ extension AppSession {
         try await api.completeChatGPTSignIn(callbackURL: callbackURL)
     }
 
+    func refreshChatGPTModels() async throws -> ChatGPTStatus {
+        if demoMode { return try await chatGPTStatus() }
+        return try await api.refreshChatGPTModels()
+    }
+
     func setChatGPTModel(_ model: String) async throws -> ChatGPTStatus {
         try await api.setChatGPTModel(model)
     }

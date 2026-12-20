@@ -27,13 +27,14 @@ export function setupChatGptSignIn(app) {
       headers: { 'Content-Type': 'application/json' },
       ...options,
     });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok)
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
       throw new Error(body.error || `Request failed (${response.status})`);
-    return body;
+    }
+    return response.json();
   }
 
-  function setError(message) {
+  function setMessage(message) {
     const node = $('chatgpt-error');
     if (!node) return;
     node.textContent = message || '';
@@ -50,6 +51,7 @@ export function setupChatGptSignIn(app) {
     $('chatgpt-signed-in').hidden = !signedIn;
     $('chatgpt-sign-in').disabled = busy;
     $('chatgpt-sign-out').disabled = busy;
+    $('chatgpt-refresh-models').disabled = busy;
     if (signedIn) $('chatgpt-callback-step').hidden = true;
     const select = $('chatgpt-model-select');
     select.replaceChildren(
@@ -64,24 +66,26 @@ export function setupChatGptSignIn(app) {
     if (status?.model) select.value = status.model;
   }
 
-  async function refresh() {
-    try {
-      status = await request('/api/chatgpt');
-    } catch (error) {
-      status = null;
-      console.error('Failed to load ChatGPT sign-in status:', error);
-    }
-    render();
+  function refresh() {
+    return run(async () => {
+      try {
+        status = await request('/api/chatgpt');
+      } catch (error) {
+        status = null;
+        console.error('Failed to load ChatGPT sign-in status:', error);
+      }
+    });
   }
 
   async function run(action) {
+    if (busy) return;
     busy = true;
-    setError('');
+    setMessage('');
     render();
     try {
       await action();
     } catch (error) {
-      setError(error.message);
+      setMessage(error.message);
     } finally {
       busy = false;
       render();
@@ -133,6 +137,28 @@ export function setupChatGptSignIn(app) {
     });
   });
 
+  $('chatgpt-refresh-models')?.addEventListener('click', () =>
+    run(async () => {
+      const previous = status.model;
+      setMessage('Refreshing models…');
+      const result = await request('/api/chatgpt/models/refresh', {
+        method: 'POST',
+        body: '{}',
+      });
+      if (!Array.isArray(result?.models))
+        throw new Error('Could not load ChatGPT models.');
+      status = result;
+      setMessage('');
+      if (previous && !status.models.some((model) => model.slug === previous)) {
+        setMessage(
+          status.models.length
+            ? 'Your previous model is no longer available, so the first listed model is now used.'
+            : 'No ChatGPT models are currently available.',
+        );
+      }
+    }),
+  );
+
   $('chatgpt-sign-out')?.addEventListener('click', () =>
     run(async () => {
       status = await request('/api/chatgpt/sign-out', {
@@ -140,7 +166,7 @@ export function setupChatGptSignIn(app) {
         body: '{}',
       });
       if (!status.revocationConfirmed) {
-        setError(
+        setMessage(
           'Signed out here, but ChatGPT didn’t confirm it. You can disconnect Babel Bridge in ChatGPT Settings.',
         );
       }
