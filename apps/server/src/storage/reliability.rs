@@ -364,9 +364,11 @@ impl MessageStore {
             )?
             .execute([now])?;
         }
+        // After ANALYZE, SQLite can choose to sort the whole ready queue.
+        // Scan the priority index backwards to stop at the first eligible job.
         let id = tx
             .prepare_cached(
-                "SELECT message_id FROM translation_jobs
+                "SELECT message_id FROM translation_jobs INDEXED BY idx_translation_priority
                  WHERE status='pending' AND retry_at=0 AND EXISTS(
                     SELECT 1 FROM messages m JOIN contacts c ON c.id=m.contact_id
                     WHERE m.id=translation_jobs.message_id AND c.translation_enabled=1)
