@@ -400,9 +400,54 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  tools-scripts:
+    name: tools-scripts
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.tasks), 'tools-scripts')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install Nx
+        run: npm ci
+      - name: Install actionlint 1.7.12
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o actionlint.tar.gz \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c -
+          mkdir -p actionlint-bin
+          tar -C actionlint-bin -xzf actionlint.tar.gz actionlint
+          echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
+      - name: Check workflows, tracked file sizes and the weekly report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERIFY_EVIDENCE_DIR: ${{ runner.temp }}/verify-tools-scripts
+        run: npx nx run tools-scripts:verify --outputStyle=stream
+      - name: Upload verification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-tools-scripts
+          path: ${{ runner.temp }}/verify-tools-scripts/checks.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
   verify:
     name: verify
-    needs: [changes, server, wa-bridge, web, web-extension, website]
+    needs: [changes, server, wa-bridge, web, web-extension, website, tools-scripts]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
