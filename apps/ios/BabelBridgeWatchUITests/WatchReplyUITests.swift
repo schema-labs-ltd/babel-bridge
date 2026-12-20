@@ -19,38 +19,34 @@ final class WatchReplyUITests: XCTestCase {
 
     @MainActor
     func testUnifiedFeedLatestAndSpecificMessageReplies() {
+        continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
         app.launch()
         let latest = app.buttons["watch-reply-latest"]
         XCTAssertTrue(latest.waitForExistence(timeout: 15))
+        XCTAssertTrue(positionForInteraction(latest, in: app))
         let feed = XCTAttachment(screenshot: app.screenshot())
         feed.name = "Watch unified Messages"
         feed.lifetime = .keepAlways
         add(feed)
         latest.tap()
-        XCTAssertTrue(app.staticTexts["Reply to Studio team"].waitForExistence(timeout: 5))
+        let heading = app.staticTexts["Reply to Studio team"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 15))
         app.buttons["Cancel"].tap()
+        XCTAssertTrue(heading.wait(for: \.exists, toEqual: false, timeout: 10))
         let older = app.buttons["watch-message-one"]
-        for _ in 0..<12 {
-            if older.exists, older.frame.minY >= 58, older.frame.maxY <= 220 { break }
-            let down = older.exists && older.frame.minY < 58
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.4 : 0.8))
-                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.7 : 0.45)))
-        }
-        XCTAssertTrue(older.exists)
+        XCTAssertTrue(positionForInteraction(older, in: app))
         older.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: older.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)))
         let reply = app.buttons["Reply"]
-        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        XCTAssertTrue(reply.waitForExistence(timeout: 10))
         reply.tap()
-        XCTAssertTrue(app.staticTexts["Reply to Jordan"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Reply to Jordan"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Shall we meet by the café at six?"].exists)
         let field = app.textFields["watch-reply-text"]
-        XCTAssertTrue(field.exists)
-        guard field.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
-            return XCTFail("The reply field is not available for input")
-        }
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(positionForInteraction(field, in: app))
         let selected = XCTAttachment(screenshot: app.screenshot())
         selected.name = "Watch selected message reply"
         selected.lifetime = .keepAlways
@@ -77,5 +73,38 @@ final class WatchReplyUITests: XCTestCase {
         add(confirmation)
         app.buttons["OK"].tap()
         XCTAssertFalse(app.textFields["watch-reply-text"].exists)
+    }
+
+    // The reply sheet can expose its controls before their frames settle.
+    // Asking watchOS for a hit point on an offscreen control fails the test
+    // immediately. Move its centre into view first. A tall message need
+    // not fit in its entirety for the horizontal swipe to work.
+    @MainActor
+    private func positionForInteraction(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        let bounds = app.frame
+        let target = bounds.insetBy(dx: 8, dy: bounds.height * 0.17)
+        var previous: CGRect?
+        var drags = 0
+        let deadline = Date().addingTimeInterval(60)
+        while Date() < deadline {
+            let frame = element.exists ? element.frame : nil
+            if let frame, !frame.isEmpty,
+               bounds.contains(frame) || target.contains(CGPoint(x: frame.midX, y: frame.midY)) {
+                if let previous, abs(previous.midY - frame.midY) < 1 {
+                    return element.wait(for: \.isHittable, toEqual: true, timeout: 10)
+                }
+                previous = frame
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                continue
+            }
+            guard drags < 12 else { return false }
+            drags += 1
+            previous = nil
+            let down = frame.map { !$0.isEmpty && $0.midY < target.minY } ?? false
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.38 : 0.78))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.62 : 0.54))
+            from.press(forDuration: 0.1, thenDragTo: to)
+        }
+        return false
     }
 }

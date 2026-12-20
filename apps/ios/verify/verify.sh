@@ -225,12 +225,13 @@ ui_watch() {
   watch=$(simulator "watchOS" "Apple Watch" prefix) || fail "no Apple Watch simulator is installed"
   local udid=${watch%%$'\t'*}
   local app="${derived}/ui-watch/Build/Products/Debug-watchsimulator/BabelBridgeWatch.app"
+  step "Boot the watch simulator before the UI build"
+  boot "$udid"
   step "Build BabelBridgeWatchUITests for the simulator"
   xcb ui-watch-build build-for-testing \
     -project "$project" -scheme BabelBridgeWatch -configuration Debug \
     -destination "id=${udid}" -derivedDataPath "${derived}/ui-watch" "${unsigned[@]}"
   step "BabelBridgeWatchUITests on $(printf '%s' "$watch" | cut -f2,3 | tr '\t' ' ')"
-  boot "$udid"
   # The first launch on a new watch can race registration of the companion.
   # Install it on the very simulator the tests use before XCTest starts.
   xcrun simctl install "$udid" "$app"
