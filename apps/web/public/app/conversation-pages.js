@@ -92,6 +92,7 @@ function showRetry(app, { contactId, kind, visit, cache, session }) {
 }
 
 function runLoad(app, contactId, kind, work) {
+  const quote = kind === 'quote' && app.quotePoint;
   const previous = app.conversationLoad;
   if (
     !contactId ||
@@ -103,25 +104,28 @@ function runLoad(app, contactId, kind, work) {
   if (
     previous &&
     current(app, previous) &&
-    (kind === 'older' || (kind === 'all' && previous.kind === kind))
+    (quote || kind === 'older' || (kind === 'all' && previous.kind === kind))
   )
     return previous.done;
   const reactions =
     previous && current(app, previous) ? previous.reactions : [];
-  app.cancelConversationLoad();
+  // A quote gets at most one page. Preserve an existing full-search retry.
+  if (!quote) app.cancelConversationLoad();
   const load = {
+    quote,
     contactId,
     kind,
     visit: app.chatVisit,
     session: app.composerSession,
     cache: app.messages,
-    controller: new AbortController(),
+    controller: quote?.controller ?? new AbortController(),
     reactions,
     indicator: kind === 'older' ? app.showLoadingIndicator() : null,
   };
   app.conversationLoad = load;
   load.done = work(load)
     .catch(() => {
+      if (quote) return 'retry';
       if (current(app, load)) showRetry(app, load);
     })
     .finally(() => {
@@ -162,7 +166,10 @@ export const conversationPageMethods = {
     if (
       !sameVisit(this, retry) ||
       this.topics?.selectedId ||
-      (retry.kind === 'all' && !needsFullHistory(this))
+      (retry.kind === 'all' &&
+        !needsFullHistory(this) &&
+        !this.quotePoint?.query &&
+        !this.quotePoint?.starred)
     ) {
       this.clearHistoryRetry();
       return;
@@ -174,6 +181,7 @@ export const conversationPageMethods = {
     this.clearHistoryRetry();
     const load = this.conversationLoad;
     this.conversationLoad = null;
+    if (load?.quote) this.clearQuote();
     load?.controller.abort();
     load?.indicator?.remove();
   },
@@ -241,21 +249,27 @@ export const conversationPageMethods = {
       return this.loadMessages(contactId, true);
   },
 
-  loadOlderMessages(contactId) {
+  loadOlderMessages(contactId, quote) {
     if (contactId !== this.currentContactId) return;
-    if (this.topics?.selectedId) return this.topics.loadOlder();
+    if (this.topics?.selectedId) return this.topics.loadOlder(quote);
     // Scrolling to a cached result must not replace the full-search retry.
-    if (this.conversationRetry?.kind === 'all' && this.historyRetryButton())
+    if (
+      !quote &&
+      this.conversationRetry?.kind === 'all' &&
+      this.historyRetryButton()
+    )
       return;
     if (!this.messagesHasMore.get(contactId)) return;
     let before =
       this.historyCursors?.get(contactId) || this.messages.get(contactId)?.[0];
-    if (!before) return;
-    return runLoad(this, contactId, 'older', async (load) => {
+    if (!before) return 'unavailable';
+    const kind = quote ? 'quote' : 'older';
+    return runLoad(this, contactId, kind, async (load) => {
       // Move by the raw cursor even when the entire page is hidden.
       while (current(this, load)) {
         const result = await page(this, load, 50, before);
-        if (!current(this, load)) return;
+        if (!current(this, load) || (quote && !this.isCurrentQuote(quote)))
+          return;
         const olderMessages = result.messages;
         const existingMessages = this.messages.get(contactId) || [];
         const rows = this.normalizeLoadedMessages(
@@ -297,9 +311,17 @@ export const conversationPageMethods = {
               this.refreshCurrentConversationView();
             else this.prependMessages(inserted);
           }
-          if (inserted.length) return;
         }
-        if (!result.hasMore) return;
+        if (quote) {
+          if (
+            olderMessages.some(
+              (m) => m.id === quote.target && !this.isDisplayableMessage(m),
+            )
+          )
+            return 'unavailable';
+          return;
+        }
+        if (inserted.length || !result.hasMore) return;
         before = result.cursor;
       }
     });

@@ -3,8 +3,9 @@
 import {
   conversationContextMethods,
   placeResult,
-} from './conversation-context.js?v=20261220-context-retry';
-import { conversationPageMethods } from './conversation-pages.js?v=20261220-context-retry';
+} from './conversation-context.js?v=20261220-quote';
+import { quoteMethods } from './conversation-quote.js?v=20261220-quote';
+import { conversationPageMethods } from './conversation-pages.js?v=20261220-quote';
 import {
   captureReading,
   resetReading,
@@ -18,7 +19,7 @@ function replaceRows(app, list, html) {
   const retry = app.historyRetryButton();
   const active = document.activeElement;
   const id =
-    active?.matches('[data-message-action="show-in-chat"]') &&
+    active?.matches('[data-message-action="show-in-chat"], .quoted-message') &&
     list.contains(active)
       ? active.closest('.message')?.dataset.messageId
       : null;
@@ -29,7 +30,9 @@ function replaceRows(app, list, html) {
   }
   if (!id) return;
   for (const button of list.querySelectorAll(
-    '[data-message-action="show-in-chat"]',
+    active.matches('.quoted-message')
+      ? '.quoted-message'
+      : '[data-message-action="show-in-chat"]',
   )) {
     if (button.closest('.message')?.dataset.messageId === id) {
       button.focus({ preventScroll: true });
@@ -41,8 +44,10 @@ function replaceRows(app, list, html) {
 export const conversationMethods = {
   ...conversationPageMethods,
   ...conversationContextMethods,
+  ...quoteMethods,
   resetReading() {
     this.clearConversationContext();
+    this.quoteScrollTop = null;
     resetReading(this);
   },
   // Select a contact
@@ -242,7 +247,15 @@ export const conversationMethods = {
     this.handleMessagesScroll = () => {
       updateReading(this, container);
       // Load more when scrolled near the top (within 200px)
-      if (container.scrollTop < 200 && this.currentContactId) {
+      // Bringing a quote into view is not a request for another page.
+      const placed = this.quoteScrollTop === container.scrollTop;
+      if (!placed) this.quoteScrollTop = null;
+      if (
+        container.scrollTop < 200 &&
+        this.currentContactId &&
+        !placed &&
+        (!this.quotePoint || this.quotePoint.state === 'found')
+      ) {
         this.loadOlderMessages(this.currentContactId);
       }
       this.scheduleLinkPreviewLoad(container);

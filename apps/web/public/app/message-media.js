@@ -57,6 +57,10 @@ export const messageMediaMethods = {
       actionTarget.closest('.message')?.dataset.messageId;
 
     switch (actionTarget.dataset.messageAction) {
+      case 'follow-quote':
+        event.stopPropagation();
+        this.followQuote(actionTarget.closest('.message'));
+        break;
       case 'show-in-chat':
         event.stopPropagation();
         this.showInChat(actionTarget.closest('.message'));

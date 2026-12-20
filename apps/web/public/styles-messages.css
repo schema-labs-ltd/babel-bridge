@@ -821,10 +821,18 @@
 
 /* Quoted message in replies */
 .quoted-message {
+  position: relative;
+  display: block;
+  text-align: start;
+  font: inherit;
+  width: 100%;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  border: none;
   background: rgba(0, 0, 0, 0.2);
   border-left: 3px solid var(--accent-color);
   border-radius: 4px;
-  padding: 6px 10px;
+  padding: 6px 30px 6px 10px;
   margin-bottom: 6px;
   cursor: pointer;
 }
@@ -834,7 +842,19 @@
   border-left-color: rgba(255, 255, 255, 0.5);
 }
 
+.quote-jump {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  color: var(--text-secondary);
+}
+
+.quoted-message:hover {
+  box-shadow: inset 0 0 0 1px var(--accent-color);
+}
+
 .quoted-sender {
+  display: block;
   font-size: 12px;
   font-weight: 500;
   color: var(--accent-color);
@@ -846,6 +866,7 @@
 }
 
 .quoted-text {
+  display: block;
   font-size: 13px;
   color: var(--text-secondary);
   white-space: nowrap;
