@@ -109,7 +109,8 @@ impl MessageStore {
                 token TEXT PRIMARY KEY,
                 installation_id TEXT NOT NULL UNIQUE,
                 environment TEXT NOT NULL,
-                updated_at INTEGER NOT NULL
+                updated_at INTEGER NOT NULL,
+                registration_version TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_usage_contact_id ON translation_usage(contact_id);
@@ -189,6 +190,14 @@ impl MessageStore {
             CREATE INDEX IF NOT EXISTS idx_oauth_refresh_expires ON oauth_refresh_tokens(expires_at);
             "#,
         )?;
+
+        // Existing registrations keep their null version until they refresh.
+        if !conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('push_devices') WHERE name = 'registration_version')",
+            [], |row| row.get::<_, bool>(0),
+        )? {
+            conn.execute("ALTER TABLE push_devices ADD COLUMN registration_version TEXT", [])?;
+        }
 
         // Add translation columns if they don't exist (migration for existing databases)
         self.migrate_add_translation_columns(&conn)?;

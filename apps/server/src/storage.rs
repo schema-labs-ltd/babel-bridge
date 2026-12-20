@@ -155,6 +155,14 @@ pub struct PushDevice {
     pub environment: String,
 }
 
+/// A snapshot for conditional cleanup. The version belongs to local storage,
+/// never to the client registration or the request sent to Apple.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PushRegistration {
+    pub device: PushDevice,
+    version: Option<String>,
+}
+
 /// Style profile for AI reply generation
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
