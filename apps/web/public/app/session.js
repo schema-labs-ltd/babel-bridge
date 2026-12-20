@@ -32,7 +32,10 @@ export const sessionMethods = {
 
   startApp() {
     this.authExpired = false;
-    this.viewedMessageTracker?.setPaused(false);
+    // Logout discards the previous account's pending receipts. Recreate
+    // the tracker on sign-in without ever rebinding page listeners.
+    this.startViewedMessageTracking();
+    this.viewedMessageTracker.setPaused(false);
     document.getElementById('password-overlay')?.classList.add('hidden');
     this.connectWebSocket();
     // Signing in again after the session expires starts the app a second

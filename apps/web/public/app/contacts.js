@@ -295,6 +295,7 @@ export const contactsMethods = {
 
   async markViewedMessages(contactId, messageIds) {
     if (this.demoMode) return;
+    const tracker = this.viewedMessageTracker;
     const response = await this.apiFetch(
       `/api/contacts/${encodeURIComponent(contactId)}/read`,
       {
@@ -309,6 +310,7 @@ export const contactsMethods = {
     if (!response.ok) throw new Error('Unable to record viewed messages');
     const result = await response.json();
     if (!result.success) throw new Error('Unable to record viewed messages');
+    if (tracker !== this.viewedMessageTracker) return;
     const contact = this.contacts.find((c) => c.id === contactId);
     if (contact) {
       contact.unreadCount = result.unreadCount;
@@ -317,11 +319,12 @@ export const contactsMethods = {
   },
 
   startViewedMessageTracking() {
+    if (this.viewedMessageTracker) return;
     const tracker = new ViewedMessageTracker({
       send: (chat, ids) => this.markViewedMessages(chat, ids),
       pending: this.loadStoredJson('wa_pending_viewed_messages_v1'),
       save: (pending) => {
-        if (!this.demoMode)
+        if (!this.demoMode && tracker === this.viewedMessageTracker)
           localStorage.setItem(
             'wa_pending_viewed_messages_v1',
             JSON.stringify(pending),

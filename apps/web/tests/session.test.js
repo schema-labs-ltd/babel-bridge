@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { connectionMethods } from '../public/app/connection.js';
+import { contactsMethods } from '../public/app/contacts.js';
 import { sessionMethods } from '../public/app/session.js';
 
 function session(t, authToken) {
@@ -24,7 +26,11 @@ function session(t, authToken) {
     setItem: (key, value) => stored.set(key, value),
     removeItem: (key) => stored.delete(key),
   };
-  for (const [key, value] of Object.entries({ document, localStorage })) {
+  for (const [key, value] of Object.entries({
+    document,
+    localStorage,
+    confirm: () => true,
+  })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { configurable: true, value });
     t.after(() => {
@@ -38,6 +44,9 @@ function session(t, authToken) {
   const counters = { sockets: 0, sends: 0, auth: 0 };
   const app = {
     ...sessionMethods,
+    startViewedMessageTracking: contactsMethods.startViewedMessageTracking,
+    loadStoredJson: (key) => JSON.parse(stored.get(key) || '{}'),
+    markViewedMessages: contactsMethods.markViewedMessages,
     authToken,
     checkAuth: async () => true,
     reliableFetch: async () => new Response(null, { status: 200 }),
@@ -68,6 +77,8 @@ function session(t, authToken) {
     }
     return Response.json({ success: true, token: `session-${counters.auth}` });
   });
+  t.mock.method(globalThis, 'setInterval', () => ({}));
+  t.mock.method(globalThis, 'clearInterval', () => {});
   const login = t.mock.method(app, 'handleLogin');
   const submit = async (password) => {
     input.value = password;
@@ -148,3 +159,65 @@ test('read tracking stays paused until a valid sign-in', async (t) => {
   await submit('accepted');
   assert.deepEqual(pauses, [false, true, false]);
 });
+
+for (const password of [true, false]) {
+  test(`relinking ${password ? 'after signing back in' : 'without a password'} restores one fresh read tracker`, async (t) => {
+    const { app, submit, send, counters, stored } = session(
+      t,
+      password ? 'valid' : null,
+    );
+    const key = 'wa_pending_viewed_messages_v1';
+    stored.set(key, JSON.stringify({ old: ['one'], another: ['two'] }));
+    const delayed = Promise.withResolvers();
+    const reads = [];
+    Object.assign(app, {
+      checkAuth: async () => password,
+      reliableFetch: async (url) => {
+        if (url.endsWith('/read')) {
+          reads.push(url);
+          if (reads.length === 1) return delayed.promise;
+        }
+        return Response.json({ success: true });
+      },
+      messages: new Map(),
+      avatarCache: new Map(),
+      showConnecting() {},
+      loadContacts() {},
+      fetchGlobalUsage() {},
+    });
+    await app.init();
+    const old = app.viewedMessageTracker;
+    assert.ok(old);
+    const flush = old.flush();
+    await connectionMethods.handleLogout.call(app);
+    assert.equal(stored.has(key), false);
+    if (password) {
+      app.showPasswordOverlay();
+      await submit('accepted');
+    }
+    connectionMethods.handleConnected.call(app, {});
+    const fresh = app.viewedMessageTracker;
+    assert.ok(fresh);
+    assert.notEqual(fresh, old);
+    assert.equal(fresh.pending.size, 0);
+    assert.equal(fresh.paused, false);
+    assert.equal(setInterval.mock.callCount(), 2);
+    assert.equal(clearInterval.mock.callCount(), 1);
+
+    // Finishing an old request must neither restore pending work nor
+    // overwrite the new account's pending receipts.
+    const visible = [{ id: 'new-message', contactId: 'new' }];
+    fresh.sample(visible, { active: true, now: 0 });
+    fresh.sample(visible, { active: true, now: 800 });
+    delayed.resolve(Response.json({ success: true }));
+    await flush;
+    assert.deepEqual(JSON.parse(stored.get(key)), { new: ['new-message'] });
+    await fresh.flush();
+    assert.deepEqual(reads, [
+      '/api/contacts/old/read',
+      '/api/contacts/new/read',
+    ]);
+    send.dispatchEvent(new Event('click'));
+    assert.equal(counters.sends, 1);
+  });
+}
