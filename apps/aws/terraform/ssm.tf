@@ -68,7 +68,15 @@ resource "aws_ssm_document" "restart" {
           "  exit 1",
           "fi",
           "for i in $(seq 1 120); do",
-          "  if curl --silent --fail --max-time 5 http://127.0.0.1:${local.server_port}/api/health >/dev/null; then echo healthy; exit 0; fi",
+          "  if curl --silent --fail --max-time 5 http://127.0.0.1:${local.server_port}/api/health >/dev/null; then",
+          "    echo healthy",
+          # Push is optional. A failed diagnostic must never roll back a
+          # healthy deployment. The quoted heredoc expands only in Docker.
+          "    timeout -k 2s 5s docker exec -i ${var.name} sh -s <<'CHECK_PUSH' || echo apns=unknown",
+          trimspace(file("${path.module}/../scripts/check-push.sh")),
+          "CHECK_PUSH",
+          "    exit 0",
+          "  fi",
           "  sleep 5",
           "done",
           "echo 'the server did not become healthy within 10 minutes' >&2",
