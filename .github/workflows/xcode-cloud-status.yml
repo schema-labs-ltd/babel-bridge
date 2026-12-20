@@ -1,0 +1,97 @@
+name: Xcode Cloud status
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/ios/**", "apps/web/public/sounds/**"]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full SHA of a main push to check once
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: testflight-status
+  cancel-in-progress: false
+
+jobs:
+  select:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      deployments: read
+      statuses: read
+    outputs:
+      revisions: ${{ steps.candidates.outputs.result }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/scripts
+      - id: candidates
+        uses: actions/github-script@v7
+        env:
+          REQUESTED: ${{ inputs.revision }}
+        with:
+          script: |
+            const { selectRevisions } = await import(process.env.GITHUB_WORKSPACE + "/tools/scripts/testflight-status.mjs");
+            return selectRevisions(github, context, core, process.env.REQUESTED);
+
+  lookup:
+    needs: select
+    if: needs.select.outputs.revisions != '[]' && needs.select.outputs.revisions != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    environment:
+      name: release-read
+      deployment: false
+    outputs:
+      reports: ${{ steps.read.outputs.reports }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read the internal TestFlight workflow
+        id: read
+        env:
+          REVISIONS: ${{ needs.select.outputs.revisions }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node tools/scripts/xcode-cloud.mjs
+
+  publish:
+    needs: [select, lookup]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/scripts
+      - name: Update commit statuses
+        uses: actions/github-script@v7
+        env:
+          REVISIONS: ${{ needs.select.outputs.revisions }}
+          REPORTS: ${{ needs.lookup.outputs.reports }}
+        with:
+          script: |
+            const { publishStatuses } = await import(process.env.GITHUB_WORKSPACE + "/tools/scripts/testflight-status.mjs");
+            await publishStatuses(github, context.repo, JSON.parse(process.env.REVISIONS), JSON.parse(process.env.REPORTS));
