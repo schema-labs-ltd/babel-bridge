@@ -1,5 +1,7 @@
 // Core DOM event bindings for the inbox, composer, attachments and message list.
 
+import { changePreview } from './conversation-scroll.js';
+
 export const eventsMethods = {
   bindPhotoPicker(buttonId, inputId) {
     const button = document.getElementById(buttonId);
@@ -240,6 +242,10 @@ export const eventsMethods = {
 
     // Prevent pull-to-refresh on mobile when scrolling messages
     const messagesList = document.getElementById('messages-list');
+    document.getElementById('jump-latest')?.addEventListener('click', () => {
+      this.scrollToBottom();
+      messagesList.focus({ preventScroll: true });
+    });
     messagesList.addEventListener('click', (e) => {
       this.handleMessagesListClick(e);
     });
@@ -285,9 +291,11 @@ export const eventsMethods = {
         }
 
         if (target.dataset.hideOnError !== undefined) {
-          if (target.parentElement) {
-            target.parentElement.style.display = 'none';
-          }
+          const parent = target.parentElement;
+          if (parent)
+            changePreview(this, target, () => {
+              parent.style.display = 'none';
+            });
           return;
         }
 

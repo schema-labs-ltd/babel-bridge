@@ -1,5 +1,7 @@
 // Conversation menu, quick replies, starred messages and chat search.
 
+import { appendLatest } from './conversation-scroll.js';
+
 import {
   filterMessagesByQuery,
   getUntranslatedIncomingMessages,
@@ -272,10 +274,17 @@ export const conversationToolsMethods = {
     });
   },
 
-  refreshCurrentConversationView() {
+  refreshCurrentConversationView(arrival) {
     if (!this.currentContactId) return;
 
-    this.renderMessages(this.getVisibleMessagesForCurrentConversation());
-    this.updateChatSearchUI();
+    if (appendLatest(this, arrival)) {
+      this.updateChatSearchUI();
+      this.renderComposerAssist();
+      return;
+    }
+    this.renderMessages(
+      this.getVisibleMessagesForCurrentConversation(),
+      arrival,
+    );
   },
 };

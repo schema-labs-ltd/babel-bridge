@@ -88,6 +88,7 @@ export const sessionMethods = {
   },
 
   showPasswordOverlay() {
+    this.resetReading?.();
     this.cancelConversationLoad?.();
     this.authExpired = true;
     this.cancelAiDraft?.();
