@@ -149,6 +149,7 @@ extension UnifiedMessagesView {
         .task(id: selectedTopicID) {
             if let selectedTopicID { await session.loadTopicMessages(selectedTopicID) }
         }
+        .onDisappear { replyDraft.pendingAIReply.cancel() }
         .onChange(of: selectedTopicID) { _, _ in cancelReply() }
         // Initial too: a reply chosen here may have been deleted from Chats while this was away.
         .onChange(of: session.preferences.hiddenMessageIDs, initial: true) { _, hidden in
@@ -218,6 +219,18 @@ extension UnifiedMessagesView {
         composerFocused = true
     }
 
+    private func generateAIReply(to message: ChatMessage) {
+        select(message)
+        let topic = selectedTopicID
+        replyDraft.pendingAIReply.start(to: message, in: session, source: {
+            guard selectedTopicID == topic, replyDraft.selected?.id == message.id,
+                  replyDraft.selected?.contactId == message.contactId else { return nil }
+            return displayedMessages.first { $0.id == message.id }
+        }, generate: session.generateAIReply) { suggestion in
+            replyDraft.updateText(suggestion, latestMessage: nil)
+        }
+    }
+
     private func bubble(_ message: ChatMessage, albumMessages: [ChatMessage] = []) -> some View {
         MessageBubble(
             message: message,
@@ -230,14 +243,7 @@ extension UnifiedMessagesView {
             linkPreviews: message.extractedURLs.compactMap { session.linkPreviews[$0] },
             reply: { select(message) },
             translate: { Task { await session.translate(message) } },
-            aiReply: {
-                select(message)
-                Task {
-                    if let suggestion = await session.generateAIReply(to: message), replyDraft.selected?.id == message.id {
-                        replyDraft.drafts[message.contactId] = suggestion
-                    }
-                }
-            },
+            aiReply: { generateAIReply(to: message) },
             toggleStar: { session.preferences.toggleStar(messageID: message.id, contactID: message.contactId) },
             react: { emoji in Task { await session.react(to: message, emoji: emoji) } },
             retryMedia: { Task { await session.retryMedia(for: message) } },
@@ -245,14 +251,7 @@ extension UnifiedMessagesView {
             albumLoadingIDs: session.mediaLoadingIDs, albumFailedIDs: session.mediaErrorIDs,
             retryAlbumMedia: { message in Task { await session.retryMedia(for: message) } },
             albumReply: select,
-            albumAIReply: { photo in
-                select(photo)
-                Task {
-                    if let suggestion = await session.generateAIReply(to: photo), replyDraft.selected?.id == photo.id {
-                        replyDraft.drafts[photo.contactId] = suggestion
-                    }
-                }
-            }
+            albumAIReply: generateAIReply
         )
     }
 }

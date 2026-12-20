@@ -8,6 +8,7 @@ struct ConversationView: View {
     #endif
     let contact: Contact
     @State var draft = ""
+    @State var pendingAIReply = PendingAIReply()
     @State var replyTarget: MessageReplyTarget?
     @State var focusedReplyMessage: ChatMessage?
     @State var showSettings = ProcessInfo.processInfo.arguments.contains("-demoConversationSettings")
@@ -371,13 +372,15 @@ struct ConversationView: View {
         }
     }
 
-    private func selectReply(_ message: ChatMessage) {
+    func selectReply(_ message: ChatMessage) {
         guard !session.sendingContactIDs.contains(contact.id) else { return }
+        pendingAIReply.cancel()
         replyTarget = session.replyTarget(for: message)
         focusedReplyMessage = message
     }
 
     func cancelReply() {
+        pendingAIReply.cancel()
         replyTarget = nil
         focusedReplyMessage = nil
     }
@@ -401,14 +404,6 @@ struct ConversationView: View {
             return true
         }
         return false
-    }
-
-    private func generateAIReply(to message: ChatMessage) {
-        Task {
-            guard let suggestion = await session.generateAIReply(to: message) else { return }
-            selectReply(message)
-            draft = suggestion
-        }
     }
 }
 

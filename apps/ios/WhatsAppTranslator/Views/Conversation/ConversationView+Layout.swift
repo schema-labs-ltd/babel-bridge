@@ -161,6 +161,7 @@ extension ConversationView {
             await session.loadTopics()
             usage = try? await session.conversationUsage(for: contact.id)
         }
+        .onDisappear { pendingAIReply.cancel() }
         .onChange(of: draft) { _, newValue in
             session.draftStore.save(newValue, for: contact.id)
         }
@@ -201,7 +202,10 @@ extension ConversationView {
             }
             ComposerView(
                 contactID: contact.id,
-                text: $draft,
+                text: Binding(get: { draft }, set: { value in
+                    if value != draft { pendingAIReply.cancel() }
+                    draft = value
+                }),
                 reply: replyTarget,
                 showReplyPreview: focusedReplyMessage == nil,
                 isSending: session.sendingContactIDs.contains(contact.id),
@@ -212,6 +216,17 @@ extension ConversationView {
             .padding(.bottom, ComposerLayout.bottomAdjustment(for: bottomSafeArea))
         }
         .foldAwareComposerPane(arrangement)
+    }
+
+    func generateAIReply(to message: ChatMessage) {
+        let topic = selectedTopicID
+        pendingAIReply.start(to: message, in: session, source: {
+            guard selectedTopicID == topic, message.contactId == contact.id else { return nil }
+            return messages.first { $0.id == message.id }
+        }, generate: session.generateAIReply) { suggestion in
+            selectReply(message)
+            draft = suggestion
+        }
     }
 }
 

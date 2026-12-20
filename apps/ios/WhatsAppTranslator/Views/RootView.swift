@@ -105,6 +105,7 @@ private struct MainMessagesView: View {
 }
 
 struct UnifiedReplyDraft {
+    var pendingAIReply = PendingAIReply()
     var selected: ChatMessage?
     private(set) var isExplicitReply = false
     var isFocused = false
@@ -113,6 +114,7 @@ struct UnifiedReplyDraft {
     var text: String { selected.map { drafts[$0.contactId] ?? "" } ?? "" }
 
     mutating func updateText(_ value: String, latestMessage: ChatMessage?) {
+        if text != value { pendingAIReply.cancel() }
         if selected == nil {
             guard !value.isEmpty, let latestMessage else { return }
             selected = latestMessage
@@ -123,6 +125,7 @@ struct UnifiedReplyDraft {
 
     @discardableResult
     mutating func beginAttachment(latestMessage: ChatMessage?) -> ChatMessage? {
+        pendingAIReply.cancel()
         if selected == nil { selected = latestMessage }
         isFocused = selected != nil
         return selected
@@ -134,12 +137,14 @@ struct UnifiedReplyDraft {
     }
 
     mutating func select(_ message: ChatMessage) {
+        pendingAIReply.cancel()
         selected = message
         isExplicitReply = true
         isFocused = true
     }
 
     mutating func cancelSelection() {
+        pendingAIReply.cancel()
         selected = nil
         isExplicitReply = false
         isFocused = false
