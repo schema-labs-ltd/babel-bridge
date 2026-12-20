@@ -160,7 +160,12 @@ test('older pages from a previous chat cannot change visible messages or remove 
     app.messagesHasMore.set(chat, true);
   }
   const old = app.loadOlderMessages('one');
+  assert.equal(app.historyIndicator(), indicators[0]);
+  app.topics = { selectedId: 'topic' };
+  assert.equal(app.historyIndicator(), undefined);
+  app.topics = null;
   await app.selectContact('two');
+  assert.equal(indicators[0].removed, true);
   const next = app.loadOlderMessages('two');
   calls[0].resolve([item('A', 4)]);
   await old;

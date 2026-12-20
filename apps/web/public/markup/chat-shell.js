@@ -29,6 +29,12 @@ export default `
                   <button id="chat-context-dismiss" type="button">Stay in chat</button>
                 </div>
 
+                <div id="quote-context" hidden>
+                  <span id="quote-status" role="status"></span>
+                  <button id="quote-action" type="button" aria-controls="messages-list"></button>
+                  <button id="quote-stop" type="button"></button>
+                </div>
+
                 <div id="messages-list" class="messages-list" role="region" aria-label="Messages" tabindex="0">
                   <!-- Messages will be inserted here -->
                 </div>

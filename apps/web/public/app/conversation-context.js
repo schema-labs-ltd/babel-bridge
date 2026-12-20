@@ -1,6 +1,6 @@
 // One return point, only for this visit. Keep the IDs and position, never a
 // snapshot of the messages: edits, stars and late history must be reflected.
-function current(app, point) {
+export function sameConversation(app, point) {
   return (
     point &&
     !app.authExpired &&
@@ -9,13 +9,31 @@ function current(app, point) {
     app.topics?.selectedId === point.topic &&
     app.composerSession === point.session &&
     app.demoMode === point.demo &&
-    app.messages === point.cache &&
-    !app.messageSearchQuery &&
-    !app.starredOnly
+    app.messages === point.cache
   );
 }
 
-function filters(app, query, starred, visible) {
+export function conversationPoint(app, row) {
+  return {
+    contact: app.currentContactId,
+    visit: app.chatVisit,
+    topic: app.topics?.selectedId,
+    session: app.composerSession,
+    demo: app.demoMode,
+    cache: app.messages,
+    query: app.messageSearchQuery,
+    starred: app.starredOnly,
+    searchVisible: !document
+      .getElementById('chat-search-bar')
+      .classList.contains('hidden'),
+    id: row.dataset.messageId,
+    offset:
+      row.getBoundingClientRect().top -
+      row.parentElement.getBoundingClientRect().top,
+  };
+}
+
+export function filters(app, query, starred, visible) {
   app.messageSearchQuery = query;
   app.starredOnly = starred;
   document.getElementById('chat-search-input').value = query;
@@ -60,7 +78,11 @@ export function placeResult(list, target) {
     if (target.offset !== undefined) {
       // A resized pane or an edited, much taller result can put the
       // original control outside the viewport at its old offset.
-      const button = row.querySelector('[data-message-action="show-in-chat"]');
+      const button = row.querySelector(
+        target.quote
+          ? '.quoted-message'
+          : '[data-message-action="show-in-chat"]',
+      );
       if (!button) return;
       const bounds = button.getBoundingClientRect();
       const clip = list.getBoundingClientRect();
@@ -75,6 +97,7 @@ export function placeResult(list, target) {
 
 export const conversationContextMethods = {
   clearConversationContext({ returning = false } = {}) {
+    this.clearQuote?.();
     if (!this.chatContext && !this.contextNotice) return;
     if (
       !returning &&
@@ -108,23 +131,10 @@ export const conversationContextMethods = {
 
     this.clearConversationContext();
     this.chatContext = {
-      contact: this.currentContactId,
-      visit: this.chatVisit,
-      topic: this.topics?.selectedId,
-      session: this.composerSession,
-      demo: this.demoMode,
-      cache: this.messages,
-      query: this.messageSearchQuery,
-      starred: this.starredOnly,
-      searchVisible: !document
-        .getElementById('chat-search-bar')
-        .classList.contains('hidden'),
-      id,
+      ...conversationPoint(this, row),
       index,
       time: matches[index].timestamp,
       ids: matches.map((message) => message.id),
-      offset:
-        row.getBoundingClientRect().top - list.getBoundingClientRect().top,
     };
     filters(this, '', false, false);
     const back = document.getElementById('back-to-results');
@@ -144,7 +154,10 @@ export const conversationContextMethods = {
 
   backToResults() {
     const point = this.chatContext;
-    const returning = current(this, point);
+    const returning =
+      sameConversation(this, point) &&
+      !this.messageSearchQuery &&
+      !this.starredOnly;
     this.clearConversationContext({ returning });
     if (!returning) return;
     filters(this, point.query, point.starred, point.searchVisible);

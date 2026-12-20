@@ -40,8 +40,24 @@ export function resetReading(app) {
   showCount(null);
 }
 
+// A scroll event can be delivered after a redraw, resize or switch of chat.
+// Pagination needs actual upward travel within the same layout. Ignore the
+// one-pixel touch nudge and WebKit's overscroll at either end.
+function scrollPosition(list) {
+  const range = list.scrollHeight - list.clientHeight;
+  return { range, top: Math.max(1, Math.min(list.scrollTop, range)) };
+}
+
+export function movedUp(app, list) {
+  if (!sameView(app)) return false;
+  const before = app.reading.scroll;
+  const { range, top } = scrollPosition(list);
+  return range > 1 && range === before?.range && top < before.top;
+}
+
 export function updateReading(app, list) {
   if (!sameView(app)) return resetReading(app);
+  app.reading.scroll = scrollPosition(list);
   const { arrivals } = app.reading;
   if (atLatest(list)) {
     arrivals.clear();

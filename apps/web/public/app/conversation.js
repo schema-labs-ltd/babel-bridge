@@ -3,33 +3,46 @@
 import {
   conversationContextMethods,
   placeResult,
-} from './conversation-context.js?v=20261220-context-retry';
-import { conversationPageMethods } from './conversation-pages.js?v=20261220-context-retry';
+} from './conversation-context.js?v=20261220-quote';
+import { quoteMethods } from './conversation-quote.js?v=20261220-history';
+import { conversationPageMethods } from './conversation-pages.js?v=20261220-history';
 import {
   captureReading,
+  movedUp,
   resetReading,
   restoreReading,
   updateReading,
-} from './conversation-scroll.js';
+} from './conversation-scroll.js?v=20261220-history';
 
 // A live update replaces every filtered row. Keep keyboard focus only when
 // the exact same control survives, without scrolling away from the reader.
 function replaceRows(app, list, html) {
-  const retry = app.historyRetryButton();
+  const action = app.historyAction();
   const active = document.activeElement;
+  const earlierFocused =
+    active?.parentElement === list && active.matches('.history-earlier');
   const id =
-    active?.matches('[data-message-action="show-in-chat"]') &&
+    active?.matches('[data-message-action="show-in-chat"], .quoted-message') &&
     list.contains(active)
       ? active.closest('.message')?.dataset.messageId
       : null;
   list.innerHTML = html;
-  if (retry) {
-    list.prepend(retry);
-    if (active === retry) retry.focus({ preventScroll: true });
+  if (action) {
+    list.prepend(action);
+    if (
+      active === action ||
+      (earlierFocused && action.matches('.history-earlier'))
+    )
+      action.focus({ preventScroll: true });
   }
+  // The request owns this node and removes it on completion or cancellation.
+  const indicator = app.historyIndicator();
+  if (indicator) list.prepend(indicator);
   if (!id) return;
   for (const button of list.querySelectorAll(
-    '[data-message-action="show-in-chat"]',
+    active.matches('.quoted-message')
+      ? '.quoted-message'
+      : '[data-message-action="show-in-chat"]',
   )) {
     if (button.closest('.message')?.dataset.messageId === id) {
       button.focus({ preventScroll: true });
@@ -41,8 +54,10 @@ function replaceRows(app, list, html) {
 export const conversationMethods = {
   ...conversationPageMethods,
   ...conversationContextMethods,
+  ...quoteMethods,
   resetReading() {
     this.clearConversationContext();
+    this.quoteScrollTop = null;
     resetReading(this);
   },
   // Select a contact
@@ -230,6 +245,20 @@ export const conversationMethods = {
     }, 0);
   },
 
+  updateEarlierButton(
+    button = document
+      .getElementById('messages-list')
+      ?.querySelector('.history-earlier'),
+  ) {
+    if (!button) return;
+    if (!this.messagesHasMore.get(this.currentContactId)) button.remove();
+    else
+      button.disabled = Boolean(
+        this.conversationLoad ||
+        (this.quotePoint && this.quotePoint.state !== 'found'),
+      );
+  },
+
   // Set up scroll handler for infinite scroll
   setupScrollHandler() {
     const container = document.getElementById('messages-list');
@@ -240,9 +269,24 @@ export const conversationMethods = {
 
     // Add scroll handler
     this.handleMessagesScroll = () => {
+      const upward = movedUp(this, container);
       updateReading(this, container);
       // Load more when scrolled near the top (within 200px)
-      if (container.scrollTop < 200 && this.currentContactId) {
+      // Bringing a quote into view is not a request for another page.
+      const placed = this.quoteScrollTop === container.scrollTop;
+      if (!placed) this.quoteScrollTop = null;
+      if (
+        upward &&
+        container.scrollTop < 200 &&
+        this.currentContactId &&
+        !this.conversationLoad &&
+        !this.conversationRetry &&
+        !this.messageSearchQuery &&
+        !this.starredOnly &&
+        !container.querySelector('.history-earlier:focus') &&
+        !placed &&
+        (!this.quotePoint || this.quotePoint.state === 'found')
+      ) {
         this.loadOlderMessages(this.currentContactId);
       }
       this.scheduleLinkPreviewLoad(container);
@@ -267,7 +311,15 @@ export const conversationMethods = {
     indicator.style.top = `${Math.max(0, container.scrollTop) + 8}px`;
     indicator.innerHTML =
       '<div class="loading-spinner"></div><span>Loading older messages...</span>';
-    container.insertBefore(indicator, container.firstChild);
+    container.prepend(indicator);
+    const button = container.querySelector('.history-earlier');
+    // Automatic paging can start well below the button.
+    if (button) {
+      const { top, bottom } = button.getBoundingClientRect();
+      const progress = indicator.getBoundingClientRect();
+      if (progress.bottom > top && progress.top < bottom)
+        indicator.classList.add('covers-earlier');
+    }
     return indicator;
   },
 
@@ -311,13 +363,18 @@ export const conversationMethods = {
       }
     }
 
-    // Insert at the beginning
+    // Keep the action above all dates. Include any change to its height
+    // in the same scroll correction as the prepended rows.
+    const action = this.historyAction();
+    container.querySelector('.history-earlier')?.remove();
     container.insertAdjacentHTML('afterbegin', html);
+    if (action) container.prepend(action);
 
     // Restore scroll position (keep viewing the same messages)
     const scrollHeightAfter = container.scrollHeight;
     container.scrollTop =
       scrollTopBefore + (scrollHeightAfter - scrollHeightBefore);
+    updateReading(this, container);
 
     // Load link previews after the DOM settles
     this.scheduleLinkPreviewLoad(container);

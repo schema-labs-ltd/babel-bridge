@@ -1,6 +1,6 @@
 import { setupVoiceNotes } from './voice-notes.js';
 import { setupMessageTones } from './message-tones.js';
-import { setupTopics } from './topics.js?v=20261220-pages';
+import { setupTopics } from './topics.js?v=20261220-quote';
 import { setupChatGptSignIn } from './chatgpt-signin.js';
 // WhatsApp Translator Web Client
 
@@ -15,17 +15,17 @@ import { sessionMethods } from './app/session.js?v=20261220-batch';
 import { connectionMethods } from './app/connection.js?v=20261220-batch';
 import { liveMessagesMethods } from './app/live-messages.js?v=20261220-alerts';
 import { contactsMethods } from './app/contacts.js?v=20261220-sampling';
-import { conversationMethods } from './app/conversation.js?v=20261220-context-retry';
-import { messageRenderMethods } from './app/message-render.js?v=20261220-context';
-import { messageContentMethods } from './app/message-content.js?v=20261220-pending';
-import { conversationToolsMethods } from './app/conversation-tools.js?v=20261220-context';
+import { conversationMethods } from './app/conversation.js?v=20261220-history';
+import { messageRenderMethods } from './app/message-render.js?v=20261220-quote';
+import { messageContentMethods } from './app/message-content.js?v=20261220-history';
+import { conversationToolsMethods } from './app/conversation-tools.js?v=20261220-history';
 import { sendingMethods } from './app/sending.js?v=20261220-pending';
 import { translationMethods } from './app/translation.js?v=20261220-batch';
 import { repliesAiMethods } from './app/replies-ai.js?v=20261220-pending';
-import { eventsMethods } from './app/events.js?v=20261220-pending';
+import { eventsMethods } from './app/events.js?v=20261220-history';
 import { menuEventsMethods } from './app/menu-events.js?v=20261220-context';
 import { formattingMethods } from './app/formatting.js?v=20261103-web-conversation';
-import { messageMediaMethods } from './app/message-media.js?v=20261220-context';
+import { messageMediaMethods } from './app/message-media.js?v=20261220-history';
 import { settingsModalMethods } from './app/settings-modal.js';
 
 class WhatsAppClient {

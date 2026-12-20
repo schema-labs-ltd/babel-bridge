@@ -189,6 +189,28 @@
   }
 }
 
+.messages-list > :is(.history-earlier, .history-retry) {
+  align-self: center;
+  flex: none;
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid var(--border-color);
+}
+
+/* Reserve the disabled control's height without fading it through progress. */
+.messages-list > .history-earlier {
+  transition-property: background-color;
+}
+
+.messages-list > .covers-earlier + .history-earlier:disabled {
+  opacity: 0;
+}
+
+.messages-list > :is(.history-earlier, .history-retry):focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
 /* Keep progress out of the message flow, including on browsers that don't
    compensate for added rows above the viewport. */
 .messages-list > .loading-more-indicator {
@@ -821,10 +843,19 @@
 
 /* Quoted message in replies */
 .quoted-message {
+  position: relative;
+  display: block;
+  text-align: start;
+  font: inherit;
+  color: var(--text-primary);
+  width: 100%;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  border: none;
   background: rgba(0, 0, 0, 0.2);
   border-left: 3px solid var(--accent-color);
   border-radius: 4px;
-  padding: 6px 10px;
+  padding: 6px 30px 6px 10px;
   margin-bottom: 6px;
   cursor: pointer;
 }
@@ -834,28 +865,36 @@
   border-left-color: rgba(255, 255, 255, 0.5);
 }
 
+.quote-jump {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+}
+
+.quoted-message:hover {
+  box-shadow: inset 0 0 0 1px var(--accent-color);
+}
+
+.quoted-message:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .quoted-sender {
+  display: block;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--accent-color);
+  font-weight: 600;
   margin-bottom: 2px;
 }
 
-.message.outgoing .quoted-sender {
-  color: rgba(255, 255, 255, 0.8);
-}
-
 .quoted-text {
+  display: block;
   font-size: 13px;
-  color: var(--text-secondary);
+  opacity: 0.9;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 250px;
-}
-
-.message.outgoing .quoted-text {
-  color: rgba(255, 255, 255, 0.7);
 }
 
 /* Message reactions display */
