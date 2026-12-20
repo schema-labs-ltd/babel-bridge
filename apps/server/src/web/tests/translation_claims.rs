@@ -33,6 +33,7 @@ enum During {
     Manual,
     Logout,
     LogoutAndFail,
+    FailedLogout,
     AccountingFailure,
     ManualEdit,
     ManualLogout,
@@ -136,6 +137,16 @@ async fn delayed_response(during: During) {
             assert_eq!(response.status(), StatusCode::OK);
             seed(&state.store);
         }
+        During::FailedLogout => {
+            let db = rusqlite::Connection::open(dir.join("messages.db")).unwrap();
+            db.execute_batch(
+                "CREATE TRIGGER test_logout_failure BEFORE DELETE ON pending_notifications
+                BEGIN SELECT RAISE(ABORT,'unavailable'); END;",
+            )
+            .unwrap();
+            let response = logout(State(state.clone())).await.into_response();
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        }
         During::AccountingFailure => {
             let db = rusqlite::Connection::open(dir.join("messages.db")).unwrap();
             db.execute_batch(
@@ -168,12 +179,19 @@ async fn delayed_response(during: During) {
     let usage = state.store.get_global_usage().unwrap();
     let billed = matches!(
         during,
-        During::Unchanged | During::Edited | During::Manual | During::ManualEdit
+        During::Unchanged
+            | During::Edited
+            | During::Manual
+            | During::ManualEdit
+            | During::FailedLogout
     );
     assert_eq!(usage.input_tokens, if billed { 14 } else { 0 });
     assert_eq!(usage.output_tokens, if billed { 4 } else { 0 });
     let saved = state.store.get_message_by_id(ID).unwrap().unwrap();
-    if matches!(during, During::Unchanged | During::AccountingFailure) {
+    if matches!(
+        during,
+        During::Unchanged | During::AccountingFailure | During::FailedLogout
+    ) {
         assert_eq!(saved.translated_text.as_deref(), Some("hello"));
         assert_eq!(state.store.ready_notification_ids().unwrap(), [ID]);
         let WebSocketEvent::MessageUpdated { message } = events.try_recv().unwrap() else {
@@ -220,4 +238,9 @@ async fn manual_translation_rejects_late_results_after_edit_or_logout() {
     for during in [During::ManualEdit, During::ManualLogout] {
         delayed_response(during).await;
     }
+}
+
+#[tokio::test]
+async fn failed_logout_allows_the_original_claim_to_finish_and_release_the_alert() {
+    delayed_response(During::FailedLogout).await;
 }

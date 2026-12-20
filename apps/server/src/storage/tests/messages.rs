@@ -375,3 +375,31 @@ fn long_previews_end_on_a_word_with_an_ellipsis() {
     assert!(preview.starts_with("[ Image ] xxx"));
     assert!(preview.ends_with('…'));
 }
+
+#[test]
+fn logout_rolls_back_a_rejected_commit_then_clears_chats_and_oauth_in_one_commit() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (store, dir) = test_store();
+    insert_test_contact(&store);
+    store.add_message(&test_message("msg", 1)).unwrap();
+    store
+        .oauth_store_client(&test_oauth_client("client"))
+        .unwrap();
+    let commits = Arc::new(AtomicUsize::new(0));
+    let attempts = commits.clone();
+    store.conn.lock().unwrap().commit_hook(Some(move || {
+        // SQLite rejects the first commit after all DELETE statements ran.
+        attempts.fetch_add(1, Ordering::SeqCst) == 0
+    }));
+    assert!(store.clear_all().is_err());
+    assert_eq!(commits.load(Ordering::SeqCst), 1);
+    assert!(store.get_message_by_id("msg").unwrap().is_some());
+    assert!(store.oauth_get_client("client").unwrap().is_some());
+
+    store.clear_all().unwrap();
+    assert_eq!(commits.load(Ordering::SeqCst), 2);
+    assert!(store.get_message_by_id("msg").unwrap().is_none());
+    assert!(store.oauth_get_client("client").unwrap().is_none());
+    drop(store);
+    std::fs::remove_dir_all(dir).unwrap();
+}

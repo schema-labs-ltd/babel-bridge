@@ -187,14 +187,18 @@ pub fn start(state: Arc<AppState>, workers: &mut tokio::task::JoinSet<()>) {
             }
             // Simplify a bounded batch of existing labels, retaining all assignments until
             // a complete response is validated. New messages still get a turn each cycle.
-            match state.store.next_topic_labels() {
+            let (epoch, labels) = state.translation_snapshot(|| state.store.next_topic_labels());
+            match labels {
                 Ok(labels) if !labels.is_empty() => {
-                    match tokio::time::timeout(
+                    let result = tokio::time::timeout(
                         Duration::from_secs(120),
-                        simplify_labels(&state, &labels),
+                        simplify_labels(&state, &labels, epoch),
                     )
-                    .await
-                    {
+                    .await;
+                    let Some(_guard) = state.translation_session(epoch) else {
+                        continue;
+                    };
+                    match result {
                         Ok(Ok(count)) => {
                             tracing::info!(topics = count, "Topic simplification completed")
                         }
@@ -226,11 +230,17 @@ pub fn start(state: Arc<AppState>, workers: &mut tokio::task::JoinSet<()>) {
                 Ok(_) => {}
                 Err(_) => tracing::warn!("Could not read topic simplification queue"),
             }
-            match state.store.next_topic_batch() {
+            let (epoch, batch) = state.translation_snapshot(|| state.store.next_topic_batch());
+            match batch {
                 Ok(Some(batch)) => {
-                    let result =
-                        tokio::time::timeout(Duration::from_secs(120), classify(&state, &batch))
-                            .await;
+                    let result = tokio::time::timeout(
+                        Duration::from_secs(120),
+                        classify(&state, &batch, epoch),
+                    )
+                    .await;
+                    let Some(_guard) = state.translation_session(epoch) else {
+                        continue;
+                    };
                     match result {
                         Ok(Ok(assigned)) => {
                             tracing::info!(messages = assigned, "Topic classification completed")
@@ -295,18 +305,24 @@ pub fn start(state: Arc<AppState>, workers: &mut tokio::task::JoinSet<()>) {
     });
 }
 
-async fn simplify_labels(state: &AppState, labels: &[TopicLabel]) -> Result<usize> {
-    let account_epoch = state.voice_epoch.load(std::sync::atomic::Ordering::SeqCst);
-    let translator = state.translator().context("AI is unavailable")?;
-    let existing = state.store.topic_names("")?;
+async fn simplify_labels(state: &AppState, labels: &[TopicLabel], epoch: u64) -> Result<usize> {
+    let (translator, existing) = {
+        let Some(_guard) = state.translation_session(epoch) else {
+            return Ok(0);
+        };
+        (
+            state.translator().context("AI is unavailable")?,
+            state.store.topic_names("")?,
+        )
+    };
     let input: Vec<Value> = labels
         .iter()
         .map(|label| json!({"messageId":label.id,"title":label.title}))
         .collect();
     let (output, usage) = translator.simplify_topic_labels(json!({"labelLanguage":translator.default_language(),"existingTopics":existing,"labels":input})).await?;
-    if account_epoch != state.voice_epoch.load(std::sync::atomic::Ordering::SeqCst) {
+    let Some(_guard) = state.translation_session(epoch) else {
         return Ok(0);
-    }
+    };
     state
         .store
         .record_usage(None, None, &usage, "topic_simplification")?;
@@ -315,23 +331,28 @@ async fn simplify_labels(state: &AppState, labels: &[TopicLabel]) -> Result<usiz
     state.store.finish_topic_labels(labels, &assignments)
 }
 
-async fn classify(state: &AppState, batch: &TopicBatch) -> Result<usize> {
-    let account_epoch = state.voice_epoch.load(std::sync::atomic::Ordering::SeqCst);
-    let translator = state.translator().context("AI is unavailable")?;
-    let existing = state
-        .store
-        .topic_names(&batch.contact_id)
-        .context(TopicStage("read_topics"))?;
-    let messages = state
-        .store
-        .topic_message_input(batch)
-        .context(TopicStage("read_context"))?;
+async fn classify(state: &AppState, batch: &TopicBatch, epoch: u64) -> Result<usize> {
+    let (translator, existing, messages) = {
+        let Some(_guard) = state.translation_session(epoch) else {
+            return Ok(0);
+        };
+        let translator = state.translator().context("AI is unavailable")?;
+        let existing = state
+            .store
+            .topic_names(&batch.contact_id)
+            .context(TopicStage("read_topics"))?;
+        let messages = state
+            .store
+            .topic_message_input(batch)
+            .context(TopicStage("read_context"))?;
+        (translator, existing, messages)
+    };
     let (output, usage) = translator.classify_topics(json!({
         "labelLanguage":translator.default_language(),"existingTopics":existing,"messages":messages
     })).await.context(TopicStage("ai_request"))?;
-    if account_epoch != state.voice_epoch.load(std::sync::atomic::Ordering::SeqCst) {
+    let Some(_guard) = state.translation_session(epoch) else {
         return Ok(0);
-    }
+    };
     // Record real usage even if the response fails validation or the chat was disabled in flight.
     state
         .store
@@ -464,4 +485,38 @@ pub async fn messages(
         )
             .into_response(),
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn logout_drops_old_topic_inputs_before_consulting_the_next_account() {
+    let dir = std::env::temp_dir().join(format!("topic-logout-{}", uuid::Uuid::new_v4()));
+    let state = AppState::new(
+        crate::storage::MessageStore::new(&dir).unwrap(),
+        Default::default(),
+        dir.clone(),
+        None,
+        None,
+        None,
+    );
+    let (epoch, batch) = state.translation_snapshot(|| TopicBatch {
+        contact_id: "chat".into(),
+        epoch: "v1".into(),
+        messages: Vec::new(),
+    });
+    let labels = [TopicLabel {
+        id: "old".into(),
+        contact_id: batch.contact_id.clone(),
+        epoch: batch.epoch.clone(),
+        title: "Old".into(),
+    }];
+    // The next account has no translator. Old batches must be discarded
+    // before even looking for one, or an unavailable-service error escapes.
+    state
+        .voice_epoch
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(simplify_labels(&state, &labels, epoch).await.unwrap(), 0);
+    assert_eq!(classify(&state, &batch, epoch).await.unwrap(), 0);
+    drop(state);
+    std::fs::remove_dir_all(dir).unwrap();
 }

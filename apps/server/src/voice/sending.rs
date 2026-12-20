@@ -8,32 +8,33 @@ pub fn queue_incoming(state: Arc<AppState>, message_id: String) {
     {
         return;
     }
-    let enabled = state
-        .store
-        .get_message_by_id(&message_id)
-        .ok()
-        .flatten()
-        .and_then(|message| {
-            state
-                .store
-                .get_conversation_settings(&message.contact_id)
-                .ok()
-        })
-        .is_some_and(|settings| settings.translation_enabled);
+    let (epoch, enabled) = state.translation_snapshot(|| {
+        state
+            .store
+            .get_message_by_id(&message_id)
+            .ok()
+            .flatten()
+            .and_then(|message| {
+                state
+                    .store
+                    .get_conversation_settings(&message.contact_id)
+                    .ok()
+            })
+            .is_some_and(|settings| settings.translation_enabled)
+    });
     if !enabled {
         return;
     }
     let Ok(permit) = state.voice_queue.clone().try_acquire_owned() else {
         return;
     };
-    let epoch = state.voice_epoch.load(std::sync::atomic::Ordering::SeqCst);
     tokio::spawn(async move {
         let _permit = permit;
         let _guard = state.voice_lock.lock().await;
         if epoch != state.voice_epoch.load(std::sync::atomic::Ordering::SeqCst) {
             return;
         }
-        if let Err(error) = translate_received_inner(&state, &message_id).await {
+        if let Err(error) = translate_received_inner(&state, &message_id, epoch).await {
             tracing::warn!("Incoming voice translation deferred: {error}");
         }
     });

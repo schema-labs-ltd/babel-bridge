@@ -324,10 +324,19 @@ impl MessageStore {
         Ok(())
     }
 
-    /// Clear all data from the database (for logout)
+    /// Full logout is a single local change. The caller can safely leave the
+    /// session running if either group of deletes or the commit fails.
     pub fn clear_all(&self) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().context("Failed to clear data")?;
+        Self::clear_account_rows(&tx).context("Failed to clear data")?;
+        Self::clear_oauth_rows(&tx).context("Failed to clear OAuth tokens")?;
+        tx.commit().context("Failed to clear data")?;
+        info!("All account data cleared from database");
+        Ok(())
+    }
 
+    fn clear_account_rows(conn: &Connection) -> Result<()> {
         conn.execute_batch(
             r#"
             DELETE FROM message_edits;
@@ -351,7 +360,6 @@ impl MessageStore {
             "#,
         )?;
 
-        info!("All data cleared from database");
         Ok(())
     }
 }

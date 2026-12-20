@@ -326,31 +326,23 @@ async fn verify_auth_token(state: &Arc<AppState>, token: &str) -> bool {
 /// Logout - clear all data and session
 pub(super) async fn logout(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     info!("Logout requested - clearing all data");
-    // 1. Invalidate old translations and clear the store as one account change.
+    // Keep worker completions outside the commit and epoch change. A failed
+    // logout leaves the account (including any in-flight work) usable.
     let cleared = {
         let _guard = state.translation_account.lock().unwrap();
-        state.voice_epoch.fetch_add(1, Ordering::SeqCst);
-        state.store.clear_all()
+        let result = state.store.clear_all();
+        if result.is_ok() {
+            state.voice_epoch.fetch_add(1, Ordering::SeqCst);
+        }
+        result
     };
-    if let Err(e) = cleared {
-        error!("Failed to clear message store: {}", e);
+    if let Err(error) = cleared {
+        error!("Logout failed: {error:#}");
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({
                 "success": false,
-                "error": format!("Failed to clear data: {}", e)
-            })),
-        )
-            .into_response();
-    }
-
-    if let Err(e) = state.store.oauth_clear_all() {
-        error!("Failed to clear OAuth tokens: {}", e);
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({
-                "success": false,
-                "error": format!("Failed to clear OAuth tokens: {}", e)
+                "error": format!("{error:#}")
             })),
         )
             .into_response();
