@@ -99,6 +99,68 @@ enum MessagingNotificationReadState {
     }
 }
 
+enum DeviceNotificationTest: Equatable {
+    case accepted, permission, registering, rejected, disabled, providerFailed, unavailable
+
+    var message: String {
+        switch self {
+        case .accepted:
+            "Apple accepted the test. If you don’t see it, check Notification Centre and Focus settings."
+        case .permission:
+            "Allow notifications for Babel Bridge in Settings, then try again."
+        case .registering:
+            "Requesting a new registration for this device. Try again in a moment."
+        case .rejected:
+            "Apple rejected this device’s registration. Trying to register again. If this continues, check the server’s push settings."
+        case .disabled:
+            "Push notifications aren’t set up on this server. Check the Apple push settings on the server."
+        case .providerFailed:
+            "The server couldn’t confirm the test with Apple. Check the server’s Apple push credentials and connection."
+        case .unavailable:
+            "Couldn’t confirm the test. Check your connection and make sure the server supports testing one device."
+        }
+    }
+}
+
+@MainActor
+final class DeviceNotificationTester {
+    private var checking = false
+
+    func run(
+        prepare: @MainActor () async -> (UNAuthorizationStatus, PushDeviceRegistration?)?,
+        refresh: () -> Void,
+        send: @MainActor (PushDeviceRegistration) async throws -> Bool
+    ) async -> DeviceNotificationTest {
+        guard !checking else { return .unavailable }
+        checking = true
+        defer { checking = false }
+        guard let (status, registration) = await prepare() else { return .unavailable }
+        guard status == .authorized || status == .provisional || status == .ephemeral else {
+            return .permission
+        }
+        guard let registration else {
+            refresh()
+            return .registering
+        }
+        do {
+            return try await send(registration) ? .accepted : .unavailable
+        } catch APIError.server("push_disabled") {
+            return .disabled
+        } catch APIError.server("push_not_registered") {
+            refresh()
+            return .registering
+        } catch APIError.server("push_device_rejected") {
+            refresh()
+            return .rejected
+        } catch APIError.server("push_provider_failed") {
+            return .providerFailed
+        } catch {
+            // An older server or a proxy can return arbitrary response text.
+            return .unavailable
+        }
+    }
+}
+
 private final class NotificationCompletion: @unchecked Sendable {
     private let handler: () -> Void
 
@@ -119,6 +181,7 @@ final class PushNotificationCoordinator {
     private var deviceToken: String?
     private var pendingContactID: String?
     private let installationIDKey = "push-notification-installation-id"
+    private let tester = DeviceNotificationTester()
 
     private init() {}
 
@@ -163,6 +226,29 @@ final class PushNotificationCoordinator {
 
     func failedToRegister(error: Error) {
         AppLog.push.error("APNs registration failed: \(AppLog.kind(of: error), privacy: .public) \(error.localizedDescription)")
+    }
+
+    func testNotifications(for session: AppSession) async -> DeviceNotificationTest {
+        guard !session.demoMode, let configuration = session.configuration else {
+            return .unavailable
+        }
+        return await tester.run(
+            prepare: {
+                let settings = await UNUserNotificationCenter.current().notificationSettings()
+                guard session.phase == .ready, self.session === session,
+                      session.configuration == configuration else { return nil }
+                let registration = self.deviceToken.map {
+                    PushDeviceRegistration(installationId: self.installationID, token: $0, environment: Self.environment)
+                }
+                return (settings.authorizationStatus, registration)
+            },
+            refresh: {
+                if self.session === session, session.configuration == configuration {
+                    UIApplication.shared.registerForRemoteNotifications()
+                }
+            },
+            send: { try await session.api.testPushOnDevice($0) }
+        )
     }
 
     func openNotification(contactID: String) {

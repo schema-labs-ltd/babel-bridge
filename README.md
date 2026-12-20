@@ -82,8 +82,12 @@ Required for native iOS push notifications:
 
 The APNs key is a production secret. Keep the downloaded `.p8` file outside the
 repository and provide it to the deployed service only through secret environment
-variables. The authenticated `POST /api/push/test` endpoint sends a test alert to
-all currently registered iPhones.
+variables. On iPhone or iPad, open **Settings → Notifications → Test notifications
+on this device**. The authenticated `POST /api/push/test-device` route checks the
+installation, environment and device token before sending a fixed alert. Apple
+acceptance does not guarantee a banner. Check Notification Centre and Focus
+settings if needed. The older `POST /api/push/test` endpoint alerts **all**
+registered devices.
 
 Hosted deploy recommendation:
 

@@ -111,4 +111,14 @@ extension APIClient {
             body: JSONEncoder.backend.encode(registration)
         )
     }
+
+    func testPushOnDevice(_ registration: PushDeviceRegistration) async throws -> Bool {
+        // Older servers broadcast /api/push/test even when given a device.
+        let response: SuccessResponse = try await authorizedRequest(
+            "/api/push/test-device",
+            method: "POST",
+            body: JSONEncoder.backend.encode(registration)
+        )
+        return response.success
+    }
 }
