@@ -42,6 +42,14 @@ fn notification_payload_uses_bundled_tones_and_silent_keeps_the_alert() {
 }
 
 use super::*;
+
+impl PushNotification {
+    /// Verify the fallback banner and the preview used by the service extension.
+    pub(crate) fn assert_preview(&self, text: &str) {
+        assert_eq!(self.payload["aps"]["alert"]["body"], text);
+        assert_eq!(self.payload["messageBody"], text);
+    }
+}
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,

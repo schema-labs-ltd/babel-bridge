@@ -1,4 +1,5 @@
 use super::*;
+use crate::{incoming::NotificationDispatch, storage::QueuedPush};
 
 impl AppState {
     /// Broadcast a new message
@@ -23,42 +24,40 @@ impl AppState {
         });
     }
 
-    pub async fn send_push_notification(&self, message: &StoredMessage) {
+    pub async fn send_push_notification(&self, message: &StoredMessage) -> NotificationDispatch {
         let Some(client) = &self.push_notifications else {
-            return;
+            return NotificationDispatch::Complete;
         };
         let reaction_target = if message.content_type.eq_ignore_ascii_case("reaction") {
-            message
+            let id = message
                 .content
                 .as_ref()
                 .and_then(|content| content.get("target_message_id"))
-                .and_then(serde_json::Value::as_str)
-                .and_then(
-                    |message_id| match self.store.get_message_by_id(message_id) {
-                        Ok(target) => target,
-                        Err(error) => {
-                            warn!("Failed to load reaction target for push notification: {error}");
-                            None
-                        }
-                    },
-                )
+                .and_then(serde_json::Value::as_str);
+            match id.map(|id| self.store.get_message_by_id(id)).transpose() {
+                Ok(target) => target.flatten(),
+                Err(_) => {
+                    warn!("Could not check the queued reaction target");
+                    return NotificationDispatch::Reload;
+                }
+            }
         } else {
             None
         };
         if !should_send_push_notification(message, reaction_target.as_ref()) {
             tracing::debug!("Skipping reaction push because its target was not sent by the user");
-            return;
+            return NotificationDispatch::Complete;
         }
         let devices = match self.store.list_push_registrations() {
             Ok(devices) => devices,
             Err(_) => {
                 self.live_push_evidence.registration_error();
-                return;
+                return NotificationDispatch::Reload;
             }
         };
         if devices.is_empty() {
             self.live_push_evidence.no_registrations();
-            return;
+            return NotificationDispatch::Complete;
         }
 
         let badge = self.store.total_unread_count().unwrap_or_default().max(0);
@@ -109,16 +108,18 @@ impl AppState {
         );
         for registration in devices {
             // The avatar lookup or another device's send can outlast a
-            // read, a deletion or an unregister. Check again after each wait.
-            match self
-                .store
-                .can_send_push(&registration.device, Some(&message.id))
-            {
-                Ok(true) => {}
-                Ok(false) => continue,
+            // read, deletion, edit or unregister. Check again after each wait.
+            match self.store.claim_queued_push(
+                &registration.device,
+                message,
+                reaction_target.as_ref(),
+            ) {
+                Ok(QueuedPush::Send) => {}
+                Ok(QueuedPush::Skip) => continue,
+                Ok(QueuedPush::Reload) => return NotificationDispatch::Reload,
                 Err(_) => {
                     self.live_push_evidence.registration_error();
-                    continue;
+                    return NotificationDispatch::Reload;
                 }
             }
             let result = client.send(&registration.device, &notification).await;
@@ -135,6 +136,7 @@ impl AppState {
                 self.live_push_evidence.registration_error();
             }
         }
+        NotificationDispatch::Complete
     }
 
     /// Broadcast a typing indicator

@@ -199,6 +199,14 @@ impl MessageStore {
             conn.execute("ALTER TABLE push_devices ADD COLUMN registration_version TEXT", [])?;
         }
 
+        // Keep dispatch progress on the queue row so a read also clears it.
+        if !conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('pending_notifications') WHERE name = 'attempted_installations')",
+            [], |row| row.get::<_, bool>(0),
+        )? {
+            conn.execute("ALTER TABLE pending_notifications ADD COLUMN attempted_installations TEXT NOT NULL DEFAULT '[]'", [])?;
+        }
+
         // Add translation columns if they don't exist (migration for existing databases)
         self.migrate_add_translation_columns(&conn)?;
         self.migrate_add_delivery_status_column(&conn)?;

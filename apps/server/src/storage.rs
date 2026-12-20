@@ -28,6 +28,7 @@ mod link_previews;
 mod messages;
 mod oauth;
 mod push_devices;
+pub use push_devices::QueuedPush;
 mod schema;
 mod style;
 mod usage;
