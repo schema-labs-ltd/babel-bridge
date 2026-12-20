@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import {
   affectedTasks,
   checkResults,
@@ -37,6 +38,14 @@ test("runs the affected set on a pull request with a base", () => {
     { base: SHA_A, head: SHA_B },
   );
   for (const baseSha of ["", undefined, "0".repeat(40), "main"]) {
+    assert.deepEqual(
+      scopeForEvent({
+        eventName: "pull_request",
+        baseSha: SHA_A,
+        headSha: baseSha,
+      }),
+      { all: true },
+    );
     assert.deepEqual(
       scopeForEvent({ eventName: "pull_request", baseSha, headSha: SHA_B }),
       { all: true },
@@ -146,4 +155,19 @@ test("lets helper jobs run or skip, but not fail", () => {
 test("refuses two tasks that would share one job", () => {
   const fake = (target) => (target === "verify" ? ["web-live"] : ["web"]);
   assert.throws(() => affectedTasks({ all: true }, fake), /share job web-live/);
+});
+
+test("the reporting job rejects missing task output even with a green changes job", () => {
+  const report = (tasks) =>
+    spawnSync(
+      process.execPath,
+      ["tools/scripts/verify-affected.mjs", "report"],
+      {
+        env: { TASKS: tasks, NEEDS: JSON.stringify({ changes: ok }) },
+        encoding: "utf8",
+      },
+    );
+  assert.equal(report("[]").status, 0);
+  assert.equal(report("").status, 1);
+  assert.equal(report(undefined).status, 1);
 });

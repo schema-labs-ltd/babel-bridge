@@ -6,12 +6,16 @@ import { affectedTasks, APPLE_PROJECTS } from "./verify-affected.mjs";
 // Runs the real Nx project graph to check that a change selects the verify jobs
 // issue #138 expects. Each case lists jobs that must run and jobs that must
 // not. A job that no project defines yet is left out of the comparison, so a
-// case starts to count when its verify target is added. verify.yml's `changes`
+// case starts to count when its target is listed in IMPLEMENTED. verify.yml's `changes`
 // job runs this, and so does `make verify-mapping`.
 
 const ALL = ["website", "server", "wa-bridge", "web", "web-extension"]
   .concat(["ios", "ios-live", "tools-scripts"])
   .sort();
+
+// Keep this list independent of Nx discovery. Removing or renaming a target
+// must fail the check, even if Nx reports an empty affected set.
+const IMPLEMENTED: string[] = [];
 
 const CASES = [
   {
@@ -24,7 +28,7 @@ const CASES = [
     skips: ["website", "wa-bridge", "ios", "tools-scripts"],
   },
   {
-    files: ["railway.toml"],
+    files: ["apps/aws/scripts/run-server.sh"],
     runs: ["server"],
     skips: ["website", "ios"],
   },
@@ -77,6 +81,10 @@ const jobsOf = (name) => {
   );
 };
 
+test("Nx still discovers every implemented verify task", () => {
+  assert.deepEqual(existing, [...IMPLEMENTED].sort());
+});
+
 test("every verify task has a job in its workflow", () => {
   const verifyJobs = jobsOf("verify.yml");
   const appleJobs = jobsOf("apple.yml");
@@ -97,7 +105,7 @@ test("every verify task has a job in its workflow", () => {
 for (const { files, runs = [], skips = [] } of CASES) {
   test(`a change to ${files.join(", ")} selects the expected jobs`, () => {
     const selected = affectedTasks({ files });
-    for (const task of runs.filter((task) => existing.includes(task))) {
+    for (const task of runs.filter((task) => IMPLEMENTED.includes(task))) {
       assert.ok(selected.includes(task), `${task} should run: ${selected}`);
     }
     for (const task of skips) {
