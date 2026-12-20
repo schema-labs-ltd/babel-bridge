@@ -72,6 +72,14 @@ impl TranslationSource {
     pub fn valid(&self) -> bool {
         !self.invalid.load(std::sync::atomic::Ordering::Relaxed)
     }
+
+    fn matches(&self, conn: &Connection) -> Result<bool> {
+        if !self.valid() {
+            return Ok(false);
+        }
+        Ok(MessageStore::read_translation(conn, &self.key.id)?
+            .is_some_and(|(message, settings)| TranslationKey::new(message, settings) == self.key))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -88,11 +96,7 @@ impl<'a> TranslationTarget<'a> {
             Self::Claimed(claim) => Ok(claim.active(conn)?.then_some(claim.message_id.as_str())),
             Self::Active(source, claim) => {
                 let key = &source.key;
-                let Some((message, settings)) = MessageStore::read_translation(conn, &key.id)?
-                else {
-                    return Ok(None);
-                };
-                if !source.valid() || TranslationKey::new(message, settings) != *key {
+                if !source.matches(conn)? {
                     return Ok(None);
                 }
                 if let Some(claim) = claim {
@@ -257,6 +261,14 @@ impl MessageStore {
             return Ok(None);
         };
         Ok(Self::read_translation(&tx, id)?.filter(|(_, s)| s.translation_enabled))
+    }
+
+    // A successful operation has already consumed its job. A delayed reader
+    // only needs to verify the original message and conversation settings.
+    pub(crate) fn translation_is_current(&self, source: &TranslationSource) -> Result<bool> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        source.matches(&tx)
     }
 
     pub(crate) fn translation_source(

@@ -20,7 +20,14 @@ pub(crate) enum Failure {
     Busy,
 }
 
-type Outcome = Result<(Arc<TranslationResult>, IncomingSettings), Failure>;
+#[derive(Clone)]
+struct Completed {
+    output: Arc<TranslationResult>,
+    settings: IncomingSettings,
+    source: Arc<TranslationSource>,
+}
+
+type Outcome = Result<Completed, Failure>;
 type Work = BoxFuture<'static, Outcome>;
 type Request = Shared<Work>;
 
@@ -44,13 +51,18 @@ pub(crate) async fn manual(
     let result = work?.await;
     // Another caller may have completed the future before we were scheduled.
     let _guard = state.translation_session(epoch).ok_or(Failure::Changed)?;
-    let (output, settings) = result?;
+    let completed = result?;
     let translator = state.translator().ok_or(Failure::Changed)?;
     translator.with_incoming_settings(|current| {
-        settings
-            .matches(&current)
-            .then_some(output)
-            .ok_or(Failure::Changed)
+        if !completed.settings.matches(&current)
+            || !state
+                .store
+                .translation_is_current(&completed.source)
+                .map_err(|_| Failure::Storage)?
+        {
+            return Err(Failure::Changed);
+        }
+        Ok(completed.output)
     })
 }
 
@@ -300,6 +312,10 @@ fn finish(
         let _ = state
             .broadcast_tx
             .send(WebSocketEvent::MessageUpdated { message });
-        Ok((Arc::new(result), entry.settings.clone()))
+        Ok(Completed {
+            output: Arc::new(result),
+            settings: entry.settings.clone(),
+            source: entry.source.clone(),
+        })
     })
 }

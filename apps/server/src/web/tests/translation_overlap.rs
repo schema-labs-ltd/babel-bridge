@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::sync::atomic::AtomicUsize;
 use tokio::sync::Semaphore;
 
+mod late_reader;
 mod plan;
 
 const CHAT: &str = "chat@example.test";
