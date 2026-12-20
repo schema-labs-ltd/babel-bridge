@@ -68,7 +68,7 @@
     "deploy": [
       "{workspaceRoot}/Dockerfile",
       "{workspaceRoot}/.dockerignore",
-      "{workspaceRoot}/railway.toml",
+      "{workspaceRoot}/apps/aws/scripts/run-server.sh",
       "{workspaceRoot}/Cargo.toml",
       "{workspaceRoot}/Cargo.lock",
       "{workspaceRoot}/rust-toolchain.toml",

@@ -62,7 +62,7 @@
       <section class="section section-setup" id="setup">
         <div class="section-heading" data-reveal>
           <p class="eyebrow">Setup</p>
-          <h2>Run it locally, host it on Railway, or drop it into a container.</h2>
+          <h2>Run it locally, host it on AWS, or drop it into a container.</h2>
           <p>
             The docs below follow the current repository setup: `WA_WEB=true` enables the web UI,
             `OPENAI_API_KEY` turns on AI features, and persistent storage keeps your session alive.
@@ -86,12 +86,12 @@
               class="tab-button"
               type="button"
               role="tab"
-              id="tab-railway"
+              id="tab-aws"
               aria-selected="false"
-              aria-controls="panel-railway"
-              data-tab="railway"
+              aria-controls="panel-aws"
+              data-tab="aws"
             >
-              Railway
+              AWS
             </button>
             <button
               class="tab-button"
@@ -145,17 +145,18 @@ cargo run --release</code></pre>
 
             <section
               class="tab-panel"
-              id="panel-railway"
+              id="panel-aws"
               role="tabpanel"
-              aria-labelledby="tab-railway"
-              data-panel="railway"
+              aria-labelledby="tab-aws"
+              data-panel="aws"
               hidden
             >
               <div class="tab-copy">
-                <h3>Deploy on Railway for the easiest hosted setup</h3>
+                <h3>Host it on AWS with Terraform</h3>
                 <p>
-                  Use the repository template, mount a persistent volume at `/data`, and protect the
-                  UI with `WA_PASSWORD` if the deployment is public.
+                  One always-on EC2 instance runs the repository Dockerfile behind CloudFront. The
+                  WhatsApp session and message history live on an encrypted EBS volume with daily
+                  snapshots, so restarts and deploys keep them.
                 </p>
               </div>
               <div class="command-block">
@@ -164,20 +165,23 @@ cargo run --release</code></pre>
                   <button
                     class="copy-button"
                     type="button"
-                    data-copy-target="railway-command"
-                    aria-label="Copy Railway checklist"
+                    data-copy-target="aws-command"
+                    aria-label="Copy AWS checklist"
                   >
                     Copy
                   </button>
                 </div>
-                <pre><code id="railway-command">1. Click Deploy on Railway
-2. Mount a persistent volume at /data
-3. Set OPENAI_API_KEY for AI features
-4. Set WA_PASSWORD if the UI is public
-5. Deploy and open the generated Railway domain</code></pre>
+                <pre><code id="aws-command">terraform -chdir=apps/aws/bootstrap init
+terraform -chdir=apps/aws/bootstrap apply
+cd apps/aws/terraform
+terraform init -backend-config="bucket=babel-bridge-tfstate-&lt;account-id&gt;"
+terraform apply
+aws ssm put-parameter --type SecureString \
+  --name /babel-bridge/production/env/WA_PASSWORD --value '...'</code></pre>
               </div>
               <p class="tab-note">
-                If `WA_PORT` is not set, the app will use Railway's `PORT` automatically.
+                CI deploys each commit on main once its checks pass, through a GitHub OIDC role; the
+                README lists the repository variable it needs and the optional push and model settings.
               </p>
             </section>
 

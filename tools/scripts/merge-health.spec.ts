@@ -6,14 +6,9 @@ import {
   isRevert,
   median,
   reviewRounds,
-  riskOf,
   summarise,
 } from "./merge-health.mjs";
 
-const copilot = (commit_id: string) => ({
-  user: { login: "copilot-pull-request-reviewer[bot]" },
-  commit_id,
-});
 const codex = (commit_id: string) => ({
   user: { login: "chatgpt-codex-connector[bot]" },
   commit_id,
@@ -26,7 +21,6 @@ const pr = (
   number: number,
   overrides: Partial<{
     title: string;
-    labels: { name: string }[];
     hours: number;
     rounds: number;
   }> = {},
@@ -35,7 +29,6 @@ const pr = (
   return {
     number,
     title: overrides.title ?? `feat: change ${number}`,
-    labels: overrides.labels ?? [],
     created_at: new Date(created).toISOString(),
     merged_at: new Date(
       created + (overrides.hours ?? 1) * 3_600_000,
@@ -43,16 +36,6 @@ const pr = (
     rounds: overrides.rounds ?? 1,
   };
 };
-
-test("reads the risk label and prefers the highest when several are set", () => {
-  assert.equal(riskOf([{ name: "risk:low" }]), "risk:low");
-  assert.equal(
-    riskOf([{ name: "risk:low" }, { name: "risk:high" }]),
-    "risk:high",
-  );
-  assert.equal(riskOf([{ name: "bug" }]), null);
-  assert.equal(riskOf([{ name: "risk:standard" }]), "risk:medium");
-});
 
 test("spots reverts by their title", () => {
   assert.equal(isRevert('Revert "feat(web): add topics"'), true);
@@ -66,11 +49,11 @@ test("takes the median of odd and even lists", () => {
   assert.equal(median([4, 1, 3, 2]), 2.5);
 });
 
-test("counts one round per commit either bot reviewed", () => {
+test("counts one round per commit Codex reviewed", () => {
   const reviews = [
-    copilot("a"),
     codex("a"),
-    copilot("b"),
+    codex("a"),
+    codex("b"),
     { user: { login: "vultuk" }, commit_id: "c" },
   ];
   assert.equal(reviewRounds(reviews, []), 2);
@@ -81,30 +64,21 @@ test("counts a clean Codex run from its summary comment", () => {
     codexReviewedCommit([{ body: "hello" }, codexSummary("c")]),
     "c",
   );
-  assert.equal(
-    reviewRounds([copilot("a"), copilot("c")], [codexSummary("c")]),
-    2,
-  );
-  assert.equal(reviewRounds([copilot("a")], [codexSummary("b")]), 2);
+  assert.equal(reviewRounds([codex("a"), codex("c")], [codexSummary("c")]), 2);
+  assert.equal(reviewRounds([codex("a")], [codexSummary("b")]), 2);
   assert.equal(reviewRounds([], [codexSummary(null)]), 0);
   assert.equal(reviewRounds([], [codexSummary("d", "running")]), 0);
 });
 
 test("summarises the week and lists PRs over three rounds, worst first", () => {
   const summary = summarise([
-    pr(1, { labels: [{ name: "risk:low" }], hours: 2, rounds: 1 }),
-    pr(2, { labels: [{ name: "risk:high" }], hours: 10, rounds: 5 }),
+    pr(1, { hours: 2, rounds: 1 }),
+    pr(2, { hours: 10, rounds: 5 }),
     pr(3, { title: 'Revert "feat: change 1"', hours: 1, rounds: 0 }),
-    pr(4, { labels: [{ name: "risk:medium" }], hours: 4, rounds: 4 }),
+    pr(4, { hours: 4, rounds: 4 }),
   ]);
 
   assert.equal(summary.merged, 4);
-  assert.deepEqual(summary.byRisk, {
-    "risk:low": 1,
-    "risk:medium": 1,
-    "risk:high": 1,
-    unlabelled: 1,
-  });
   assert.deepEqual(
     summary.reverts.map((p) => p.number),
     [3],

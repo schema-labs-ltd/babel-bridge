@@ -1,0 +1,105 @@
+name: Terraform
+
+# Plans the AWS stack (apps/aws/terraform) on pull requests that change it and
+# applies it from main, through GitHub's OIDC: no AWS keys are stored. The two
+# roles and the state bucket come from apps/aws/bootstrap, which is set up
+# once (README.md, "Deploy on AWS"). Until then, every job here skips itself.
+#
+# The server's secrets never touch GitHub (the repository is public): the
+# stack creates their SSM parameters with the value "unset", and they are
+# filled in in the AWS console.
+on:
+  pull_request:
+    paths:
+      - apps/aws/**
+      - .github/workflows/terraform.yml
+  push:
+    branches: [main]
+    paths:
+      - apps/aws/**
+      - .github/workflows/terraform.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+# Never run two applies at once, and never cancel one halfway through.
+concurrency:
+  group: terraform-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-2
+  AWS_ACCOUNT_ID: "926114524989"
+  TERRAFORM_VERSION: 1.17.3
+
+jobs:
+  plan:
+    name: Plan
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/aws/terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Sign in to AWS (read-only)
+        id: aws
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/babel-bridge-github-terraform-plan
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Note that the bootstrap has not run
+        if: steps.aws.outcome != 'success'
+        run: echo "::notice::The plan role does not exist yet; run apps/aws/bootstrap once (README, Deploy on AWS)."
+
+      # The plan role is read-only, so it cannot take the state lock.
+      - name: Plan
+        if: steps.aws.outcome == 'success'
+        run: |
+          terraform init -input=false -backend-config="bucket=babel-bridge-tfstate-$AWS_ACCOUNT_ID"
+          terraform plan -input=false -lock=false -no-color -var-file=production.tfvars
+
+  apply:
+    name: Apply
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/aws/terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Sign in to AWS
+        id: aws
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/babel-bridge-github-terraform
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Note that the bootstrap has not run
+        if: steps.aws.outcome != 'success'
+        run: echo "::notice::The Terraform role does not exist yet; run apps/aws/bootstrap once (README, Deploy on AWS)."
+
+      - name: Apply
+        if: steps.aws.outcome == 'success'
+        run: |
+          terraform init -input=false -backend-config="bucket=babel-bridge-tfstate-$AWS_ACCOUNT_ID"
+          terraform apply -input=false -auto-approve -no-color -var-file=production.tfvars
