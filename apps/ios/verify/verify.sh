@@ -177,6 +177,10 @@ ui_ios() {
     -derivedDataPath "${derived}/ui-ios" "${unsigned[@]}"
   step "ConversationTranslationUITests on $(printf '%s' "$device" | cut -f2,3 | tr '\t' ' ')"
   boot "$udid"
+  # AppIconUITests uses SpringBoard immediately after launch. Wait for the
+  # install before XCTest starts and target this device throughout the run.
+  xcrun simctl install "$udid" "${derived}/ui-ios/Build/Products/Debug-iphonesimulator/WhatsAppTranslator.app"
+  xcrun simctl get_app_container "$udid" com.vultuk.whatsapptranslator app >/dev/null
   rm -rf "${out}/ui-${label}.xcresult"
   # The iPad Pro simulator on the macOS runners drops some taps and presses:
   # a different, unrelated test fails on each run, and passes when run again,
@@ -187,7 +191,7 @@ ui_ios() {
   xcb "ui-${label}" test-without-building \
     -project "$project" -scheme WhatsAppTranslator \
     -destination "id=${udid}" -derivedDataPath "${derived}/ui-ios" \
-    -only-testing:ConversationTranslationUITests \
+    -only-testing:ConversationTranslationUITests -parallel-testing-enabled NO \
     ${retry[@]+"${retry[@]}"} \
     -resultBundlePath "${out}/ui-${label}.xcresult" "${unsigned[@]}"
   expect_tests "ui-${label}"

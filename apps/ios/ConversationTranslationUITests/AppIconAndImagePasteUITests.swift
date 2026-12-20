@@ -16,8 +16,9 @@ final class AppIconUITests: XCTestCase {
         add(picker)
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        XCTAssertTrue(springboard.icons["Babel Bridge"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(springboard.icons["Babel Bridge"].firstMatch.isHittable)
+        let icon = springboard.icons["Babel Bridge"].firstMatch
+        XCTAssertTrue(icon.waitForExistence(timeout: 15))
+        XCTAssertTrue(icon.wait(for: \.isHittable, toEqual: true, timeout: 5))
         let home = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         home.name = "Alternate icon on the Home Screen"
         home.lifetime = .keepAlways
@@ -46,13 +47,15 @@ final class AppIconUITests: XCTestCase {
 
     private func choose(_ icon: String, in app: XCUIApplication) {
         let choice = app.buttons["app-icon-\(icon)"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.waitUntilStill()
         choice.tap()
         // iOS confirms the change in a SpringBoard alert, and the change only
         // completes once it is dismissed. On iPad the alert can take several
         // seconds to appear, so keep looking until the choice is selected.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let confirmation = springboard.alerts.buttons["OK"].firstMatch
-        let deadline = Date().addingTimeInterval(20)
+        let deadline = Date().addingTimeInterval(30)
         while choice.value as? String != "Selected", Date() < deadline {
             if confirmation.waitForExistence(timeout: 1) { confirmation.tap() }
         }
@@ -118,8 +121,12 @@ final class ImagePasteUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-demoUnifiedFeed", "-demoClipboardImage"]
         app.launch()
+        XCTAssertTrue(app.staticTexts["The new draft is ready."].firstMatch.waitForExistence(timeout: 15))
         let editor = app.textViews["message-composer-input"].firstMatch
-        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        guard editor.waitForExistence(timeout: 15),
+              editor.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            return XCTFail("Missing unified composer\n\(app.debugDescription)")
+        }
         paste(into: editor, in: app)
         XCTAssertTrue(app.navigationBars["Send 2 photos"].waitForExistence(timeout: 5), app.debugDescription)
         let screenshot = XCTAttachment(screenshot: app.screenshot())

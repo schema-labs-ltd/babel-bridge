@@ -22,6 +22,9 @@ extension XCUIElement {
     /// menu opens. A long press on the selectable text itself can start text
     /// selection instead (the iPad simulator shows Copy and Share).
     func pressBubble() {
+        guard wait(for: \.isHittable, toEqual: true, timeout: 10) else {
+            return XCTFail("Message bubble is not on screen")
+        }
         waitUntilStill()
         coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: 20, dy: 0)).press(forDuration: 1)
     }
@@ -225,7 +228,7 @@ final class ConversationTranslationUITests: XCTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: 10))
         target.pressBubble()
         let heart = app.named("React with ❤️")
-        XCTAssertTrue(heart.waitForExistence(timeout: 5))
+        XCTAssertTrue(heart.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(app.named("Reply").exists)
         XCTAssertTrue(app.named("More reactions").isHittable)
         let menu = XCTAttachment(screenshot: app.screenshot())

@@ -446,14 +446,23 @@ jobs:
       - name: Run ios:verify
         run: npx nx run ios:verify --outputStyle=stream
 
+      # A result bundle with screen recordings can exceed 150 MB. Keep the
+      # text logs separately downloadable for diagnosing a failed gesture.
+      - name: Upload verification logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-ios-${{ matrix.part }}-logs
+          path: output/verify/ios/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload evidence
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: verify-ios-${{ matrix.part }}
-          path: |
-            output/verify/ios/*.log
-            output/verify/ios/*.xcresult
+          path: output/verify/ios/*.xcresult
           if-no-files-found: ignore
           retention-days: 14
 
