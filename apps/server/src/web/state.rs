@@ -19,6 +19,11 @@ impl Drop for AvatarLookup<'_> {
 }
 
 impl AppState {
+    pub(crate) fn translation_session(&self, epoch: u64) -> Option<std::sync::MutexGuard<'_, ()>> {
+        let guard = self.translation_account.lock().unwrap();
+        (epoch == self.voice_epoch.load(Ordering::SeqCst)).then_some(guard)
+    }
+
     /// The AI service when it has a usable credential: API key or ChatGPT.
     pub fn translator(&self) -> Option<&Arc<TranslationService>> {
         self.ai_service
@@ -59,6 +64,7 @@ impl AppState {
             voice_lock: tokio::sync::Mutex::new(()),
             gallery_thumbnails: crate::gallery::ThumbnailCache::default(),
             voice_queue: Arc::new(tokio::sync::Semaphore::new(4)),
+            translation_account: std::sync::Mutex::new(()),
             voice_epoch: std::sync::atomic::AtomicU64::new(0),
             login_budget: tokio::sync::Mutex::new(crate::access::LoginBudget::default()),
             request_id_counter: AtomicI32::new(next_request_id),

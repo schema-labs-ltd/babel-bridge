@@ -20,6 +20,7 @@ mod sending;
 mod settings;
 mod status;
 mod translation;
+mod translation_claims;
 
 fn test_state(password: Option<&str>) -> (Arc<AppState>, PathBuf) {
     let data_dir = std::env::temp_dir().join(format!(

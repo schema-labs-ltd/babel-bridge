@@ -207,6 +207,13 @@ impl MessageStore {
             conn.execute("ALTER TABLE pending_notifications ADD COLUMN attempted_installations TEXT NOT NULL DEFAULT '[]'", [])?;
         }
 
+        if !conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('translation_jobs') WHERE name = 'claim_token')",
+            [], |row| row.get::<_, bool>(0),
+        )? {
+            conn.execute("ALTER TABLE translation_jobs ADD COLUMN claim_token TEXT", [])?;
+        }
+
         // Add translation columns if they don't exist (migration for existing databases)
         self.migrate_add_translation_columns(&conn)?;
         self.migrate_add_delivery_status_column(&conn)?;

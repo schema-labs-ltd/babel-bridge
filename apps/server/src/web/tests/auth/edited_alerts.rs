@@ -1,5 +1,6 @@
 //! Control edits at the boundaries between selecting, preparing and sending an alert.
 use super::*;
+use crate::storage::TranslationTarget;
 use crate::{incoming::deliver_notification, storage::PushDevice};
 use std::sync::Mutex;
 
@@ -65,8 +66,16 @@ fn setup_message(
         .unwrap();
     if translate {
         assert!(store
-            .finish_translation(ID, Some("Earlier"), "Spanish", true, Some(ID), 0)
-            .unwrap());
+            .finish_translation(
+                TranslationTarget::Manual(ID),
+                Some("Earlier"),
+                "Spanish",
+                true,
+                Some(ID),
+                0
+            )
+            .unwrap()
+            .is_some());
     }
     assert_eq!(store.ready_notification_ids().unwrap(), [ID]);
     for (name, prefix) in [("first", "ab"), ("second", "cd")] {
@@ -149,8 +158,16 @@ async fn a_new_edit_after_batch_selection_waits_for_translation_and_respects_rea
         .unwrap();
     assert!(state
         .store
-        .finish_translation(ID, Some("Now"), "Spanish", true, Some("Ahora"), 42)
-        .unwrap());
+        .finish_translation(
+            TranslationTarget::Manual(ID),
+            Some("Now"),
+            "Spanish",
+            true,
+            Some("Ahora"),
+            42
+        )
+        .unwrap()
+        .is_some());
     assert!(state.store.ready_notification_ids().unwrap().is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -163,8 +180,16 @@ async fn edit_between_devices_waits_for_translation_without_repeating_the_first_
     assert!(state.store.ready_notification_ids().unwrap().is_empty());
     assert!(state
         .store
-        .finish_translation(ID, Some("Now"), "Spanish", true, Some("Ahora"), 42)
-        .unwrap());
+        .finish_translation(
+            TranslationTarget::Manual(ID),
+            Some("Now"),
+            "Spanish",
+            true,
+            Some("Ahora"),
+            42
+        )
+        .unwrap()
+        .is_some());
     assert_eq!(state.store.ready_notification_ids().unwrap(), [ID]);
     deliver_notification(&state, ID).await.unwrap();
     assert_previews(&provider, "Earlier", "Now");
@@ -180,8 +205,16 @@ async fn a_saved_edit_loaded_before_translation_stays_queued_until_the_new_text_
     assert!(provider.sent.lock().unwrap().is_empty());
     assert!(state
         .store
-        .finish_translation(ID, Some("Now"), "Spanish", true, Some("Ahora"), 42)
-        .unwrap());
+        .finish_translation(
+            TranslationTarget::Manual(ID),
+            Some("Now"),
+            "Spanish",
+            true,
+            Some("Ahora"),
+            42
+        )
+        .unwrap()
+        .is_some());
     assert_eq!(state.store.ready_notification_ids().unwrap(), [ID]);
     deliver_notification(&state, ID).await.unwrap();
     assert_previews(&provider, "Now", "Now");

@@ -16,8 +16,10 @@ use crate::translation::UsageInfo;
 mod identity;
 use crate::identity::canonical_chat_id;
 mod reliability;
+mod translation_jobs;
 pub use read_receipts::ReadElsewhere;
 pub use reliability::OutboxEntry;
+pub(crate) use translation_jobs::{TranslationClaim, TranslationTarget};
 mod edits;
 mod reactions;
 mod read_receipts;
@@ -228,7 +230,8 @@ impl MessageStore {
                 message_id TEXT PRIMARY KEY,
                 status TEXT NOT NULL DEFAULT 'pending',
                 attempts INTEGER NOT NULL DEFAULT 0,
-                retry_at INTEGER NOT NULL DEFAULT 0
+                retry_at INTEGER NOT NULL DEFAULT 0,
+                claim_token TEXT
             );
             -- Scanning this index backwards gives attempts ASC, rowid DESC.
             CREATE INDEX IF NOT EXISTS idx_translation_priority

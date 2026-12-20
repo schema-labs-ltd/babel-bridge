@@ -46,8 +46,8 @@ fn claiming_a_ready_job_and_polling_a_deferred_backlog_take_bounded_work() {
         }),
     );
     assert_eq!(
-        store.claim_translation().unwrap().as_deref(),
-        Some("row-511")
+        store.claim_translation().unwrap().unwrap().message_id,
+        "row-511"
     );
     // Allow generous headroom for point lookups. A scan or sort of 512 jobs
     // exceeds this even with no disk I/O, so this test needs no timing limits.
@@ -80,7 +80,10 @@ fn claiming_a_ready_job_and_polling_a_deferred_backlog_take_bounded_work() {
         )
         .unwrap();
     steps.store(0, Ordering::Relaxed);
-    assert_eq!(store.claim_translation().unwrap().as_deref(), Some("row-0"));
+    assert_eq!(
+        store.claim_translation().unwrap().unwrap().message_id,
+        "row-0"
+    );
     let mixed = steps.load(Ordering::Relaxed);
     let waiting: usize = store.conn.lock().unwrap().query_row(
         "SELECT count(*) FROM translation_jobs WHERE status='pending' AND attempts=1 AND retry_at=5000000000",
@@ -134,7 +137,7 @@ fn expired_retries_compete_in_attempt_then_newest_order_after_restart() {
     let store = MessageStore::new(&dir).unwrap();
     store.recover_translations().unwrap();
     for id in ["row-0", "row-3", "row-2", "row-1", "row-4"] {
-        assert_eq!(store.claim_translation().unwrap().as_deref(), Some(id));
+        assert_eq!(store.claim_translation().unwrap().unwrap().message_id, id);
     }
     assert!(store.claim_translation().unwrap().is_none());
     drop(store);
@@ -147,7 +150,10 @@ fn removing_and_recovering_jobs_does_not_require_a_worker_poll() {
     for row in &rows {
         store.enqueue_translation(&row.id).unwrap();
     }
-    assert_eq!(store.claim_translation().unwrap().as_deref(), Some("row-2"));
+    assert_eq!(
+        store.claim_translation().unwrap().unwrap().message_id,
+        "row-2"
+    );
     assert!(store.delete_message("row-2").unwrap());
     let count = |store: &MessageStore| -> usize {
         store
@@ -175,8 +181,14 @@ fn removing_and_recovering_jobs_does_not_require_a_worker_poll() {
     let store = MessageStore::new(&dir).unwrap();
     store.recover_translations().unwrap();
     assert_eq!(count(&store), 2);
-    assert_eq!(store.claim_translation().unwrap().as_deref(), Some("row-0"));
-    assert_eq!(store.claim_translation().unwrap().as_deref(), Some("row-1"));
+    assert_eq!(
+        store.claim_translation().unwrap().unwrap().message_id,
+        "row-0"
+    );
+    assert_eq!(
+        store.claim_translation().unwrap().unwrap().message_id,
+        "row-1"
+    );
     store
         .conn
         .lock()
@@ -207,19 +219,17 @@ fn page_inserts_are_bounded_and_replays_keep_priority_and_backoff() {
     store.enqueue_page_translations(&rows).unwrap();
     assert_eq!(commits.load(Ordering::Relaxed), 3);
     assert_eq!(
-        store.claim_translation().unwrap().as_deref(),
-        Some("row-256")
+        store.claim_translation().unwrap().unwrap().message_id,
+        "row-256"
     );
-    assert_eq!(
-        store.claim_translation().unwrap().as_deref(),
-        Some("row-255")
-    );
-    store.retry_translation("row-255").unwrap();
+    let claim = store.claim_translation().unwrap().unwrap();
+    assert_eq!(claim.message_id, "row-255");
+    store.retry_translation(&claim).unwrap();
     store.enqueue_page_translations(&rows).unwrap();
     for row in rows[..255].iter().rev() {
         assert_eq!(
-            store.claim_translation().unwrap().as_deref(),
-            Some(row.id.as_str())
+            store.claim_translation().unwrap().unwrap().message_id,
+            row.id.as_str()
         );
     }
     assert!(store.claim_translation().unwrap().is_none());
@@ -254,7 +264,10 @@ fn page_inserts_filter_before_locking_and_recheck_saved_language_and_opt_in() {
     rows.push(test_message("missing", 10));
     store.enqueue_page_translations(&[]).unwrap();
     store.enqueue_page_translations(&rows).unwrap();
-    assert_eq!(store.claim_translation().unwrap().as_deref(), Some("row-7"));
+    assert_eq!(
+        store.claim_translation().unwrap().unwrap().message_id,
+        "row-7"
+    );
     assert!(store.claim_translation().unwrap().is_none());
     drop(store);
     std::fs::remove_dir_all(dir).unwrap();

@@ -314,8 +314,13 @@ impl MessageStore {
 
     /// Get a specific message by ID
     pub fn get_message_by_id(&self, message_id: &str) -> Result<Option<StoredMessage>> {
-        let conn = self.conn.lock().unwrap();
+        Self::message_by_id(&self.conn.lock().unwrap(), message_id)
+    }
 
+    pub(in crate::storage) fn message_by_id(
+        conn: &Connection,
+        message_id: &str,
+    ) -> Result<Option<StoredMessage>> {
         let result = conn.query_row(
             r#"
             SELECT m.id, m.contact_id, m.timestamp, m.is_from_me, m.is_forwarded, m.sender_name,

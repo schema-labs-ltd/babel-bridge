@@ -20,17 +20,28 @@ pub(crate) async fn translate_message(
             .into_response();
         }
     };
-    let message = match state.store.get_message_by_id(&req.message_id) {
-        Ok(Some(message)) if message.contact_id == req.contact_id && !message.is_from_me => message,
-        _ => {
-            return (
+    let (epoch, message, settings) = {
+        let _guard = state.translation_account.lock().unwrap();
+        let epoch = state.voice_epoch.load(Ordering::SeqCst);
+        let message = match state.store.get_message_by_id(&req.message_id) {
+            Ok(Some(message)) if message.contact_id == req.contact_id && !message.is_from_me => {
+                message
+            }
+            _ => return (
                 StatusCode::BAD_REQUEST,
                 Json(
                     serde_json::json!({"error": "Incoming message not found in this conversation"}),
                 ),
             )
-                .into_response()
-        }
+                .into_response(),
+        };
+        // Get conversation settings for this contact
+        let settings = state
+            .store
+            .get_conversation_settings(&req.contact_id)
+            .unwrap_or_default();
+
+        (epoch, message, settings)
     };
     let Some(text) = message.original_text.as_deref() else {
         return (
@@ -39,12 +50,6 @@ pub(crate) async fn translate_message(
         )
             .into_response();
     };
-    // Get conversation settings for this contact
-    let settings = state
-        .store
-        .get_conversation_settings(&req.contact_id)
-        .unwrap_or_default();
-
     // Call the translation service with conversation settings
     if !settings.translation_enabled {
         return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Translation is off for this conversation. Enable it in Conversation settings."}))).into_response();
@@ -73,6 +78,9 @@ pub(crate) async fn translate_message(
         }
     };
 
+    let Some(_guard) = state.translation_session(epoch) else {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"The session changed during translation. Please try again."}))).into_response();
+    };
     // Record usage if there was API usage
     if result.usage.input_tokens > 0 {
         if let Err(e) = state.store.record_usage(
@@ -90,27 +98,24 @@ pub(crate) async fn translate_message(
     }
 
     match state.store.finish_translation(
-        &req.message_id,
+        crate::storage::TranslationTarget::Manual(&req.message_id),
         result.translated_text.as_deref(),
         &result.source_language,
         result.needs_translation,
         message.original_text.as_deref(),
         message.edit_revision(),
     ) {
-        Ok(true) => {},
-        Ok(false) => return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"The message changed during translation. Please try again."}))).into_response(),
-        Err(error) => {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": format!("Could not save translation: {error}")})),
-        )
-            .into_response();
+        Ok(Some(message)) => {
+            let _ = state.broadcast_tx.send(WebSocketEvent::MessageUpdated { message });
         }
-    }
-    if let Ok(Some(message)) = state.store.get_message_by_id(&req.message_id) {
-        let _ = state
-            .broadcast_tx
-            .send(WebSocketEvent::MessageUpdated { message });
+        Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"The message changed during translation. Please try again."}))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": format!("Could not save translation: {error}")})),
+            )
+                .into_response();
+        }
     }
     Json(serde_json::json!({
         "success": true, "translatedText": result.translated_text,

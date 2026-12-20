@@ -1,4 +1,5 @@
 //! Two workers consume a persisted queue with bounded concurrency. The bridge loop never waits on AI.
+use crate::storage::{TranslationClaim, TranslationTarget};
 use crate::web::{AppState, WebSocketEvent};
 use std::{
     sync::{atomic::Ordering, Arc},
@@ -18,14 +19,9 @@ pub fn start(state: Arc<AppState>, workers: &mut tokio::task::JoinSet<()>) -> an
                 if *state.shutdown.borrow() {
                     break;
                 }
-                match state.store.claim_translation() {
-                    Ok(Some(id)) => {
-                        if let Err(error) = translate(&state, &id).await {
-                            tracing::warn!("Background translation deferred: {error}");
-                            let _ = state.store.retry_translation(&id);
-                        }
-                    }
-                    Ok(None) => {
+                match translate_next(&state).await {
+                    Ok(true) => {}
+                    Ok(false) => {
                         if state.wait_for_shutdown(Duration::from_millis(500)).await {
                             break;
                         }
@@ -80,16 +76,35 @@ pub(crate) async fn deliver_notification(state: &AppState, id: &str) -> anyhow::
     state.store.finish_notification(id)
 }
 
-async fn translate(state: &AppState, id: &str) -> anyhow::Result<()> {
-    use anyhow::Context;
-    let epoch = state.voice_epoch.load(Ordering::SeqCst);
-    let Some(message) = state.store.get_message_by_id(id)? else {
-        return state.store.discard_translation(id);
+pub(crate) async fn translate_next(state: &AppState) -> anyhow::Result<bool> {
+    let (epoch, claim) = {
+        let _guard = state.translation_account.lock().unwrap();
+        let epoch = state.voice_epoch.load(Ordering::SeqCst);
+        let Some(claim) = state.store.claim_translation()? else {
+            return Ok(false);
+        };
+        (epoch, claim)
     };
-    let settings = state.store.get_conversation_settings(&message.contact_id)?;
-    if !settings.translation_enabled {
-        return state.store.discard_translation(id);
+    if let Err(error) = translate(state, &claim, epoch).await {
+        tracing::warn!("Background translation deferred: {error}");
+        if let Some(_guard) = state.translation_session(epoch) {
+            state.store.retry_translation(&claim)?;
+        }
     }
+    Ok(true)
+}
+
+async fn translate(state: &AppState, claim: &TranslationClaim, epoch: u64) -> anyhow::Result<()> {
+    use anyhow::Context;
+    let (message, settings) = {
+        let Some(_guard) = state.translation_session(epoch) else {
+            return Ok(());
+        };
+        let Some(input) = state.store.translation_input(claim)? else {
+            return state.store.discard_translation(claim);
+        };
+        input
+    };
     let text = message
         .original_text
         .as_deref()
@@ -104,6 +119,25 @@ async fn translate(state: &AppState, id: &str) -> anyhow::Result<()> {
         ),
     )
     .await??;
+    let Some(_guard) = state.translation_session(epoch) else {
+        return Ok(());
+    };
+    // A provider call is still billed if an edit or manual translation won.
+    if result.usage.input_tokens > 0 {
+        if let Err(error) = state.store.record_usage(
+            Some(&message.contact_id),
+            Some(&message.id),
+            &result.usage,
+            if result.needs_translation {
+                "translate_incoming"
+            } else {
+                "detect_language"
+            },
+        ) {
+            // Accounting failures must not trigger another billed request.
+            tracing::warn!("Failed to record translation usage: {error}");
+        }
+    }
     anyhow::ensure!(
         !result.needs_translation
             || result
@@ -112,30 +146,14 @@ async fn translate(state: &AppState, id: &str) -> anyhow::Result<()> {
                 .is_some_and(|text| !text.trim().is_empty()),
         "Translation returned no translated text"
     );
-    if epoch != state.voice_epoch.load(Ordering::SeqCst) {
-        return Ok(());
-    }
-    let applied = state.store.finish_translation(
-        id,
+    if let Some(message) = state.store.finish_translation(
+        TranslationTarget::Claimed(claim),
         result.translated_text.as_deref(),
         &result.source_language,
         result.needs_translation,
         message.original_text.as_deref(),
         message.edit_revision(),
-    )?;
-    if result.usage.input_tokens > 0 {
-        state.store.record_usage(
-            Some(&message.contact_id),
-            Some(id),
-            &result.usage,
-            if result.needs_translation {
-                "translate_incoming"
-            } else {
-                "detect_language"
-            },
-        )?;
-    }
-    if let Some(message) = state.store.get_message_by_id(id)?.filter(|_| applied) {
+    )? {
         let _ = state
             .broadcast_tx
             .send(WebSocketEvent::MessageUpdated { message });

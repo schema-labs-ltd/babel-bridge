@@ -206,8 +206,8 @@ async fn conversation_and_unified_history_only_queue_translation_for_enabled_con
         StatusCode::OK
     );
     assert_eq!(
-        state.store.claim_translation().unwrap().as_deref(),
-        Some("group-message")
+        state.store.claim_translation().unwrap().unwrap().message_id,
+        "group-message"
     );
     assert!(state.store.claim_translation().unwrap().is_none());
     state
@@ -277,8 +277,8 @@ async fn history_translation_queues_only_the_returned_page_in_both_views() {
         assert_eq!(page["messages"][1]["id"], "c");
         for id in ["c", "b"] {
             assert_eq!(
-                state.store.claim_translation().unwrap().as_deref(),
-                Some(id)
+                state.store.claim_translation().unwrap().unwrap().message_id,
+                id
             );
         }
         assert!(state.store.claim_translation().unwrap().is_none());
@@ -288,8 +288,8 @@ async fn history_translation_queues_only_the_returned_page_in_both_views() {
             StatusCode::OK
         );
         assert_eq!(
-            state.store.claim_translation().unwrap().as_deref(),
-            Some("a")
+            state.store.claim_translation().unwrap().unwrap().message_id,
+            "a"
         );
         assert!(state.store.claim_translation().unwrap().is_none());
         drop(state);
