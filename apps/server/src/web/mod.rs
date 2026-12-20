@@ -69,6 +69,7 @@ pub(crate) use ai::translate_message;
 pub(crate) use chats::present_message_page;
 #[cfg(test)]
 pub use server::create_router;
+pub(crate) use server::periodic_oauth_cleanup;
 pub use server::start_server;
 
 const WEB_AUTH_TOKEN_TTL_SECONDS: i64 = 12 * 60 * 60;
