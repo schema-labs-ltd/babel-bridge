@@ -121,6 +121,7 @@ extension AppSession {
     func forgetServer() {
         applyBackendStatus(BackendStatus(connected: false, phone: nil, name: nil, connectionState: "connecting"))
         #if os(iOS)
+        pushRegistration = nil
         MessageVideoPlayback.stopAll()
         #endif
         savedConversationSettings = [:]
@@ -179,6 +180,9 @@ extension AppSession {
     ) async {
         isConnecting = true
         defer { isConnecting = false }
+        #if os(iOS)
+        pushRegistration = nil
+        #endif
         errorMessage = nil
         readReceiptTask?.cancel(); readReceiptTask = nil
         if self.configuration?.baseURL != configuration.baseURL {
@@ -277,6 +281,12 @@ extension AppSession {
     func becameActive() async {
         isInBackground = false
         guard phase == .ready, !demoMode, !isConnecting else { return }
+        #if os(iOS)
+        if let registration = pushRegistration {
+            // A system settings lookup must not delay reconnecting live events.
+            Task { await self.resumePushRegistration(registration) }
+        }
+        #endif
         // A live event queued before the socket closed may have cleared the reconnect flag.
         if liveClosedForBackground {
             liveClosedForBackground = false
@@ -292,18 +302,28 @@ extension AppSession {
         if mainTab == .messages { await loadFeed() }
     }
 
-    func registerPushDevice(token: String, installationID: String, environment: String) async {
-        guard phase == .ready, !demoMode else { return }
+    @discardableResult
+    func registerPushDevice(token: String, installationID: String, environment: String) async -> Bool {
+        guard phase == .ready, !demoMode else { return false }
         do {
-            try await api.registerPushDevice(
+            #if os(iOS)
+            guard let registration = pushRegistration else { return false }
+            let client = try await pushClient(for: registration)
+            #else
+            let client = api
+            #endif
+            return try await client.registerPushDevice(
                 PushDeviceRegistration(
                     installationId: installationID,
                     token: token,
                     environment: environment
                 )
             )
+        } catch is CancellationError {
+            return false
         } catch {
-            AppLog.push.error("Push token registration with the server failed: \(AppLog.kind(of: error), privacy: .public) \(error.localizedDescription)")
+            AppLog.push.error("Push token registration with the server failed: \(AppLog.kind(of: error), privacy: .public)")
+            return false
         }
     }
 

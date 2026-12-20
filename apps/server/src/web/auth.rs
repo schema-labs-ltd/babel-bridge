@@ -160,7 +160,9 @@ pub(super) async fn test_push_device(
         Ok(ApnsSendOutcome::Delivered) => {
             Json(serde_json::json!({"success": true})).into_response()
         }
-        Ok(ApnsSendOutcome::RemoveDevice) => push_error(StatusCode::GONE, "push_device_rejected"),
+        Ok(ApnsSendOutcome::RemoveDevice | ApnsSendOutcome::RemoveDeviceForTopic) => {
+            push_error(StatusCode::GONE, "push_device_rejected")
+        }
         Err(_) => push_error(StatusCode::BAD_GATEWAY, "push_provider_failed"),
     }
 }
@@ -199,7 +201,7 @@ pub(super) async fn send_test_push_notification(State(state): State<Arc<AppState
     for registration in devices {
         match client.send(&registration.device, &notification).await {
             Ok(ApnsSendOutcome::Delivered) => delivered += 1,
-            Ok(ApnsSendOutcome::RemoveDevice) => {
+            Ok(ApnsSendOutcome::RemoveDevice | ApnsSendOutcome::RemoveDeviceForTopic) => {
                 match state.store.remove_rejected_registration(&registration) {
                     Ok(true) => removed += 1,
                     // The send failed but another request replaced or removed the row.

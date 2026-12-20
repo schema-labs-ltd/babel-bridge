@@ -58,6 +58,12 @@
             <h3><a href="#updates-in-settings">Find updates from your inbox</a></h3>
             <p>Open <strong>Global settings</strong> and choose <strong>What’s new</strong> to come back here. The page opens in a new tab so you can keep your conversation open.</p>
           </article>
+          <article id="apple-updates-in-settings" data-platform="apple">
+            <span class="platform">iPhone, iPad and Mac</span>
+            <span class="preview">In testing</span>
+            <h3><a href="#apple-updates-in-settings">Open What’s new from Settings</a></h3>
+            <p>Look for <strong>What’s new</strong> in Settings to read updates in your browser. On Mac you can also find the link in the Help menu, alongside links to the project and its issue tracker.</p>
+          </article>
           <article id="refresh-models" data-platform="web">
             <span class="platform">Web</span>
             <h3><a href="#refresh-models">Refresh your ChatGPT models</a></h3>
@@ -83,11 +89,22 @@
             <h3><a href="#registration-refresh">Fewer missed Apple alerts after reconnecting</a></h3>
             <p>On servers with Apple push enabled, a delayed error from an old alert can no longer turn off deliveries to a device that just signed up again.</p>
           </article>
+          <article id="apple-push-status" data-platform="server">
+            <span class="platform">Server</span>
+            <h3><a href="#apple-push-status">Check whether Apple accepted an alert</a></h3>
+            <p>If you run a server, look for <strong>APNs live production accepted</strong> in its logs. It appears once after a restart when Apple accepts an alert for an incoming message. The log leaves out the message and device details. You’ll still need to check the phone to confirm the alert appeared.</p>
+          </article>
           <article id="test-this-device" data-platform="apple">
             <span class="platform">iPhone and iPad</span>
             <span class="preview">In testing</span>
             <h3><a href="#test-this-device">Test notifications on just one device</a></h3>
             <p>In Settings, choose <strong>Test notifications on this device</strong> to send an alert just to this iPhone or iPad. Your other devices stay quiet. This needs a server with Apple push configured.</p>
+          </article>
+          <article id="resume-alerts" data-platform="apple">
+            <span class="platform">iPhone and iPad</span>
+            <span class="preview">In testing</span>
+            <h3><a href="#resume-alerts">Turn alerts back on without restarting the app</a></h3>
+            <p>After you allow notifications in system Settings, return to Babel Bridge. The app will try to register again if needed. This also helps after a temporary connection problem. Your server still needs Apple push configured.</p>
           </article>
           <article id="chat-filters" data-platform="apple">
             <span class="platform">iPhone and iPad</span>

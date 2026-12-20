@@ -15,6 +15,9 @@ final class AppSession {
 
     var phase: Phase = .restoring
     var configuration: ServerConfiguration?
+    #if os(iOS)
+    @ObservationIgnored var pushRegistration: PushRegistrationRecovery?
+    #endif
     var backendStatus = BackendStatus(connected: false, phone: nil, name: nil)
     var whatsAppQRCode: String?
     var whatsAppLinkError: String?

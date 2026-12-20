@@ -51,9 +51,10 @@ struct BabelBridgeMacApp: App {
                 .keyboardShortcut("r", modifiers: .command)
             }
             CommandGroup(replacing: .help) {
-                Link("Babel Bridge on GitHub", destination: URL(string: "https://github.com/vultuk/whatsapp-translator")!)
+                Link("What’s new", destination: ProjectLinks.whatsNew)
                 Divider()
-                Link("Report an Issue", destination: URL(string: "https://github.com/vultuk/whatsapp-translator/issues")!)
+                Link("Babel Bridge on GitHub", destination: ProjectLinks.repository)
+                Link("Report an Issue", destination: ProjectLinks.issues)
             }
         }
 
