@@ -8,22 +8,22 @@ import { ConversationSettingsClient } from './conversation-settings.js';
 import { resolveAppearanceTheme } from './app-state.js?v=20261103-web-conversation';
 import { workspaceStateMethods } from './app/workspace-state.js';
 import { composerAssistMethods } from './app/composer-assist.js?v=20261220-drafts';
-import { inboxMethods } from './app/inbox.js?v=20261220-alerts';
-import { commandPaletteMethods } from './app/command-palette.js';
-import { workspacePanelMethods } from './app/workspace-panel.js';
-import { sessionMethods } from './app/session.js?v=20261220-alerts';
-import { connectionMethods } from './app/connection.js?v=20261220-alerts';
+import { inboxMethods } from './app/inbox.js?v=20261220-batch';
+import { commandPaletteMethods } from './app/command-palette.js?v=20261220-batch';
+import { workspacePanelMethods } from './app/workspace-panel.js?v=20261220-batch';
+import { sessionMethods } from './app/session.js?v=20261220-batch';
+import { connectionMethods } from './app/connection.js?v=20261220-batch';
 import { liveMessagesMethods } from './app/live-messages.js?v=20261220-alerts';
 import { contactsMethods } from './app/contacts.js?v=20261220-sampling';
-import { conversationMethods } from './app/conversation.js?v=20261220-reading';
+import { conversationMethods } from './app/conversation.js?v=20261220-batch';
 import { messageRenderMethods } from './app/message-render.js?v=20261103-web-conversation';
 import { messageContentMethods } from './app/message-content.js?v=20261220-pending';
-import { conversationToolsMethods } from './app/conversation-tools.js?v=20261220-reading';
+import { conversationToolsMethods } from './app/conversation-tools.js?v=20261220-batch';
 import { sendingMethods } from './app/sending.js?v=20261220-pending';
-import { translationMethods } from './app/translation.js';
+import { translationMethods } from './app/translation.js?v=20261220-batch';
 import { repliesAiMethods } from './app/replies-ai.js?v=20261220-pending';
 import { eventsMethods } from './app/events.js?v=20261220-pending';
-import { menuEventsMethods } from './app/menu-events.js?v=20261220-reading';
+import { menuEventsMethods } from './app/menu-events.js?v=20261220-batch';
 import { formattingMethods } from './app/formatting.js?v=20261103-web-conversation';
 import { messageMediaMethods } from './app/message-media.js?v=20261220-reading';
 import { settingsModalMethods } from './app/settings-modal.js';
@@ -78,8 +78,10 @@ class WhatsAppClient {
     this.conversationSettingsClient = new ConversationSettingsClient({
       request: (path, options) => this.apiFetch(path, options),
       isDemo: () => this.demoMode,
-      onChange: (contactId) => {
+      onChange: (contactId, settings) => {
         if (contactId === this.currentContactId) {
+          if (!settings.translationEnabled)
+            this.resetTranslationWork({ refreshControls: true });
           this.updateChatHeaderNote();
           this.renderComposerAssist();
         }

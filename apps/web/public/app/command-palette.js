@@ -125,8 +125,7 @@ export const commandPaletteMethods = {
           id: 'action-translate-all',
           kind: 'action',
           title: 'Translate incoming messages',
-          subtitle:
-            'Translate every untranslated incoming message in this chat',
+          subtitle: 'Check loaded incoming text and captions in this chat',
           keywords: 'translate incoming unread messages batch',
           run: () => {
             this.closeCommandPalette();
