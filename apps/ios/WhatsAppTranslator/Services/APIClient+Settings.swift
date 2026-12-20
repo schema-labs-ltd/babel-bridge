@@ -104,12 +104,13 @@ extension APIClient {
         try await authorizedRequest("/api/chatgpt/sign-out", method: "POST", body: Data("{}".utf8))
     }
 
-    func registerPushDevice(_ registration: PushDeviceRegistration) async throws {
-        let _: SuccessResponse = try await authorizedRequest(
+    func registerPushDevice(_ registration: PushDeviceRegistration) async throws -> Bool {
+        let response: SuccessResponse = try await authorizedRequest(
             "/api/push/devices",
             method: "PUT",
             body: JSONEncoder.backend.encode(registration)
         )
+        return response.success
     }
 
     func testPushOnDevice(_ registration: PushDeviceRegistration) async throws -> Bool {

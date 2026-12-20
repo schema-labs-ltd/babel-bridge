@@ -2,6 +2,7 @@ import Foundation
 
 actor APIClient {
     let session: URLSession
+    private let maySend: (@MainActor @Sendable () -> Bool)?
     var configuration: ServerConfiguration?
     var token: String?
     var webSocket: URLSessionWebSocketTask?
@@ -13,6 +14,24 @@ actor APIClient {
 
     init(session: URLSession = .shared) {
         self.session = session
+        maySend = nil
+    }
+
+    private init(session: URLSession, configuration: ServerConfiguration, token: String?,
+                 maySend: @escaping @MainActor @Sendable () -> Bool) {
+        self.session = session
+        self.configuration = configuration
+        self.token = token
+        self.maySend = maySend
+    }
+
+    // A device registration or a test alert can suspend to reauthenticate.
+    // Keep its destination fixed and check the connection before each send,
+    // including authentication requests and the retry after a 401.
+    func pushClient(for server: ServerConfiguration,
+                    maySend: @escaping @MainActor @Sendable () -> Bool) throws -> APIClient {
+        guard configuration == server else { throw APIError.notConfigured }
+        return APIClient(session: session, configuration: server, token: token, maySend: maySend)
     }
 
     func configure(_ configuration: ServerConfiguration) {
@@ -204,6 +223,9 @@ actor APIClient {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
 
+        if let maySend {
+            guard await maySend(), !Task.isCancelled else { throw CancellationError() }
+        }
         let data: Data
         let response: URLResponse
         do { (data, response) = try await session.data(for: request) }
