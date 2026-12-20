@@ -38,6 +38,7 @@ export function createReliableFetch({
     const canonicalBody = options.body
       ? JSON.stringify(canonical(JSON.parse(options.body)))
       : '';
+    const { beforeSend, ...request } = options;
     const digest = await cryptoImpl.subtle.digest(
       'SHA-256',
       new TextEncoder().encode(`${url}\n${canonicalBody}`),
@@ -45,6 +46,9 @@ export function createReliableFetch({
     const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
       byte.toString(16).padStart(2, '0'),
     ).join('');
+    // Hashing a large photo can outlast the chat or the login. Recheck
+    // before creating a durable retry identity or starting the request.
+    beforeSend?.();
     const entries = JSON.parse(storage.getItem(registryKey) || '{}');
     const key = entries[fingerprint] || cryptoImpl.randomUUID();
     entries[fingerprint] = key;
@@ -54,7 +58,7 @@ export function createReliableFetch({
     headers.set('Idempotency-Key', key);
     let response;
     try {
-      response = await fetchImpl(url, { ...options, headers });
+      response = await fetchImpl(url, { ...request, headers });
     } catch {
       throw new Error(
         'Delivery is uncertain. Retry the same action to check its result without sending twice.',

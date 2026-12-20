@@ -63,6 +63,7 @@ export const repliesAiMethods = {
       }
     }
 
+    this.replyVisit = Symbol();
     this.replyingTo = {
       messageId: message.id,
       senderJid: senderJid,
@@ -81,6 +82,7 @@ export const repliesAiMethods = {
 
   // Clear reply state
   clearReply() {
+    this.replyVisit = Symbol();
     this.replyingTo = null;
     this.updateReplyPreview();
   },

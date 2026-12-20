@@ -1,5 +1,5 @@
 // Signing in reconnects the socket each time. UI listeners live for the page.
-import { createReliableFetch } from '../send-recovery.js';
+import { createReliableFetch } from '../send-recovery.js?v=20261220-photo';
 
 export const sessionMethods = {
   async init() {
@@ -32,6 +32,8 @@ export const sessionMethods = {
 
   startApp() {
     this.authExpired = false;
+    this.photoSession = Symbol();
+    this.photoUpload = null;
     // Logout discards the previous account's pending receipts. Recreate
     // the tracker on sign-in without ever rebinding page listeners.
     this.startViewedMessageTracking();
@@ -41,7 +43,10 @@ export const sessionMethods = {
     // Signing in again after the session expires starts the app a second
     // time. Its listeners are already bound, and binding them again would
     // make every tap run twice, so Send would post the message twice.
-    if (this.appStarted) return;
+    if (this.appStarted) {
+      if (this.currentContactId) this.updateReplyOnlyControls();
+      return;
+    }
     this.appStarted = true;
     this.bindEvents();
     this.updateInputPlaceholder();
