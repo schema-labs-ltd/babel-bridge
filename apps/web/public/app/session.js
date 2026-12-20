@@ -35,6 +35,7 @@ export const sessionMethods = {
     this.authExpired = false;
     this.composerSession = Symbol();
     this.textSends?.clear();
+    this.recentArrivals?.clear();
     this.photoUpload = null;
     // Logout discards the previous account's pending receipts. Recreate
     // the tracker on sign-in without ever rebinding page listeners.
@@ -93,6 +94,7 @@ export const sessionMethods = {
     this.cancelConversationLoad?.();
     this.authExpired = true;
     this.textSends?.clear();
+    this.recentArrivals?.clear();
     this.cancelAiDraft?.();
     this.viewedMessageTracker?.setPaused(true);
     document.getElementById('password-overlay')?.classList.remove('hidden');

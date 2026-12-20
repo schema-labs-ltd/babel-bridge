@@ -1,5 +1,6 @@
 // Contact list, avatars, previews and viewed-message tracking.
 
+import { markArrivalsViewed } from './live-arrivals.js';
 import {
   ViewedMessageTracker,
   isMessageVisible,
@@ -311,6 +312,7 @@ export const contactsMethods = {
     const result = await response.json();
     if (!result.success) throw new Error('Unable to record viewed messages');
     if (tracker !== this.viewedMessageTracker) return;
+    markArrivalsViewed(this, contactId, messageIds);
     const contact = this.contacts.find((c) => c.id === contactId);
     if (contact) {
       contact.unreadCount = result.unreadCount;
