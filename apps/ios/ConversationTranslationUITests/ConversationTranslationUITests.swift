@@ -15,6 +15,15 @@ extension XCUIApplication {
                                   name, name, NSNumber(value: XCUIElement.ElementType.image.rawValue)))
             .firstMatch
     }
+
+    /// Freeze the visible point rather than querying a scrolling element
+    /// again when XCTest synthesizes the gesture.
+    func center(of element: XCUIElement) -> XCUICoordinate {
+        let rect = element.frame
+        let origin = frame.origin
+        return coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: rect.midX - origin.x, dy: rect.midY - origin.y))
+    }
 }
 
 extension XCUIElement {
@@ -39,7 +48,7 @@ extension XCUIElement {
         // Press the centre of the timestamp we actually measured. Several
         // messages can have the same time label, and XCTest may otherwise
         // resolve a different element when the list finishes an update.
-        timestamp.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.5)
+        app.center(of: timestamp).press(forDuration: 1.5)
         XCTAssertTrue(app.named("Reply").wait(for: \.isHittable, toEqual: true, timeout: 10),
                       "The long press must show the message menu\n\(app.debugDescription)")
     }
@@ -56,6 +65,7 @@ extension XCUIElement {
             if now == last { return }
             last = now
         }
+        XCTFail("The element was still moving when the gesture was due")
     }
 }
 

@@ -95,10 +95,7 @@ extension ConversationTranslationUITests {
         }
         checkFilterPosition()
         let all = app.buttons["All"].firstMatch
-        let chip = all.frame
-        let origin = app.frame.origin
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: chip.midX - origin.x, dy: chip.midY - origin.y)).tap()
+        app.center(of: all).tap()
         XCTAssertTrue(all.wait(for: \.isSelected, toEqual: true, timeout: 5),
                       "One tap on the scrolled filter must select it\n\(app.debugDescription)")
         checkFilterPosition()
