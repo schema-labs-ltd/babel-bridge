@@ -83,6 +83,7 @@ test("Earlier messages on a short page advances hidden rows and retries the righ
     name: "Earlier messages",
     exact: true,
   });
+  const loading = list.locator(".loading-more-indicator");
   const retry = list.getByRole("button", {
     name: "Couldn’t load messages. Try again",
   });
@@ -113,15 +114,40 @@ test("Earlier messages on a short page advances hidden rows and retries the righ
     stream.send(JSON.stringify({ type: "message_updated", message: edited }));
     await expect(list).toContainText("Changed while reading");
     await expect(earlier).toBeFocused();
+    const rowTop = () =>
+      list.locator(".message").evaluate((el) => el.getBoundingClientRect().top);
+    const top = await rowTop();
     await earlier.press("Enter");
     await expect(earlier).toBeDisabled();
     await earlier.dispatchEvent("click");
     await list.dispatchEvent("scroll");
-    await expect(list.locator(".loading-more-indicator")).toBeVisible();
+    await expect(loading).toBeVisible();
+    await expect(earlier).toHaveCSS("opacity", "0");
+    stream.send(
+      JSON.stringify({
+        type: "message_updated",
+        message: {
+          ...edited,
+          content: {
+            ...edited.content,
+            body: "Changed while loading",
+            edited_at_ms: 11,
+          },
+        },
+      }),
+    );
+    await expect(list).toContainText("Changed while loading");
+    await expect(loading).toHaveCount(1);
+    await expect(loading).toBeVisible();
+    await expect(earlier).toBeDisabled();
+    await expect(earlier).toHaveCSS("opacity", "0");
+    await expect(list).toBeFocused();
+    expect(await rowTop()).toBe(top);
   } finally {
     release();
   }
   await expect(retry).toBeFocused();
+  await expect(loading).toHaveCount(0);
   await expect(earlier).toHaveCount(0);
   await list.dispatchEvent("scroll");
   await guard.waitForApiIdle();
@@ -133,6 +159,8 @@ test("Earlier messages on a short page advances hidden rows and retries the righ
   await expect(list).toBeFocused();
   await expect(retry).toHaveCount(0);
   await expect(earlier).toBeEnabled();
+  await expect(earlier).toHaveCSS("opacity", "1");
+  await expect(loading).toHaveCount(0);
   await expect(earlier).toBeInViewport();
   if (info.project.use.hasTouch) await earlier.tap();
   else await earlier.click();

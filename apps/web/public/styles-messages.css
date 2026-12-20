@@ -197,6 +197,15 @@
   border: 1px solid var(--border-color);
 }
 
+/* Reserve the disabled control's height without fading it through progress. */
+.messages-list > .history-earlier {
+  transition-property: background-color;
+}
+
+.messages-list > .covers-earlier + .history-earlier:disabled {
+  opacity: 0;
+}
+
 .messages-list > :is(.history-earlier, .history-retry):focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;

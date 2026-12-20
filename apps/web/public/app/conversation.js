@@ -35,6 +35,9 @@ function replaceRows(app, list, html) {
     )
       action.focus({ preventScroll: true });
   }
+  // The request owns this node and removes it on completion or cancellation.
+  const indicator = app.historyIndicator();
+  if (indicator) list.prepend(indicator);
   if (!id) return;
   for (const button of list.querySelectorAll(
     active.matches('.quoted-message')
@@ -308,7 +311,15 @@ export const conversationMethods = {
     indicator.style.top = `${Math.max(0, container.scrollTop) + 8}px`;
     indicator.innerHTML =
       '<div class="loading-spinner"></div><span>Loading older messages...</span>';
-    container.insertBefore(indicator, container.firstChild);
+    container.prepend(indicator);
+    const button = container.querySelector('.history-earlier');
+    // Automatic paging can start well below the button.
+    if (button) {
+      const { top, bottom } = button.getBoundingClientRect();
+      const progress = indicator.getBoundingClientRect();
+      if (progress.bottom > top && progress.top < bottom)
+        indicator.classList.add('covers-earlier');
+    }
     return indicator;
   },
 

@@ -176,6 +176,18 @@ function replay(app, load, rows) {
 }
 
 export const conversationPageMethods = {
+  historyIndicator() {
+    const load = this.conversationLoad;
+    if (
+      load?.indicator &&
+      sameVisit(this, load) &&
+      !this.topics?.selectedId &&
+      !this.messageSearchQuery &&
+      !this.starredOnly
+    )
+      return load.indicator;
+  },
+
   historyAction() {
     const retry = this.historyRetryButton();
     if (retry) return retry;
