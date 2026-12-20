@@ -7,6 +7,7 @@ const ENQUEUE_TRANSLATION: &str = "
 
 /// Ownership lasts for exactly one processing attempt. Recycled message IDs,
 /// attempt counters, timestamps and even the original text can all coincide.
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct TranslationClaim {
     pub message_id: String,
     token: String,
@@ -23,9 +24,93 @@ impl TranslationClaim {
     }
 }
 
+#[derive(PartialEq, Eq)]
+pub(crate) struct TranslationKey {
+    pub id: String,
+    pub contact: String,
+    pub text: Option<String>,
+    pub revision: i64,
+    timestamp: i64,
+    kind: String,
+    pub outgoing: bool,
+    pub enabled: bool,
+    pub language: Option<String>,
+    pub style: Option<String>,
+}
+
+impl TranslationKey {
+    fn new(message: StoredMessage, settings: ConversationSettings) -> Self {
+        Self {
+            revision: message.edit_revision(),
+            id: message.id,
+            contact: message.contact_id,
+            outgoing: message.is_from_me,
+            timestamp: message.timestamp,
+            kind: message.content_type,
+            text: message.original_text,
+            enabled: settings.translation_enabled,
+            language: settings.language_override,
+            style: settings.translation_style,
+        }
+    }
+}
+
+/// Only live translations retain an input. Detect delete/reinsert or opt-out
+/// followed by opt-in even when every value in the new row is identical.
+pub(crate) struct TranslationSource {
+    pub key: TranslationKey,
+    pub processing: Option<TranslationClaim>,
+    invalid: std::sync::atomic::AtomicBool,
+}
+
+impl TranslationSource {
+    pub fn invalidate(&self) {
+        self.invalid
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn valid(&self) -> bool {
+        !self.invalid.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(crate) enum TranslationTarget<'a> {
     Claimed(&'a TranslationClaim),
     Manual(&'a str),
+    Active(&'a TranslationSource, Option<&'a TranslationClaim>),
+}
+
+impl<'a> TranslationTarget<'a> {
+    fn checked_id(self, conn: &Connection) -> Result<Option<&'a str>> {
+        match self {
+            Self::Manual(id) => Ok(Some(id)),
+            Self::Claimed(claim) => Ok(claim.active(conn)?.then_some(claim.message_id.as_str())),
+            Self::Active(source, claim) => {
+                let key = &source.key;
+                let Some((message, settings)) = MessageStore::read_translation(conn, &key.id)?
+                else {
+                    return Ok(None);
+                };
+                if !source.valid() || TranslationKey::new(message, settings) != *key {
+                    return Ok(None);
+                }
+                if let Some(claim) = claim {
+                    return Ok((claim.message_id == key.id && claim.active(conn)?)
+                        .then_some(key.id.as_str()));
+                }
+                // A worker that claimed this ID without joining the operation
+                // owns a different attempt. A manual result cannot consume it.
+                let processing: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM translation_jobs
+                     WHERE message_id=? AND status='processing')",
+                    [&key.id],
+                    |row| row.get(0),
+                )?;
+                Ok((!processing).then_some(key.id.as_str()))
+            }
+        }
+    }
 }
 
 impl MessageStore {
@@ -135,23 +220,83 @@ impl MessageStore {
         Ok(claim)
     }
 
-    /// Read the source and settings from the same snapshot as the ownership
-    /// check. A delayed worker must never translate a replacement's text.
+    // Called after a successful mutation while still holding the connection.
+    pub(super) fn invalidate_translations(&self, matches: impl Fn(&TranslationSource) -> bool) {
+        for input in self
+            .translation_sources
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+        {
+            if matches(&input) {
+                input.invalidate();
+            }
+        }
+    }
+
+    fn read_translation(
+        conn: &Connection,
+        id: &str,
+    ) -> Result<Option<(StoredMessage, ConversationSettings)>> {
+        let Some(message) = Self::message_by_id(conn, id)? else {
+            return Ok(None);
+        };
+        let settings = Self::conversation_settings(conn, &message.contact_id)?;
+        Ok(Some((message, settings)))
+    }
+
+    #[cfg(test)]
     pub(crate) fn translation_input(
         &self,
         claim: &TranslationClaim,
     ) -> Result<Option<(StoredMessage, ConversationSettings)>> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        if !claim.active(&tx)? {
-            return Ok(None);
-        }
-        let Some(message) = Self::message_by_id(&tx, &claim.message_id)? else {
+        let Some(id) = TranslationTarget::Claimed(claim).checked_id(&tx)? else {
             return Ok(None);
         };
-        let settings = Self::conversation_settings(&tx, &message.contact_id)?;
+        Ok(Self::read_translation(&tx, id)?.filter(|(_, s)| s.translation_enabled))
+    }
+
+    pub(crate) fn translation_source(
+        &self,
+        target: TranslationTarget<'_>,
+    ) -> Result<Option<Arc<TranslationSource>>> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let Some(id) = target.checked_id(&tx)? else {
+            return Ok(None);
+        };
+        let Some((message, settings)) = Self::read_translation(&tx, id)? else {
+            return Ok(None);
+        };
+        let processing = match target {
+            TranslationTarget::Claimed(claim) => Some(claim.clone()),
+            _ => tx
+                .query_row(
+                    "SELECT claim_token FROM translation_jobs
+                     WHERE message_id=? AND status='processing'",
+                    [id],
+                    |row| {
+                        Ok(TranslationClaim {
+                            message_id: id.to_owned(),
+                            token: row.get(0)?,
+                        })
+                    },
+                )
+                .optional()?,
+        };
         tx.commit()?;
-        Ok(settings.translation_enabled.then_some((message, settings)))
+        let source = Arc::new(TranslationSource {
+            key: TranslationKey::new(message, settings),
+            processing,
+            invalid: Default::default(),
+        });
+        let mut active = self.translation_sources.lock().unwrap();
+        active.retain(|input| input.strong_count() > 0);
+        active.push(Arc::downgrade(&source));
+        Ok(Some(source))
     }
 
     pub(crate) fn retry_translation(&self, claim: &TranslationClaim) -> Result<()> {
@@ -195,11 +340,8 @@ impl MessageStore {
     ) -> Result<Option<StoredMessage>> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        let id = match target {
-            TranslationTarget::Claimed(claim) if claim.active(&tx)? => claim.message_id.as_str(),
-            TranslationTarget::Claimed(_) => return Ok(None),
-            // A manual translation supersedes any queued or running work.
-            TranslationTarget::Manual(id) => id,
+        let Some(id) = target.checked_id(&tx)? else {
+            return Ok(None);
         };
         let updated = tx.execute(
             "UPDATE messages SET translated_text=?, source_language=?, is_translated=?

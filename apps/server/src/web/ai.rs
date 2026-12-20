@@ -7,116 +7,50 @@ pub(crate) async fn translate_message(
     State(state): State<Arc<AppState>>,
     Json(req): Json<TranslateMessageRequest>,
 ) -> impl IntoResponse {
-    // Check if translation service is available
-    let translator = match state.translator() {
-        Some(t) => t,
-        None => {
-            return Json(TranslateMessageResponse {
-                success: false,
-                translated_text: None,
-                source_language: None,
-                error: Some("Translation service not configured".to_string()),
-            })
-            .into_response();
-        }
-    };
-    let (epoch, message, settings) = {
-        let _guard = state.translation_account.lock().unwrap();
-        let epoch = state.voice_epoch.load(Ordering::SeqCst);
-        let message = match state.store.get_message_by_id(&req.message_id) {
-            Ok(Some(message)) if message.contact_id == req.contact_id && !message.is_from_me => {
-                message
-            }
-            _ => return (
-                StatusCode::BAD_REQUEST,
-                Json(
-                    serde_json::json!({"error": "Incoming message not found in this conversation"}),
-                ),
-            )
-                .into_response(),
-        };
-        // Get conversation settings for this contact
-        let settings = state
-            .store
-            .get_conversation_settings(&req.contact_id)
-            .unwrap_or_default();
-
-        (epoch, message, settings)
-    };
-    let Some(text) = message.original_text.as_deref() else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "Message has no text or caption"})),
-        )
-            .into_response();
-    };
-    // Call the translation service with conversation settings
-    if !settings.translation_enabled {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Translation is off for this conversation. Enable it in Conversation settings."}))).into_response();
-    }
-    let result = match translator
-        .process_text(
-            text,
-            settings.language_override.as_deref(),
-            settings.translation_style.as_deref(),
-        )
-        .await
-    {
+    use crate::incoming::Failure;
+    let result = match crate::incoming::manual(&state, &req.message_id, &req.contact_id).await {
         Ok(result) => result,
-        Err(e) => {
-            warn!("Manual translation failed for {}: {}", req.message_id, e);
-            return (
-                StatusCode::BAD_GATEWAY,
-                Json(TranslateMessageResponse {
-                    success: false,
-                    translated_text: None,
-                    source_language: None,
-                    error: Some(format!("Translation failed: {:#}", e)),
-                }),
-            )
-                .into_response();
-        }
-    };
-
-    let Some(_guard) = state.translation_session(epoch) else {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"The session changed during translation. Please try again."}))).into_response();
-    };
-    // Record usage if there was API usage
-    if result.usage.input_tokens > 0 {
-        if let Err(e) = state.store.record_usage(
-            Some(&req.contact_id),
-            Some(&req.message_id),
-            &result.usage,
-            if result.needs_translation {
-                "manual_translate"
-            } else {
-                "detect_language"
-            },
-        ) {
-            warn!("Failed to record translation usage: {}", e);
-        }
-    }
-
-    match state.store.finish_translation(
-        crate::storage::TranslationTarget::Manual(&req.message_id),
-        result.translated_text.as_deref(),
-        &result.source_language,
-        result.needs_translation,
-        message.original_text.as_deref(),
-        message.edit_revision(),
-    ) {
-        Ok(Some(message)) => {
-            let _ = state.broadcast_tx.send(WebSocketEvent::MessageUpdated { message });
-        }
-        Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"The message changed during translation. Please try again."}))).into_response(),
         Err(error) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": format!("Could not save translation: {error}")})),
-            )
-                .into_response();
+            let (status, message) = match error {
+                Failure::Missing => (
+                    StatusCode::BAD_REQUEST,
+                    "Incoming message not found in this conversation",
+                ),
+                Failure::NoText => (StatusCode::BAD_REQUEST, "Message has no text or caption"),
+                Failure::Disabled => (
+                    StatusCode::CONFLICT,
+                    "Translation is off for this conversation. Enable it in Conversation settings.",
+                ),
+                Failure::Changed => (
+                    StatusCode::CONFLICT,
+                    "The message, settings or session changed during translation. Please try again.",
+                ),
+                Failure::Storage => (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Could not save translation",
+                ),
+                Failure::Busy => (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Translation is busy. Please try again shortly.",
+                ),
+                Failure::Unavailable => (StatusCode::OK, "Translation service not configured"),
+                Failure::Provider => (StatusCode::BAD_GATEWAY, "Translation failed. Please try again."),
+            };
+            if matches!(error, Failure::Unavailable | Failure::Provider) {
+                return (
+                    status,
+                    Json(TranslateMessageResponse {
+                        success: false,
+                        translated_text: None,
+                        source_language: None,
+                        error: Some(message.to_owned()),
+                    }),
+                )
+                    .into_response();
+            }
+            return (status, Json(serde_json::json!({"error":message}))).into_response();
         }
-    }
+    };
     Json(serde_json::json!({
         "success": true, "translatedText": result.translated_text,
         "sourceLanguage": result.source_language, "needsTranslation": result.needs_translation,

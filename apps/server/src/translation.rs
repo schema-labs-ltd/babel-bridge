@@ -173,6 +173,14 @@ const CHEAP_PRICING: PricingTier = PricingTier {
     output_cost_per_m: GPT_5_4_NANO_OUTPUT_COST_PER_M,
 };
 
+/// Model choices that can change while one incoming message is being translated.
+#[derive(PartialEq, Eq)]
+pub(crate) struct IncomingSettings {
+    revision: u64,
+    on_plan: bool,
+    plan_model: Option<String>,
+}
+
 /// Translation service for processing messages and AI replies.
 pub struct TranslationService {
     client: Client,
@@ -187,6 +195,7 @@ pub struct TranslationService {
     high_end_model: String,
     default_language: String,
     runtime_settings: RwLock<crate::storage::OpenAiSettings>,
+    settings_revision: std::sync::atomic::AtomicU64,
     /// Answer text requests locally (`WA_FAKE_AI`), for runs without OpenAI.
     fake_ai: bool,
 }
@@ -320,6 +329,7 @@ impl TranslationService {
             high_end_model,
             default_language,
             runtime_settings: RwLock::new(Default::default()),
+            settings_revision: Default::default(),
             fake_ai: false,
         }
     }
@@ -337,6 +347,7 @@ impl TranslationService {
             high_end_model: "test-high-end".to_string(),
             default_language: "English".to_string(),
             runtime_settings: RwLock::new(Default::default()),
+            settings_revision: Default::default(),
             fake_ai: false,
         }
     }
@@ -401,6 +412,19 @@ impl TranslationService {
         self.api_key.is_some()
     }
 
+    // The service and its default language are fixed for the app lifetime.
+    // Model overrides, reasoning effort and the plan route can change live.
+    pub(crate) fn incoming_settings(&self) -> IncomingSettings {
+        let plan = self.chatgpt.as_ref().filter(|auth| auth.is_signed_in());
+        IncomingSettings {
+            revision: self
+                .settings_revision
+                .load(std::sync::atomic::Ordering::Acquire),
+            on_plan: plan.is_some(),
+            plan_model: plan.and_then(|auth| auth.model()),
+        }
+    }
+
     pub fn get_detection_model(&self) -> String {
         self.runtime_settings
             .read()
@@ -419,7 +443,14 @@ impl TranslationService {
     }
 
     pub fn set_runtime_settings(&self, settings: crate::storage::OpenAiSettings) {
-        *self.runtime_settings.write().unwrap() = settings;
+        let mut current = self.runtime_settings.write().unwrap();
+        if *current != settings {
+            *current = settings;
+            // Restoring an earlier model cannot undo a request already made
+            // with the temporary override between detection and translation.
+            self.settings_revision
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
     }
 
     fn pricing_for_model(model: &str, fallback: PricingTier) -> PricingTier {

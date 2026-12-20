@@ -279,6 +279,8 @@ pub(super) async fn update_openai_settings(
         model,
         reasoning_effort,
     };
+    // Registration and completion must see the same saved and live model.
+    let _account = state.translation_account.lock().unwrap();
     if let Err(error) = state.store.update_openai_settings(&settings) {
         return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
     }
