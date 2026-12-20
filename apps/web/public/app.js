@@ -1,6 +1,6 @@
 import { setupVoiceNotes } from './voice-notes.js';
 import { setupMessageTones } from './message-tones.js';
-import { setupTopics } from './topics.js';
+import { setupTopics } from './topics.js?v=20261220-pages';
 import { setupChatGptSignIn } from './chatgpt-signin.js';
 // WhatsApp Translator Web Client
 

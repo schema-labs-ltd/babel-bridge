@@ -105,11 +105,7 @@ export function setupTopics(app) {
           (topic) => topic.id === state.selectedId,
         )
       ) {
-        state.selectedId = null;
-        state.messages = [];
-        pageGeneration += 1;
-        app.clearReply();
-        app.refreshCurrentConversationView();
+        selectTopic(null);
       }
       error = null;
       render();
@@ -347,20 +343,23 @@ export function setupTopics(app) {
     dialog.showModal();
   }
 
-  select.onchange = () => {
-    state.selectedId = topicsForChat(state.catalog, app.currentContactId).some(
-      (topic) => topic.id === select.value,
-    )
-      ? select.value
-      : null;
+  function selectTopic(id) {
+    state.selectedId = id;
     pageGeneration += 1;
     loading = false;
+    error = null;
     state.messages = [];
     state.hasMore = false;
     app.clearReply();
-    app.refreshCurrentConversationView();
+    if (app.currentContactId) void app.refreshChatFilters();
     render();
     if (state.selectedId) void loadPage();
+  }
+  select.onchange = () => {
+    const topic = topicsForChat(state.catalog, app.currentContactId).find(
+      (item) => item.id === select.value,
+    );
+    selectTopic(topic?.id ?? null);
   };
   manage.onclick = () => void openManagement();
   earlier.onclick = () => void loadPage(true);
