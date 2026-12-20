@@ -1,7 +1,7 @@
 // server:verify — the production container smoke from issue #138, section 2.
 //
 // Builds the full production image (every Dockerfile stage), runs it the way
-// Railway does, and drives the HTTP and WebSocket API as a client would. It
+// the AWS deployment does, and drives the HTTP and WebSocket API as a client would. It
 // then restarts on the same volume, upgrades from the base revision's image,
 // checks graceful shutdown and the QR pairing variant. Only WA_FAKE_BRIDGE and
 // WA_FAKE_AI stand in for WhatsApp and OpenAI, so nothing leaves the machine.
@@ -40,8 +40,8 @@ const stepLog = join(evidence, "steps.log");
 writeFileSync(stepLog, "");
 
 const password = randomBytes(24).toString("base64url");
-const tokens = new Set();
-const redact = redactor(() => [password, ...tokens]);
+const secrets = new Set([password, ...FAKE.phones, FAKE.family.split("@")[0]]);
+const redact = redactor(() => secrets);
 const log = (line) => {
   const text = redact(line);
   console.log(text);
@@ -49,18 +49,10 @@ const log = (line) => {
 };
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-const head = git("rev-parse", "--short=12", "HEAD");
+const commit = git("rev-parse", "HEAD");
+const head = commit.slice(0, 12);
 const run = `verify-${head}-${randomBytes(3).toString("hex")}`;
 const created = { containers: [], volumes: [], images: [] };
-
-function track(client) {
-  const signIn = client.signIn.bind(client);
-  client.signIn = async (secret) => {
-    await signIn(secret);
-    tokens.add(client.token);
-  };
-  return client;
-}
 
 // Starts a container, waits for the image's own HEALTHCHECK, and signs in.
 async function boot(label, { image, volume, env }) {
@@ -73,7 +65,7 @@ async function boot(label, { image, volume, env }) {
   await step(`the ${label} container's HEALTHCHECK reports healthy`, log, () =>
     container.waitHealthy(name),
   );
-  return { ...started, label, client: track(new Client(started.url)) };
+  return { ...started, label, client: new Client(started.url, secrets) };
 }
 
 async function saveLogs(label, name) {
@@ -88,16 +80,14 @@ function checkLogs(text) {
   const problems = [];
   if (/\bERROR\b/.test(text)) problems.push("an ERROR line");
   if (/panicked|\bpanic:/.test(text)) problems.push("a panic");
-  for (const phone of FAKE.phones) {
-    if (text.includes(phone)) problems.push(`the phone number ${phone}`);
-  }
-  if (text.includes(SECRET_MARK)) problems.push("the password or a token");
+  if (text.includes(SECRET_MARK))
+    problems.push("a password, token or chat identifier");
   if (problems.length > 0) {
     throw new Error(`container logs contain ${problems.join(", ")}`);
   }
 }
 
-// SIGTERM, as Railway sends on every deploy: the server must drain, stop the
+// On SIGTERM the server must drain, stop the
 // bridge and close SQLite, then exit 0 inside its own 12 s budget.
 async function stopCleanly(box) {
   await step(
@@ -143,7 +133,11 @@ async function main() {
   const volume = `${run}-data`;
 
   // 1. A fresh deploy.
-  const first = await boot("first", { image, volume });
+  const first = await boot("first", {
+    image,
+    volume,
+    env: { WA_GIT_COMMIT: commit },
+  });
   await publicSurface(first.client, log);
   await signInJourney(first.client, password, log);
   await connectedJourney(first.client, log);
@@ -154,12 +148,14 @@ async function main() {
   );
   await translateJourney(first.client, log);
   await setToneJourney(first.client, log, "aurora");
-  await diagnosticsJourney(first.client, log, { wrongPasswordTried: true });
-  await shapesJourney(first.client, log);
-  await step("the bridge runs as a child process", log, async () => {
-    const top = await container.processes(first.name);
-    if (!/wa-bridge/.test(top)) throw new Error("no wa-bridge process");
+  await diagnosticsJourney(first.client, log, {
+    wrongPasswordTried: true,
+    commit,
   });
+  await shapesJourney(first.client, log);
+  await step("the bridge runs as a child process", log, () =>
+    container.checkBridgeChild(first.name),
+  );
   await stopCleanly(first);
 
   // 2. A redeploy on the same volume keeps messages and settings. Web
@@ -236,7 +232,7 @@ async function main() {
   const qr = {
     ...started,
     label: "qr",
-    client: track(new Client(started.url)),
+    client: new Client(started.url, secrets),
   };
   await step("the qr container answers HTTP", log, () =>
     until(

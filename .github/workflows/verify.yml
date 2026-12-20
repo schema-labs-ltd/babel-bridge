@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-${{ github.event.pull_request.number || github.ref }}
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
   # Each push to main keeps its own run; a new push to a PR replaces the last.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -93,14 +93,14 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # Every stage of the Dockerfile, as Railway builds it. The GitHub Actions
+      # Build every stage as the AWS deploy does. The GitHub Actions
       # cache keeps the Rust and Go layers between runs.
       - name: Build the production image
         uses: docker/build-push-action@v6
         with:
           context: .
           load: true
-          tags: whatsapp-translator:verify
+          tags: whatsapp-translator:verify-${{ github.sha }}
           cache-from: type=gha,scope=server-image
           cache-to: type=gha,scope=server-image,mode=max
 
@@ -133,7 +133,7 @@ jobs:
 
       - name: Run the production container smoke
         env:
-          VERIFY_IMAGE: whatsapp-translator:verify
+          VERIFY_IMAGE: whatsapp-translator:verify-${{ github.sha }}
           VERIFY_BASE_IMAGE: ${{ steps.base.outputs.ref != '' && 'whatsapp-translator:verify-base' || '' }}
           VERIFY_BASE_REF: ${{ steps.base.outputs.ref == '' && 'none' || '' }}
         run: npx nx run server:verify --outputStyle=stream
@@ -213,6 +213,6 @@ jobs:
 
       - name: Report verify check
         env:
-          TASKS: ${{ needs.changes.outputs.tasks || '[]' }}
+          TASKS: ${{ needs.changes.outputs.tasks }}
           NEEDS: ${{ toJSON(needs) }}
         run: node tools/scripts/verify-affected.mjs report

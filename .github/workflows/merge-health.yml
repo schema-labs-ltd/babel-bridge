@@ -48,7 +48,7 @@ jobs:
 
   # Only the default branch publishes, so a manual run on an unmerged branch
   # cannot run that branch's script with issues: write. The spec is not run
-  # here: tests are low risk, so a test could rewrite the script before it
+  # here: a change to a test could rewrite the script before it
   # posts. CI and the dry-run job run it with read-only tokens.
   report:
     if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)

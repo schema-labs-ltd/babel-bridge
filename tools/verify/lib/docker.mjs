@@ -62,7 +62,7 @@ export async function buildImage({ tag, ref, log }) {
   }
 }
 
-// Starts a container the way Railway runs the image: PORT set, sign-in on,
+// Use the AWS launcher settings, including --init and WA_PORT, with sign-in,
 // a volume on /data, and the fake bridge and AI at the external boundary.
 // The health check command is the image's own; only its interval is shortened.
 export async function startContainer({
@@ -73,25 +73,25 @@ export async function startContainer({
   env = {},
 }) {
   const vars = {
-    PORT: "3000",
+    WA_PORT: "3317",
     WA_PASSWORD: password,
     WA_FAKE_BRIDGE: "true",
     WA_FAKE_AI: "true",
     ...env,
   };
-  const args = ["run", "--detach", "--name", name];
+  const args = ["run", "--detach", "--init", "--name", name];
   for (const key of Object.keys(vars)) args.push("--env", key);
   args.push(
     "--volume",
     `${volume}:/data`,
     "--publish",
-    "127.0.0.1::3000",
+    `127.0.0.1::${vars.WA_PORT}`,
     "--health-interval",
     "2s",
     image,
   );
   await docker(args, { env: vars });
-  const mapping = await docker(["port", name, "3000/tcp"]);
+  const mapping = await docker(["port", name, `${vars.WA_PORT}/tcp`]);
   const port = mapping.split("\n")[0].split(":").pop();
   return { name, url: `http://127.0.0.1:${port}` };
 }
@@ -136,11 +136,29 @@ export async function logs(name) {
   });
 }
 
-export async function processes(name) {
-  return docker(["top", name, "-o", "pid,comm"]);
+// Read only executable names and parent IDs. This also works on rootless
+// Docker hosts where "docker top" cannot inspect the container's cgroup.
+export async function checkBridgeChild(name) {
+  const result = await docker([
+    "exec",
+    name,
+    "sh",
+    "-c",
+    `for dir in /proc/[0-9]*; do
+       [ "$(readlink "$dir/exe")" = /app/wa-bridge ] || continue
+       parent=$(awk '$1 == "PPid:" {print $2}' "$dir/status")
+       if [ "$(readlink "/proc/$parent/exe")" = /app/whatsapp-translator ]; then
+         echo found
+         break
+       fi
+     done`,
+  ]);
+  if (result !== "found") {
+    throw new Error("no wa-bridge child of the server");
+  }
 }
 
-// Sends SIGTERM, as Railway does, and reports how the container exited.
+// Report how the server exits after Docker sends SIGTERM.
 export async function stop(name, timeoutSeconds = 20) {
   const started = Date.now();
   await docker(["stop", "--time", String(timeoutSeconds), name]);
