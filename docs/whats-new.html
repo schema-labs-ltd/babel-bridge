@@ -78,6 +78,11 @@
             <h3><a href="#registration-refresh">Fewer missed Apple alerts after reconnecting</a></h3>
             <p>On servers with Apple push enabled, a delayed error from an old alert can no longer turn off deliveries to a device that just signed up again.</p>
           </article>
+          <article id="apple-push-status" data-platform="server">
+            <span class="platform">Server</span>
+            <h3><a href="#apple-push-status">Check whether Apple accepted an alert</a></h3>
+            <p>If you run a server, look for <strong>APNs live production accepted</strong> in its logs. It appears once after a restart when Apple accepts an alert for an incoming message. The log leaves out the message and device details. You’ll still need to check the phone to confirm the alert appeared.</p>
+          </article>
           <article id="test-this-device" data-platform="apple">
             <span class="platform">iPhone and iPad</span>
             <span class="preview">In testing</span>
