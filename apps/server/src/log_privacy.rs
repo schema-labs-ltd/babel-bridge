@@ -242,6 +242,19 @@ impl RedactingWriter {
 }
 
 #[cfg(test)]
+pub(crate) fn capture_on_this_thread(
+    subscriber: impl tracing::Subscriber + Send + Sync + 'static,
+) -> tracing::subscriber::DefaultGuard {
+    // With only one dispatcher, tracing-core uses the first caller's thread
+    // to cache interest in a callsite. An unrelated test with no subscriber
+    // can then silence that callsite here. Keep a second, inert dispatcher
+    // registered (never installed) so tracing consults all active subscribers.
+    static INERT: OnceLock<tracing::Dispatch> = OnceLock::new();
+    INERT.get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::new()));
+    tracing::subscriber::set_default(subscriber)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
@@ -315,7 +328,10 @@ mod tests {
                 move || Capture(buf.clone())
             })
             .finish();
-        tracing::subscriber::with_default(subscriber, write_logs);
+        {
+            let _guard = capture_on_this_thread(subscriber);
+            write_logs();
+        }
         let bytes = buf.lock().expect("log buffer").clone();
         String::from_utf8(bytes).expect("utf-8 log")
     }
@@ -331,6 +347,20 @@ mod tests {
         assert!(!got.contains("@s.whatsapp.net"), "{got}");
         assert!(got.contains("Decrypting message"), "{got}");
         assert!(got.contains("10485760 bytes"), "{got}");
+    }
+
+    #[test]
+    fn capture_sees_a_callsite_first_used_on_another_thread() {
+        fn emit(origin: &'static str) {
+            tracing::warn!(origin, "capture probe");
+        }
+
+        let logs = capture(false, || {
+            std::thread::spawn(|| emit("outside")).join().unwrap();
+            emit("inside");
+        });
+        assert!(logs.contains("inside"));
+        assert!(!logs.contains("outside"));
     }
 
     #[test]

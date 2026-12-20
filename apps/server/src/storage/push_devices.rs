@@ -17,14 +17,16 @@ impl MessageStore {
         )?;
         tx.execute(
             r#"
-            INSERT INTO push_devices (token, installation_id, environment, updated_at)
-            VALUES (?1, ?2, ?3, ?4)
+            INSERT INTO push_devices (token, installation_id, environment, updated_at, registration_version)
+            VALUES (?1, ?2, ?3, ?4, ?5)
             "#,
             params![
                 token,
                 installation_id,
                 environment,
-                chrono::Utc::now().timestamp()
+                chrono::Utc::now().timestamp(),
+                // Identical registrations can arrive in the same second.
+                uuid::Uuid::new_v4().to_string()
             ],
         )?;
         tx.commit()?;
@@ -41,26 +43,43 @@ impl MessageStore {
         )?)
     }
 
-    pub fn list_push_devices(&self) -> Result<Vec<PushDevice>> {
+    pub fn list_push_registrations(&self) -> Result<Vec<PushRegistration>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT installation_id, token, environment FROM push_devices ORDER BY installation_id",
+            "SELECT installation_id, token, environment, registration_version
+             FROM push_devices ORDER BY installation_id",
         )?;
         let devices = stmt
             .query_map([], |row| {
-                Ok(PushDevice {
-                    installation_id: row.get(0)?,
-                    token: row.get(1)?,
-                    environment: row.get(2)?,
+                Ok(PushRegistration {
+                    device: PushDevice {
+                        installation_id: row.get(0)?,
+                        token: row.get(1)?,
+                        environment: row.get(2)?,
+                    },
+                    version: row.get(3)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(devices)
     }
 
-    pub fn delete_push_device(&self, token: &str) -> Result<bool> {
+    /// Only a rejection of the still-current registration invalidates it.
+    /// SQLite IS also matches an unchanged pre-upgrade row with a null version.
+    pub fn remove_rejected_registration(&self, registration: &PushRegistration) -> Result<bool> {
         let conn = self.conn.lock().unwrap();
-        Ok(conn.execute("DELETE FROM push_devices WHERE token = ?", params![token])? > 0)
+        let device = &registration.device;
+        Ok(conn.execute(
+            "DELETE FROM push_devices
+             WHERE token = ?1 AND installation_id = ?2 AND environment = ?3
+             AND registration_version IS ?4",
+            params![
+                device.token,
+                device.installation_id,
+                device.environment,
+                registration.version
+            ],
+        )? > 0)
     }
 
     pub fn delete_push_installation(&self, installation_id: &str) -> Result<bool> {

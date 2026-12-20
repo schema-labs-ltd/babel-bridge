@@ -192,6 +192,18 @@ export default `
             </div>
           </div>
           <div class="modal-footer">
+            <a
+              class="whats-new-link"
+              href="https://schema-labs-ltd.github.io/babel-bridge/whats-new.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="What’s new (opens in a new tab)"
+            >
+              What’s new
+              <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
+                <path d="M4 12 12 4M4 4h8v8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </a>
             <button class="modal-button secondary" id="appearance-cancel">
               Cancel
             </button>

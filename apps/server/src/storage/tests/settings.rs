@@ -194,11 +194,67 @@ fn push_device_registration_replaces_the_token_for_an_installation() {
         .register_push_device("installation-1", "token-new", "production")
         .expect("replace token");
 
-    let devices = store.list_push_devices().expect("list push devices");
+    let devices = store.list_push_registrations().expect("list push devices");
     assert_eq!(devices.len(), 1);
-    assert_eq!(devices[0].installation_id, "installation-1");
-    assert_eq!(devices[0].token, "token-new");
-    assert_eq!(devices[0].environment, "production");
+    assert_eq!(devices[0].device.installation_id, "installation-1");
+    assert_eq!(devices[0].device.token, "token-new");
+    assert_eq!(devices[0].device.environment, "production");
 
     let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[test]
+fn push_registration_upgrade_preserves_existing_rows_and_protects_refreshes() {
+    let data_dir = std::env::temp_dir().join(format!("push-upgrade-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&data_dir).unwrap();
+    Connection::open(data_dir.join("messages.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE push_devices (
+                token TEXT PRIMARY KEY,
+                installation_id TEXT NOT NULL UNIQUE,
+                environment TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            INSERT INTO push_devices VALUES
+                ('original', 'one', 'production', 100),
+                ('old', 'two', 'sandbox', 100);",
+        )
+        .unwrap();
+
+    let store = MessageStore::new(&data_dir).unwrap();
+    let original = store.list_push_registrations().unwrap();
+    assert_eq!(original.len(), 2);
+    assert!(original.iter().all(|row| row.version.is_none()));
+    assert_eq!(original[0].device.token, "original");
+    assert_eq!(original[1].device.environment, "sandbox");
+    store
+        .register_push_device("one", "original", "production")
+        .unwrap();
+    // A pre-upgrade row is only removable until that device re-registers.
+    assert!(!store.remove_rejected_registration(&original[0]).unwrap());
+    assert!(store.remove_rejected_registration(&original[1]).unwrap());
+    assert!(!store.remove_rejected_registration(&original[1]).unwrap());
+    let refreshed = store.list_push_registrations().unwrap();
+    assert_eq!(refreshed.len(), 1);
+    assert!(refreshed[0].version.is_some());
+    assert_eq!(refreshed[0].device, original[0].device);
+    drop(store);
+
+    let store = MessageStore::new(&data_dir).unwrap();
+    assert_eq!(store.list_push_registrations().unwrap(), refreshed);
+    // Reusing a token on a different installation cannot make an older
+    // snapshot current again, even after the first installation returns.
+    store
+        .register_push_device("other", "original", "production")
+        .unwrap();
+    assert!(!store.remove_rejected_registration(&refreshed[0]).unwrap());
+    store
+        .register_push_device("one", "original", "production")
+        .unwrap();
+    assert!(!store.remove_rejected_registration(&refreshed[0]).unwrap());
+    assert!(store.delete_push_installation("one").unwrap());
+    assert!(store.list_push_registrations().unwrap().is_empty());
+    drop(store);
+    std::fs::remove_dir_all(data_dir).unwrap();
 }

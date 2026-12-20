@@ -20,6 +20,12 @@ The repository is an Nx 24 workspace: deployable apps in `apps/`, shared code in
 - `docs/`: the public website. `docs/plans/` holds older design notes.
 - A new project goes in `apps/` if it deploys or ships on its own and in `libs/` if another project consumes it. Give it a kebab-case Nx name matching its folder, `type:` and `lang:` tags, and the shared target names below. Scope npm package names as `@babel-bridge/<name>`. The root `package.json` is the workspace root, which Nx lists as `@babel-bridge/source` with no targets.
 
+## What’s new
+
+- For a user-facing feature or fix, update [What’s new](docs/whats-new.html) in the same PR. Group related changes, lead with the benefit and name the action or setting when useful. Leave out internal maintenance, private details and tracker links.
+- Add the note to the newest applicable date, with a platform label and matching `data-platform` values. Keep earlier dates and permalinks intact. Use a unique, stable article ID and link the heading to it.
+- Keep availability accurate. Mark unreleased Apple changes **In testing** until the TestFlight release gate below is met. Note any server requirement. Check dates, filters and links with `npx nx run website:verify`.
+
 ## Checks
 
 - Nx 24 runs every build, test, and lint task. Each project has a `project.json` with its name and tags: `server`, `wa-bridge`, `web`, `ios` (the API contract check), `aws` in `apps/`, `web-extension` in `libs/`, `tools-scripts`, and `website` in `docs/`. Targets use the same names everywhere: `format-check`, `lint`, `typecheck`, `test`, `check`, `e2e`, `build`, `verify`, and `format`. `nx.json` holds the shared named inputs, caching, and the official `@nx/playwright` and `@nx/storybook` plugins, which infer `web-extension:e2e` and the `web` Storybook targets. Add or change a check in the project's `project.json`, and keep the `Makefile` and the `CI` go, rust, and web jobs calling Nx targets rather than raw commands.

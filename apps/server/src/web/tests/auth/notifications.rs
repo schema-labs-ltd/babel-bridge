@@ -45,7 +45,7 @@ async fn device_push_test_requires_auth_and_a_matching_registration() {
         serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
         serde_json::json!({"error": "Invalid push device registration"})
     );
-    let before = state.store.list_push_devices().unwrap();
+    let before = state.store.list_push_registrations().unwrap();
     for (key, value, expected) in [
         ("installationId", "  ", StatusCode::BAD_REQUEST),
         ("token", "not-hex", StatusCode::BAD_REQUEST),
@@ -78,7 +78,7 @@ async fn device_push_test_requires_auth_and_a_matching_registration() {
         serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
         serde_json::json!({"error":"push_disabled"})
     );
-    assert_eq!(state.store.list_push_devices().unwrap(), before);
+    assert_eq!(state.store.list_push_registrations().unwrap(), before);
     let _ = std::fs::remove_dir_all(data_dir);
 }
 
@@ -104,6 +104,134 @@ impl PushSender for RecordingProvider {
     }
 }
 
+// Re-register while the send is in flight, before returning the rejection.
+// No timer, real provider or second server is needed to reproduce the race.
+struct RefreshingProvider(MessageStore);
+
+#[async_trait::async_trait]
+impl PushSender for RefreshingProvider {
+    async fn send(
+        &self,
+        device: &PushDevice,
+        _: &PushNotification,
+    ) -> anyhow::Result<ApnsSendOutcome> {
+        match device.installation_id.as_str() {
+            "refreshed" => self.0.register_push_device(
+                &device.installation_id,
+                &device.token,
+                &device.environment,
+            )?,
+            "switched" => {
+                self.0
+                    .register_push_device(&device.installation_id, &device.token, "production")?
+            }
+            "unavailable" => anyhow::bail!("private provider detail {}", device.token),
+            "healthy" => return Ok(ApnsSendOutcome::Delivered),
+            "stale" => {}
+            _ => panic!("unexpected test registration"),
+        }
+        Ok(ApnsSendOutcome::RemoveDevice)
+    }
+}
+
+fn state_with_refresh_during_push() -> (Arc<AppState>, PathBuf) {
+    let (mut state, data_dir) = test_state(None);
+    let provider = RefreshingProvider(state.store.clone());
+    Arc::get_mut(&mut state).unwrap().push_notifications = Some(Arc::new(provider));
+    for (id, token) in [
+        ("healthy", "a1"),
+        ("refreshed", "b2"),
+        ("stale", "c3"),
+        ("switched", "d4"),
+        ("unavailable", "e5"),
+    ] {
+        state
+            .store
+            .register_push_device(id, &token.repeat(32), "sandbox")
+            .unwrap();
+    }
+    (state, data_dir)
+}
+
+fn check_remaining_registrations(state: &AppState) {
+    let devices = state.store.list_push_registrations().unwrap();
+    let remaining: Vec<_> = devices
+        .iter()
+        .map(|d| {
+            (
+                d.device.installation_id.as_str(),
+                d.device.environment.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        remaining,
+        [
+            ("healthy", "sandbox"),
+            ("refreshed", "sandbox"),
+            ("switched", "production"),
+            ("unavailable", "sandbox"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn push_failures_never_log_provider_text_or_device_identifiers() {
+    let (state, data_dir) = state_with_refresh_during_push();
+    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .without_time()
+        .with_target(false)
+        .with_writer({
+            let buf = buf.clone();
+            move || LogCapture(buf.clone())
+        })
+        .finish();
+    let _guard = crate::log_privacy::capture_on_this_thread(subscriber);
+    let message = feed_test_message("incoming", "group@example.test", 1);
+    state.send_push_notification(&message).await;
+    let response = send_test_push_notification(State(state)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let logs = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
+    assert!(logs.contains("Failed to send APNs notification"));
+    assert!(logs.contains("Failed to send APNs test notification"));
+    assert!(!logs.contains("private provider detail"));
+    assert!(!logs.contains("unavailable"));
+    assert!(!logs.contains(&"e5".repeat(32)));
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[tokio::test]
+async fn incoming_push_preserves_reregistered_devices() {
+    let (state, data_dir) = state_with_refresh_during_push();
+    let message = feed_test_message("incoming", "group@example.test", 1);
+    state.send_push_notification(&message).await;
+    check_remaining_registrations(&state);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[tokio::test]
+async fn broadcast_push_preserves_reregistered_devices_and_counts_actual_deletions() {
+    let (state, data_dir) = state_with_refresh_during_push();
+    let request = HttpRequest::builder()
+        .method("POST")
+        .uri("/api/push/test")
+        .body(Body::empty())
+        .unwrap();
+    let response = create_router(state.clone()).oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+        serde_json::json!({"success":true,"delivered":1,"removed":1,"failed":3}),
+    );
+    check_remaining_registrations(&state);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
 #[tokio::test]
 async fn a_device_test_only_sends_the_fixed_alert_to_the_selected_registration() {
     let (mut state, data_dir) = test_state(Some("secret"));
@@ -127,8 +255,9 @@ async fn a_device_test_only_sends_the_fixed_alert_to_the_selected_registration()
             .register_push_device(id, &token.repeat(32), env)
             .unwrap();
     }
-    let before = state.store.list_push_devices().unwrap();
-    for target in &before {
+    let before = state.store.list_push_registrations().unwrap();
+    for registration in &before {
+        let target = &registration.device;
         let body = serde_json::json!({
             "installationId": target.installation_id, "token": target.token,
             "environment":target.environment, "body":"never forward input",
@@ -162,7 +291,7 @@ async fn a_device_test_only_sends_the_fixed_alert_to_the_selected_registration()
         );
         let sent = std::mem::take(&mut *provider.sent.lock().unwrap());
         assert_eq!(sent, std::slice::from_ref(target));
-        assert_eq!(state.store.list_push_devices().unwrap(), before);
+        assert_eq!(state.store.list_push_registrations().unwrap(), before);
     }
     let _ = std::fs::remove_dir_all(data_dir);
 }

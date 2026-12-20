@@ -173,7 +173,7 @@ pub(super) async fn send_test_push_notification(State(state): State<Arc<AppState
         )
             .into_response();
     };
-    let devices = match state.store.list_push_devices() {
+    let devices = match state.store.list_push_registrations() {
         Ok(devices) => devices,
         Err(error) => {
             error!("Failed to load APNs devices: {}", error);
@@ -196,21 +196,23 @@ pub(super) async fn send_test_push_notification(State(state): State<Arc<AppState
     let mut delivered = 0;
     let mut removed = 0;
     let mut failed = 0;
-    for device in devices {
-        match client.send(&device, &notification).await {
+    for registration in devices {
+        match client.send(&registration.device, &notification).await {
             Ok(ApnsSendOutcome::Delivered) => delivered += 1,
             Ok(ApnsSendOutcome::RemoveDevice) => {
-                removed += 1;
-                if let Err(error) = state.store.delete_push_device(&device.token) {
-                    warn!("Failed to remove stale APNs token: {}", error);
+                match state.store.remove_rejected_registration(&registration) {
+                    Ok(true) => removed += 1,
+                    // The send failed but another request replaced or removed the row.
+                    Ok(false) => failed += 1,
+                    Err(error) => {
+                        failed += 1;
+                        warn!("Failed to remove stale APNs token: {error}");
+                    }
                 }
             }
-            Err(error) => {
+            Err(_) => {
                 failed += 1;
-                warn!(
-                    "Failed to send APNs test notification to installation {}: {}",
-                    device.installation_id, error
-                );
+                warn!("Failed to send APNs test notification");
             }
         }
     }
