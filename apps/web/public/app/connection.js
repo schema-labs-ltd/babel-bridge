@@ -542,12 +542,9 @@ export const connectionMethods = {
     document.getElementById('qr-overlay').classList.remove('hidden');
     document.getElementById('main-container').classList.add('hidden');
 
-    // Generate QR code
     const container = document.getElementById('qr-container');
-    container.innerHTML = '';
-
-    // Use QRCode library if available, otherwise show text
-    if (typeof QRCode !== 'undefined') {
+    container.replaceChildren();
+    try {
       new QRCode(container, {
         text: qrData,
         width: 264,
@@ -556,28 +553,13 @@ export const connectionMethods = {
         colorLight: '#ffffff',
         correctLevel: QRCode.CorrectLevel.L,
       });
-    } else {
-      // Fallback: create canvas QR code manually using simple approach
-      this.renderQRCode(container, qrData);
-    }
-  },
-
-  // Fallback QR code renderer - displays text if library not available
-  renderQRCode(container, data) {
-    // If QRCode library is available, use it
-    if (typeof QRCode !== 'undefined') {
-      container.innerHTML = '';
-      new QRCode(container, {
-        text: data,
-        width: 264,
-        height: 264,
-        colorDark: '#000000',
-        colorLight: '#ffffff',
-        correctLevel: QRCode.CorrectLevel.L,
-      });
-    } else {
-      // Fallback: show the QR data as text for manual entry
-      container.innerHTML = `<div style="word-break: break-all; font-size: 10px; max-width: 264px;">${data}</div>`;
+    } catch {
+      // A pairing payload is private and cannot be entered manually.
+      container.textContent =
+        'Could not display the QR code. Refresh the page to try again.';
+    } finally {
+      // QRCode.js puts the payload in a tooltip as well as the graphic.
+      container.removeAttribute('title');
     }
   },
 
