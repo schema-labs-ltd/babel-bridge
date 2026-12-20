@@ -45,6 +45,7 @@ function fixture(t) {
       getElementById: element,
       querySelector: () => null,
       createElement: () => ({
+        remove() {},
         addEventListener(_, action) {
           this.click = action;
         },
@@ -492,6 +493,43 @@ test('a failed full search only displays cached matches alongside retry', async 
   calls[1].fail();
   await stars;
   assert.deepEqual(renders.at(-1), ['one', []]);
+});
+
+test('a failed search owns its retry until the filter or visit changes', async (t) => {
+  const { app, calls, retries } = fixture(t);
+  app.messages.set('one', [item('red', 1)]);
+  app.messagesHasMore.set('one', true);
+  const search = app.setChatSearchQuery('red');
+  calls[0].fail();
+  await search;
+  await app.loadOlderMessages('one');
+  assert.equal(calls.length, 1);
+  assert.equal(app.historyRetryButton(), retries[0]);
+  await app.clearChatSearch();
+  retries[0].click();
+  assert.equal(calls.length, 1);
+  assert.equal(app.historyRetryButton(), undefined);
+  const second = app.setChatSearchQuery('red');
+  calls[1].fail();
+  await second;
+  app.composerSession = Symbol();
+  retries[1].click();
+  assert.equal(calls.length, 2);
+  assert.equal(app.historyRetryButton(), undefined);
+});
+
+test('a reconnect in context also reloads the full search', async (t) => {
+  const { app, calls, retries } = fixture(t);
+  app.chatContext = { query: 'red' };
+  const load = app.loadMessages('one');
+  calls[0].fail();
+  await load;
+  assert.match(calls[0].url, /limit=0/);
+  retries[0].click();
+  assert.match(calls[1].url, /limit=0/);
+  calls[1].resolve([item('red', 1)]);
+  await app.conversationLoad.done;
+  assert.equal(app.historyRetryButton(), undefined);
 });
 
 for (const filter of ['search', 'stars']) {

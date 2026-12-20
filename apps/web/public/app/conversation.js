@@ -3,14 +3,41 @@
 import {
   conversationContextMethods,
   placeResult,
-} from './conversation-context.js';
-import { conversationPageMethods } from './conversation-pages.js';
+} from './conversation-context.js?v=20261220-context-retry';
+import { conversationPageMethods } from './conversation-pages.js?v=20261220-context-retry';
 import {
   captureReading,
   resetReading,
   restoreReading,
   updateReading,
 } from './conversation-scroll.js';
+
+// A live update replaces every filtered row. Keep keyboard focus only when
+// the exact same control survives, without scrolling away from the reader.
+function replaceRows(app, list, html) {
+  const retry = app.historyRetryButton();
+  const active = document.activeElement;
+  const id =
+    active?.matches('[data-message-action="show-in-chat"]') &&
+    list.contains(active)
+      ? active.closest('.message')?.dataset.messageId
+      : null;
+  list.innerHTML = html;
+  if (retry) {
+    list.prepend(retry);
+    if (active === retry) retry.focus({ preventScroll: true });
+  }
+  if (!id) return;
+  for (const button of list.querySelectorAll(
+    '[data-message-action="show-in-chat"]',
+  )) {
+    if (button.closest('.message')?.dataset.messageId === id) {
+      button.focus({ preventScroll: true });
+      return;
+    }
+  }
+}
+
 export const conversationMethods = {
   ...conversationPageMethods,
   ...conversationContextMethods,
@@ -305,10 +332,6 @@ export const conversationMethods = {
       this.isDisplayableMessage(message),
     );
 
-    // A cached result can still be useful after a history load failed.
-    // Preserve the existing retry control and its visit-scoped handler.
-    const retry =
-      (target || this.chatContext) && container.querySelector('.history-retry');
     if (displayMessages.length === 0) {
       resetReading(this);
       const emptyMessage = this.messageSearchQuery
@@ -316,8 +339,11 @@ export const conversationMethods = {
         : this.starredOnly
           ? 'No starred messages in this conversation yet'
           : 'No messages yet';
-      container.innerHTML = `<div class="empty-state"><p>${this.escapeHtml(emptyMessage)}</p></div>`;
-      if (retry) container.prepend(retry);
+      replaceRows(
+        this,
+        container,
+        `<div class="empty-state"><p>${this.escapeHtml(emptyMessage)}</p></div>`,
+      );
       this.updateChatSearchUI();
       this.renderComposerAssist();
       return;
@@ -338,8 +364,7 @@ export const conversationMethods = {
       html += this.renderMessage(message);
     }
 
-    container.innerHTML = html;
-    if (retry) container.prepend(retry);
+    replaceRows(this, container, html);
     if (target) {
       placeResult(container, target);
       updateReading(this, container);

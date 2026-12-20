@@ -186,7 +186,10 @@ test("Show in chat and return to the same filtered message", async ({
   await test.step("combined search and stars, including a lost match", async () => {
     await box.fill("Reading message 2");
     for (const n of [23, 24, 25]) {
-      await message(n).hover();
+      // Center the whole result before hover so revealing the star doesn't
+      // scroll the button away from the pointer on a partially visible row.
+      await message(n).evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await message(n).locator(".message-actions").hover();
       await message(n).locator('[data-message-action="star"]').click();
     }
     await menu("#chat-starred-toggle");
@@ -253,14 +256,23 @@ test("Show in chat and return to the same filtered message", async ({
     const leave = page.locator("#back-button");
     if (await leave.isVisible()) await leave.click();
     const family = "120363000000000001@g.us";
-    let loads = 0;
+    const limits: string[] = [];
+    const familyRow = (n: number) => ({ ...row(n), contactId: family });
     await page.route(
       (url) => url.pathname === "/api/messages/" + encodeURIComponent(family),
       (route) => {
-        loads++;
+        const limit = new URL(route.request().url()).searchParams.get("limit")!;
+        limits.push(limit);
         // A failed full search leaves one cached result with a normal retry.
-        const messages = loads === 2 ? [] : [{ ...row(1), contactId: family }];
-        return route.fulfill({ json: { messages, hasMore: loads <= 2 } });
+        const failed = limits.length === 2;
+        const messages = failed
+          ? []
+          : limit === "0"
+            ? [familyRow(10), familyRow(12)]
+            : [familyRow(12)];
+        return route.fulfill({
+          json: { messages, hasMore: failed || limit !== "0" },
+        });
       },
     );
     await openChat(page, family);
@@ -270,12 +282,29 @@ test("Show in chat and return to the same filtered message", async ({
     await box.fill("Reading message 1");
     const retry = list.locator(".history-retry");
     await expect(retry).toBeVisible();
-    await show(message(1)).click();
+    await show(message(12)).click();
     await back.click();
+    await expect(show(message(12))).toBeFocused();
     await expect(retry).toBeVisible();
-    expect(loads).toBe(2);
+    stream.send(JSON.stringify({ type: "message", message: familyRow(13) }));
+    await expect(message(13)).toBeVisible();
+    await expect(show(message(12))).toBeFocused();
+    await expect(retry).toBeVisible();
+    await input.focus();
+    stream.send(JSON.stringify({ type: "message", message: familyRow(14) }));
+    await expect(message(14)).toBeVisible();
+    await expect(input).toBeFocused();
+    expect(limits).toEqual(["30", "0"]);
+
+    await show(message(12)).click();
     await retry.click();
-    await expect.poll(() => loads).toBe(3);
+    await expect(message(10)).toBeVisible();
+    await back.click();
+    await expect(box).toHaveValue("Reading message 1");
+    await expect(rows).toHaveCount(4);
+    await expect(show(message(10))).toBeVisible();
+    await expect(show(message(12))).toBeFocused();
     await expect(retry).toHaveCount(0);
+    expect(limits).toEqual(["30", "0", "0"]);
   });
 });

@@ -74,8 +74,14 @@ export function placeResult(list, target) {
 }
 
 export const conversationContextMethods = {
-  clearConversationContext() {
+  clearConversationContext({ returning = false } = {}) {
     if (!this.chatContext && !this.contextNotice) return;
+    if (
+      !returning &&
+      this.chatContext &&
+      this.conversationRetry?.kind === 'all'
+    )
+      this.clearHistoryRetry();
     this.chatContext = null;
     this.contextNotice = false;
     document.getElementById('chat-context').hidden = true;
@@ -138,8 +144,9 @@ export const conversationContextMethods = {
 
   backToResults() {
     const point = this.chatContext;
-    this.clearConversationContext();
-    if (!current(this, point)) return;
+    const returning = current(this, point);
+    this.clearConversationContext({ returning });
+    if (!returning) return;
     filters(this, point.query, point.starred, point.searchVisible);
     const matches = this.getVisibleMessagesForCurrentConversation();
     const id = returnResult(point, matches);
