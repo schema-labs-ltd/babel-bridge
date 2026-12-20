@@ -224,8 +224,6 @@ export const eventsMethods = {
       });
     }
 
-    this.startViewedMessageTracking();
-
     // Handle visibility change (for reconnecting on mobile)
     document.addEventListener('visibilitychange', () => {
       this.sendPresence();

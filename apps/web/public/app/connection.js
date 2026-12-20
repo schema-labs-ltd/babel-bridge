@@ -75,7 +75,9 @@ export const connectionMethods = {
       const result = await response.json();
 
       if (result.success) {
+        this.viewedMessageTracker?.setPaused(true);
         clearInterval(this.viewedMessagesTimer);
+        this.viewedMessagesTimer = null;
         localStorage.removeItem('wa_pending_viewed_messages_v1');
         this.viewedMessageTracker = null;
         // Clear local storage
@@ -449,6 +451,8 @@ export const connectionMethods = {
   // Handle connected state
   handleConnected(data) {
     this.connectionRevision = (this.connectionRevision || 0) + 1;
+    // A password-free server may relink without a sign-in in between.
+    this.startViewedMessageTracking();
     this.connectionState = 'connected';
     this.connected = true;
     this.qrData = null;

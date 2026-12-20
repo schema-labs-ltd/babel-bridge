@@ -22,7 +22,7 @@ import { conversationToolsMethods } from './app/conversation-tools.js';
 import { sendingMethods } from './app/sending.js?v=20261103-camera';
 import { translationMethods } from './app/translation.js';
 import { repliesAiMethods } from './app/replies-ai.js';
-import { eventsMethods } from './app/events.js?v=20261103-web-conversation';
+import { eventsMethods } from './app/events.js?v=20261220-session';
 import { menuEventsMethods } from './app/menu-events.js';
 import { formattingMethods } from './app/formatting.js?v=20261103-web-conversation';
 import { messageMediaMethods } from './app/message-media.js';
