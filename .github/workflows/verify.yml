@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-${{ github.event.pull_request.number || github.ref }}
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
   # Each push to main keeps its own run; a new push to a PR replaces the last.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -162,6 +162,6 @@ jobs:
 
       - name: Report verify check
         env:
-          TASKS: ${{ needs.changes.outputs.tasks || '[]' }}
+          TASKS: ${{ needs.changes.outputs.tasks }}
           NEEDS: ${{ toJSON(needs) }}
         run: node tools/scripts/verify-affected.mjs report
