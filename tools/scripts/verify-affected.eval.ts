@@ -17,6 +17,7 @@ const ALL = ["website", "server", "wa-bridge", "web", "web-extension"]
 // must fail the check, even if Nx reports an empty affected set.
 const IMPLEMENTED: string[] = [
   "ios",
+  "website",
   "server",
   "wa-bridge",
   "web",
@@ -27,6 +28,17 @@ const CASES = [
   {
     files: ["docs/index.html"],
     runs: ["website"],
+    skips: ALL.filter((task) => task !== "website"),
+  },
+  {
+    files: ["docs/features/messaging.md"],
+    runs: ["website"],
+    skips: ALL.filter((task) => task !== "website"),
+  },
+  {
+    files: ["README.md"],
+    runs: ["website"],
+    skips: ALL.filter((task) => task !== "website"),
   },
   {
     files: ["Dockerfile"],
