@@ -58,6 +58,25 @@ final class AppIconUITests: XCTestCase {
 }
 
 @MainActor
+final class SettingsLinkUITests: XCTestCase {
+    func testWhatsNewIsAvailableFromSettings() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo"]
+        app.launch()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        settings.tap()
+
+        // Check the real link without opening a browser or loading an external page.
+        let link = app.descendants(matching: .any)["whats-new-link"].firstMatch
+        guard link.wait(for: \.isHittable, toEqual: true, timeout: 10) else {
+            return XCTFail("What’s new must be reachable in Settings")
+        }
+        XCTAssertEqual(link.label, "What’s new")
+    }
+}
+
+@MainActor
 final class ImagePasteUITests: XCTestCase {
     func testPastedImagesCanBeReviewedCancelledAndSentWithoutLosingDraft() throws {
         let app = XCUIApplication()

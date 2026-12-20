@@ -5,6 +5,14 @@ import XCTest
 @testable import WhatsAppTranslator
 #endif
 
+final class ProjectLinkTests: XCTestCase {
+    func testHelpLinksUseOnlyPublicProjectAddresses() {
+        XCTAssertEqual(ProjectLinks.whatsNew.absoluteString, "https://schema-labs-ltd.github.io/babel-bridge/whats-new.html")
+        XCTAssertEqual(ProjectLinks.repository.absoluteString, "https://github.com/schema-labs-ltd/babel-bridge")
+        XCTAssertEqual(ProjectLinks.issues.absoluteString, "https://github.com/schema-labs-ltd/babel-bridge/issues")
+    }
+}
+
 final class ServerURLTests: XCTestCase {
     func testEndpointURLsKeepTheServerSubpath() throws {
         let rows: [(address: String, path: String, expected: String)] = [
