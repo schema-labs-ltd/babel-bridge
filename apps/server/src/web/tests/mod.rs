@@ -9,6 +9,7 @@ mod auth;
 mod avatars;
 mod feed;
 mod images;
+mod linked_reads;
 mod live_events;
 mod mcp;
 mod oauth;

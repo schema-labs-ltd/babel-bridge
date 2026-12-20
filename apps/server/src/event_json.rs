@@ -146,9 +146,23 @@ impl serde::Serialize for BridgeEvent {
                 map.serialize_entry("success", success)?;
                 map.serialize_entry("error", error)?;
             }
-            BridgeEvent::MarkAsRead { chat_id } => {
+            BridgeEvent::MarkAsRead {
+                chat_id,
+                alternate_chat_id,
+                last_message_timestamp,
+                message_ids,
+            } => {
                 map.serialize_entry("type", "mark_as_read")?;
                 map.serialize_entry("chat_id", chat_id)?;
+                if let Some(alternate) = alternate_chat_id {
+                    map.serialize_entry("alternate_chat_id", alternate)?;
+                }
+                if let Some(timestamp) = last_message_timestamp {
+                    map.serialize_entry("last_message_timestamp", timestamp)?;
+                }
+                if let Some(ids) = message_ids {
+                    map.serialize_entry("message_ids", ids)?;
+                }
             }
             BridgeEvent::MessagesRead {
                 chat_id,

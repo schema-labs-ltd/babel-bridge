@@ -71,6 +71,7 @@ func fixtureEvents() map[string]interface{} {
 		"receipt":              NewReceiptEvent([]types.MessageID{"3EB0SENT"}, types.ReceiptTypeRead),
 		"read_receipt_result":  ReadReceiptResultEvent{Type: "read_receipt_result", MessageID: "3EB0TEXT", Success: false, Error: "not connected"},
 		"mark_as_read":         NewMarkAsReadEvent("447700900001@s.whatsapp.net"),
+		"mark_as_read_range":   MarkAsReadEvent{Type: "mark_as_read", ChatID: "447700900001@s.whatsapp.net", AlternateChatID: "123456789@lid", LastMessageTimestamp: new(int64(1767225600)), MessageIDs: []types.MessageID{"3EB0TEXT"}},
 		"messages_read":        MessagesReadEvent{Type: "messages_read", ChatID: "447700900001@s.whatsapp.net", MessageIDs: []types.MessageID{"3EB0TEXT"}},
 		"error":                NewErrorEvent("connection_failed", "could not reach WhatsApp"),
 		"log":                  NewLogEvent("info", "Connected"),

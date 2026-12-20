@@ -53,6 +53,7 @@ fn server_reads_every_bridge_event_fixture() {
         "log",
         "logged_out",
         "mark_as_read",
+        "mark_as_read_range",
         "message_audio",
         "message_edit_caption",
         "message_history",
@@ -219,8 +220,17 @@ fn server_reads_every_bridge_event_fixture() {
     ));
     assert!(matches!(
         event("mark_as_read"),
-        BridgeEvent::MarkAsRead { chat_id } if chat_id == "447700900001@s.whatsapp.net"
+        BridgeEvent::MarkAsRead { chat_id, alternate_chat_id:None, last_message_timestamp:None, message_ids:None } if chat_id == "447700900001@s.whatsapp.net"
     ));
+    let marker = event("mark_as_read_range");
+    assert!(matches!(
+        &marker, BridgeEvent::MarkAsRead{ chat_id, alternate_chat_id:Some(alt), last_message_timestamp:Some(1767225600), message_ids:Some(ids) }
+        if chat_id == "447700900001@s.whatsapp.net" && alt == "123456789@lid" && ids == &["3EB0TEXT"]
+    ));
+    let json = serde_json::to_value(&marker).unwrap();
+    assert_eq!(json["alternate_chat_id"], "123456789@lid");
+    assert_eq!(json["last_message_timestamp"], 1767225600);
+    assert_eq!(json["message_ids"][0], "3EB0TEXT");
     assert!(matches!(
         event("messages_read"),
         BridgeEvent::MessagesRead { chat_id, message_ids }
