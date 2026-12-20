@@ -1,6 +1,6 @@
 // Core DOM event bindings for the inbox, composer, attachments and message list.
 
-import { changePreview } from './conversation-scroll.js';
+import { changePreview } from './conversation-scroll.js?v=20261220-history';
 
 export const eventsMethods = {
   bindPhotoPicker(buttonId, inputId) {

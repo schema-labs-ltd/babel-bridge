@@ -1,6 +1,6 @@
 // Rendering message content by type, appending messages and drafts.
 
-import { updateReading } from './conversation-scroll.js';
+import { updateReading } from './conversation-scroll.js?v=20261220-history';
 
 import {
   getDraftText,

@@ -144,6 +144,7 @@ export const quoteMethods = {
     this.quotePoint = null;
     point.controller.abort();
     if (this.conversationLoad?.quote === point) this.conversationLoad = null;
+    this.updateEarlierButton?.();
     document.getElementById('quote-context').hidden = true;
     document.getElementById('quote-status').textContent = '';
     document

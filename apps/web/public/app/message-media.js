@@ -1,6 +1,6 @@
 // Message list clicks, linkify, markdown, link previews, media and emoji.
 
-import { changePreview } from './conversation-scroll.js';
+import { changePreview } from './conversation-scroll.js?v=20261220-history';
 
 export const messageMediaMethods = {
   handleMessagesListClick(event) {

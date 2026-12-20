@@ -1,6 +1,6 @@
 // Conversation menu, quick replies, starred messages and chat search.
 
-import { appendLatest } from './conversation-scroll.js';
+import { appendLatest } from './conversation-scroll.js?v=20261220-history';
 
 import {
   filterMessagesByQuery,

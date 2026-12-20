@@ -189,6 +189,19 @@
   }
 }
 
+.messages-list > :is(.history-earlier, .history-retry) {
+  align-self: center;
+  flex: none;
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid var(--border-color);
+}
+
+.messages-list > :is(.history-earlier, .history-retry):focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
 /* Keep progress out of the message flow, including on browsers that don't
    compensate for added rows above the viewport. */
 .messages-list > .loading-more-indicator {

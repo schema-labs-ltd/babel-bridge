@@ -72,11 +72,28 @@ function saveCursor(app, id, { cursor, hasMore }) {
   else app.fullyLoadedContacts.add(id);
 }
 
+async function requestEarlier(app, button, contactId) {
+  if (app.conversationLoad || app.topics?.selectedId) return;
+  const pane = document.getElementById('messages-list');
+  const focused = document.activeElement === button;
+  if (focused) pane.focus({ preventScroll: true });
+  const visit = app.chatVisit;
+  await app.loadOlderMessages(contactId);
+  if (
+    focused &&
+    app.chatVisit === visit &&
+    app.conversationRetry?.kind === 'older' &&
+    document.activeElement === pane
+  )
+    app.historyRetryButton()?.focus({ preventScroll: true });
+}
+
 function showRetry(app, { contactId, kind, visit, cache, session }) {
   if (app.topics?.selectedId) return;
   const pane = document.getElementById('messages-list');
   if (!pane) return;
   pane.querySelector('.messages-loading-state')?.remove();
+  pane.querySelector('.history-earlier')?.remove();
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'history-retry modal-button secondary';
@@ -84,7 +101,7 @@ function showRetry(app, { contactId, kind, visit, cache, session }) {
   app.conversationRetry = { button, contactId, kind, visit, cache, session };
   button.addEventListener('click', () => {
     if (app.historyRetryButton() !== button) return;
-    if (kind === 'older') void app.loadOlderMessages(contactId);
+    if (kind === 'older') void requestEarlier(app, button, contactId);
     // Show in chat temporarily clears both filters, even for a full search.
     else void app.loadMessages(contactId, kind === 'all');
   });
@@ -123,6 +140,7 @@ function runLoad(app, contactId, kind, work) {
     indicator: kind === 'older' ? app.showLoadingIndicator() : null,
   };
   app.conversationLoad = load;
+  app.updateEarlierButton?.();
   load.done = work(load)
     .catch(() => {
       if (quote) return 'retry';
@@ -130,7 +148,10 @@ function runLoad(app, contactId, kind, work) {
     })
     .finally(() => {
       load.indicator?.remove();
-      if (app.conversationLoad === load) app.conversationLoad = null;
+      if (app.conversationLoad === load) {
+        app.conversationLoad = null;
+        app.updateEarlierButton?.();
+      }
     });
   return load.done;
 }
@@ -155,9 +176,56 @@ function replay(app, load, rows) {
 }
 
 export const conversationPageMethods = {
+  historyAction() {
+    const retry = this.historyRetryButton();
+    if (retry) return retry;
+    const contactId = this.currentContactId;
+    if (
+      !this.messagesHasMore.get(contactId) ||
+      this.topics?.selectedId ||
+      this.messageSearchQuery ||
+      this.starredOnly ||
+      this.demoMode ||
+      this.authExpired
+    )
+      return;
+
+    const pane = document.getElementById('messages-list');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'history-earlier modal-button secondary';
+    button.textContent = 'Earlier messages';
+    this.updateEarlierButton(button);
+    const point = {
+      contactId,
+      visit: this.chatVisit,
+      cache: this.messages,
+      session: this.composerSession,
+    };
+    button.addEventListener('click', () => {
+      if (
+        button.parentElement === pane &&
+        sameVisit(this, point) &&
+        !button.disabled &&
+        !this.historyRetryButton()
+      )
+        void requestEarlier(this, button, contactId);
+    });
+    return button;
+  },
+
   clearHistoryRetry() {
-    this.conversationRetry?.button.remove();
+    const retry = this.conversationRetry;
+    if (!retry) return;
+    const pane = retry.button.parentElement;
+    retry.button.remove();
     this.conversationRetry = null;
+    // Staying in chat after a failed search can remove Retry without a
+    // redraw. Restore the ordinary action for that visit only.
+    if (pane && sameVisit(this, retry)) {
+      const action = this.historyAction();
+      if (action) pane.prepend(action);
+    }
   },
 
   historyRetryButton() {
@@ -184,6 +252,7 @@ export const conversationPageMethods = {
     if (load?.quote) this.clearQuote();
     load?.controller.abort();
     load?.indicator?.remove();
+    if (load) this.updateEarlierButton?.();
   },
 
   loadMessages(contactId, full) {
