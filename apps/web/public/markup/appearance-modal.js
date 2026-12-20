@@ -103,13 +103,22 @@ export default `
                     Usage counts toward your ChatGPT plan limits.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  class="modal-button secondary"
-                  id="chatgpt-sign-out"
-                >
-                  Sign out of ChatGPT
-                </button>
+                <div class="workspace-data-actions">
+                  <button
+                    type="button"
+                    class="modal-button secondary"
+                    id="chatgpt-refresh-models"
+                  >
+                    Refresh models
+                  </button>
+                  <button
+                    type="button"
+                    class="modal-button secondary"
+                    id="chatgpt-sign-out"
+                  >
+                    Sign out of ChatGPT
+                  </button>
+                </div>
               </div>
               <p class="form-hint" id="chatgpt-error" role="alert" hidden></p>
             </div>
