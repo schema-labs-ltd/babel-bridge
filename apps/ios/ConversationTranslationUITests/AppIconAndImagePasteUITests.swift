@@ -52,7 +52,10 @@ final class AppIconUITests: XCTestCase {
 
     private func choose(_ icon: String, in app: XCUIApplication) {
         let choice = app.buttons["app-icon-\(icon)"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        guard choice.waitForExistence(timeout: 5),
+              choice.wait(for: \.isEnabled, toEqual: true, timeout: 15) else {
+            return XCTFail("Icon picker did not become ready for \(icon)")
+        }
         choice.waitUntilStill()
         choice.tap()
         // Short waitForExistence timeouts collect full failure diagnostics
@@ -63,12 +66,21 @@ final class AppIconUITests: XCTestCase {
         guard confirmation.wait(for: \.isHittable, toEqual: true, timeout: 90) else {
             return XCTFail("Missing the Home Screen icon confirmation")
         }
+        // SpringBoard can expose OK during its presentation animation.
+        // Wait for the same stable frame as the picker, then tap only once.
+        confirmation.waitUntilStill()
+        guard confirmation.isEnabled && confirmation.isHittable else {
+            return XCTFail("Home Screen icon confirmation is not ready for \(icon)")
+        }
         confirmation.tap()
-        XCTAssertTrue(confirmation.wait(for: \.exists, toEqual: false, timeout: 15))
+        guard confirmation.wait(for: \.exists, toEqual: false, timeout: 15) else {
+            return XCTFail("Home Screen icon confirmation remained open for \(icon)")
+        }
         let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Selected"),
                                                   object: choice)
         wait(for: [selected], timeout: 15)
         XCTAssertEqual(choice.value as? String, "Selected", app.debugDescription)
+        XCTAssertTrue(choice.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         XCTAssertFalse(app.alerts["Couldn’t change icon"].exists)
     }
 }
