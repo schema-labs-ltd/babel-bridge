@@ -72,6 +72,7 @@ impl AppState {
             gallery_thumbnails: crate::gallery::ThumbnailCache::default(),
             voice_queue: Arc::new(tokio::sync::Semaphore::new(4)),
             translation_account: std::sync::Mutex::new(()),
+            translations: Default::default(),
             voice_epoch: std::sync::atomic::AtomicU64::new(0),
             login_budget: tokio::sync::Mutex::new(crate::access::LoginBudget::default()),
             request_id_counter: AtomicI32::new(next_request_id),

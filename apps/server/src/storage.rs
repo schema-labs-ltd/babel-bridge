@@ -19,7 +19,7 @@ mod reliability;
 mod translation_jobs;
 pub use read_receipts::ReadElsewhere;
 pub use reliability::OutboxEntry;
-pub(crate) use translation_jobs::{TranslationClaim, TranslationTarget};
+pub(crate) use translation_jobs::{TranslationClaim, TranslationSource, TranslationTarget};
 mod edits;
 mod reactions;
 mod read_receipts;
@@ -197,6 +197,7 @@ impl StyleProfile {
 pub struct MessageStore {
     conn: Arc<Mutex<Connection>>,
     search_slots: Arc<tokio::sync::Semaphore>,
+    translation_sources: Arc<Mutex<Vec<std::sync::Weak<TranslationSource>>>>,
 }
 
 impl MessageStore {
@@ -286,6 +287,7 @@ impl MessageStore {
 
         let store = Self {
             conn: Arc::new(Mutex::new(conn)),
+            translation_sources: Default::default(),
             search_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         };
 
@@ -368,6 +370,7 @@ impl Clone for MessageStore {
     fn clone(&self) -> Self {
         Self {
             conn: Arc::clone(&self.conn),
+            translation_sources: self.translation_sources.clone(),
             search_slots: Arc::clone(&self.search_slots),
         }
     }

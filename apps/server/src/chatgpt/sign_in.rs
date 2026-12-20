@@ -153,6 +153,7 @@ impl ChatGptAuth {
             .as_ref()
             .is_some_and(|r| r.client_id == client_id && r.subject == claims.sub);
         let mut registration = Registration {
+            plan_revision: 0,
             client_id,
             issuer: AUTH_ISSUER.to_string(),
             subject: claims.sub,
@@ -187,7 +188,7 @@ impl ChatGptAuth {
         {
             registration.model = None;
         }
-        self.save(&registration)?;
+        self.save_registration(&registration, true)?;
         info!("Signed in with ChatGPT");
         Ok(self.status())
     }
@@ -236,9 +237,16 @@ impl ChatGptAuth {
     }
 
     pub(super) async fn fetch_models(&self, access_token: &str) -> Result<Vec<ChatGptModel>> {
+        #[cfg(not(test))]
+        let url = MODELS_URL;
+        #[cfg(test)]
+        let url = self
+            .models_url
+            .as_deref()
+            .context("No local model fixture")?;
         let body: Value = self
             .client
-            .get(MODELS_URL)
+            .get(url)
             .bearer_auth(access_token)
             .send()
             .await?

@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::time::sleep;
@@ -173,6 +174,33 @@ const CHEAP_PRICING: PricingTier = PricingTier {
     output_cost_per_m: GPT_5_4_NANO_OUTPUT_COST_PER_M,
 };
 
+// Scope the fallback marker to one incoming operation, including when a
+// different reader resumes polling it. Other AI and outgoing calls ignore it.
+tokio::task_local! { static USED_FALLBACK: Arc<AtomicBool>; }
+
+#[derive(Clone)]
+pub(crate) struct IncomingSettings {
+    revision: u64,
+    plan_revision: u64,
+    listed: bool,
+    used_fallback: Arc<AtomicBool>,
+}
+
+impl IncomingSettings {
+    pub fn matches(&self, current: &Self) -> bool {
+        self.revision == current.revision
+            && self.plan_revision == current.plan_revision
+            && (!current.listed || !self.used_fallback.load(Ordering::Acquire))
+    }
+
+    pub fn track<F: std::future::Future>(
+        &self,
+        request: F,
+    ) -> impl std::future::Future<Output = F::Output> {
+        USED_FALLBACK.scope(self.used_fallback.clone(), request)
+    }
+}
+
 /// Translation service for processing messages and AI replies.
 pub struct TranslationService {
     client: Client,
@@ -187,6 +215,7 @@ pub struct TranslationService {
     high_end_model: String,
     default_language: String,
     runtime_settings: RwLock<crate::storage::OpenAiSettings>,
+    settings_revision: std::sync::atomic::AtomicU64,
     /// Answer text requests locally (`WA_FAKE_AI`), for runs without OpenAI.
     fake_ai: bool,
 }
@@ -320,6 +349,7 @@ impl TranslationService {
             high_end_model,
             default_language,
             runtime_settings: RwLock::new(Default::default()),
+            settings_revision: Default::default(),
             fake_ai: false,
         }
     }
@@ -337,6 +367,7 @@ impl TranslationService {
             high_end_model: "test-high-end".to_string(),
             default_language: "English".to_string(),
             runtime_settings: RwLock::new(Default::default()),
+            settings_revision: Default::default(),
             fake_ai: false,
         }
     }
@@ -401,6 +432,23 @@ impl TranslationService {
         self.api_key.is_some()
     }
 
+    // The service and its default language are fixed for the app lifetime.
+    // Model overrides, reasoning effort and the plan route can change live.
+    pub(crate) fn with_incoming_settings<T>(&self, read: impl FnOnce(IncomingSettings) -> T) -> T {
+        let snapshot = |plan_revision, listed| {
+            read(IncomingSettings {
+                revision: self.settings_revision.load(Ordering::Acquire),
+                plan_revision,
+                listed,
+                used_fallback: Default::default(),
+            })
+        };
+        match &self.chatgpt {
+            Some(auth) => auth.with_plan_revision(snapshot),
+            None => snapshot(0, false),
+        }
+    }
+
     pub fn get_detection_model(&self) -> String {
         self.runtime_settings
             .read()
@@ -419,7 +467,14 @@ impl TranslationService {
     }
 
     pub fn set_runtime_settings(&self, settings: crate::storage::OpenAiSettings) {
-        *self.runtime_settings.write().unwrap() = settings;
+        let mut current = self.runtime_settings.write().unwrap();
+        if *current != settings {
+            *current = settings;
+            // Restoring an earlier model cannot undo a request already made
+            // with the temporary override between detection and translation.
+            self.settings_revision
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
     }
 
     fn pricing_for_model(model: &str, fallback: PricingTier) -> PricingTier {

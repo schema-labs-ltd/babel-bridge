@@ -32,7 +32,12 @@ impl TranslationService {
                     warn!("Could not list ChatGPT models: {error:#}");
                 }
             }
-            let mut body = chatgpt_request_body(body, auth.model().as_deref());
+            let model = auth.model();
+            if model.is_none() {
+                // A later successful discovery must not validate this fallback.
+                let _ = USED_FALLBACK.try_with(|used| used.store(true, Ordering::Release));
+            }
+            let mut body = chatgpt_request_body(body, model.as_deref());
             for field in self.chatgpt_dropped_fields.read().unwrap().iter() {
                 remove_field(&mut body, field);
             }

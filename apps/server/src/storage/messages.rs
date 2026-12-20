@@ -323,6 +323,7 @@ impl MessageStore {
         let deleted = tx.execute("DELETE FROM messages WHERE id = ?", params![message_id])?;
         Self::refresh_contact_last_message(&tx, &contact_id)?;
         tx.commit()?;
+        self.invalidate_translations(|input| input.key.id == message_id);
         Ok(deleted > 0)
     }
 
