@@ -1,6 +1,17 @@
 //! Web mode: start the bridge, translator and web server, and shut them down.
 
 use super::*;
+use tokio::task::JoinSet;
+
+/// Own the store workers across bridge reconnects and join them at process exit.
+pub(crate) fn start_workers(state: &Arc<AppState>) -> Result<JoinSet<()>> {
+    let mut workers = JoinSet::new();
+    incoming::start(state.clone(), &mut workers)?;
+    topics::start(state.clone(), &mut workers);
+    workers.spawn(read_receipts::run(state.clone()));
+    workers.spawn(web::periodic_oauth_cleanup(state.clone()));
+    Ok(workers)
+}
 
 /// Run in web server mode
 pub(crate) async fn run_web_mode(
@@ -38,9 +49,7 @@ pub(crate) async fn run_web_mode(
         push_notifications,
     );
 
-    incoming::start(state.clone())?;
-    topics::start(state.clone());
-    read_receipts::start(state.clone());
+    let workers = start_workers(&state)?;
     // Spawn the web server (once, outside the bridge loop). HTTP, WebSocket,
     // and MCP all stop accepting when this shutdown signal fires.
     let server_state = state.clone();
@@ -69,7 +78,7 @@ pub(crate) async fn run_web_mode(
         if signals.signals().borrow().is_some() {
             let status = shutdown_web(
                 &state,
-                &store,
+                workers,
                 server_shutdown_tx.take(),
                 server_task.take(),
                 None,
@@ -136,7 +145,7 @@ pub(crate) async fn run_web_mode(
         if should_exit {
             let status = shutdown_web(
                 &state,
-                &store,
+                workers,
                 server_shutdown_tx.take(),
                 server_task.take(),
                 Some(bridge),
@@ -174,12 +183,12 @@ pub(crate) async fn pause_for_shutdown(
 
 pub(crate) async fn shutdown_web(
     state: &Arc<AppState>,
-    store: &MessageStore,
+    mut workers: JoinSet<()>,
     server_shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
     server_task: Option<JoinHandle<()>>,
     bridge: Option<BridgeProcess>,
 ) -> shutdown::ShutdownStatus {
-    // Background workers and open WebSockets stop before the server drains.
+    // Let workers finish their current work while HTTP and the bridge drain.
     let _ = state.shutdown.send_replace(true);
     let budgets = shutdown::ShutdownBudgets::production();
     let bridge_timeout = shutdown::BRIDGE_STOP_TIMEOUT;
@@ -198,8 +207,11 @@ pub(crate) async fn shutdown_web(
             }),
             None => Box::pin(std::future::ready(true)),
         };
-    let store = store.clone();
+    let store = state.store.clone();
     let close_sqlite = async move {
+        // Cancel and join any stragglers within the existing close deadline.
+        // If joining times out, never swap the connection under a live worker.
+        workers.shutdown().await;
         match tokio::task::spawn_blocking(move || store.close()).await {
             Ok(Ok(())) => true,
             Ok(Err(error)) => {
