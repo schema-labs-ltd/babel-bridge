@@ -103,15 +103,12 @@ test("Show in chat and return to the same filtered message", async ({
         node.getBoundingClientRect().top -
         node.parentElement!.getBoundingClientRect().top,
     );
-  const fits = async () => {
-    expect(
-      await list.evaluate(
-        (el) =>
-          el.scrollWidth <= el.clientWidth &&
-          document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBe(true);
-  };
+  const fits = (stage: string) =>
+    expect
+      .poll(() => list.evaluate(horizontalOverflow), {
+        message: `Page and messages must fit without horizontal scrolling (${stage})`,
+      })
+      .toBeNull();
   await input.fill("Draft stays here");
   await menu("#chat-search-toggle");
   const query = "  Reading message 24  ";
@@ -124,7 +121,7 @@ test("Show in chat and return to the same filtered message", async ({
     await expect(page.locator("#reply-preview")).toContainText(
       "Reading message 24",
     );
-    await fits();
+    await fits("filtered result");
     await page.screenshot({ path: info.outputPath("filtered-match.png") });
     await activate(show(message(24)), "Enter");
     await expect(back).toBeFocused();
@@ -132,7 +129,7 @@ test("Show in chat and return to the same filtered message", async ({
     await expect(stay).toBeInViewport();
     await expect(message(24)).toHaveClass(/context-match/);
     for (const n of [23, 24, 25]) await expect(message(n)).toBeInViewport();
-    await fits();
+    await fits("in chat");
     await page.screenshot({
       path: info.outputPath("conversation-context.png"),
     });
@@ -140,6 +137,7 @@ test("Show in chat and return to the same filtered message", async ({
     release();
   }
   await expect(message(-1)).toHaveCount(1);
+  await fits("full history");
   await expect(message(24)).toBeInViewport();
   const position = await top(message(24));
   stream.send(JSON.stringify({ type: "message", message: row(80) }));
@@ -186,16 +184,17 @@ test("Show in chat and return to the same filtered message", async ({
   await test.step("combined search and stars, including a lost match", async () => {
     await box.fill("Reading message 2");
     for (const n of [23, 24, 25]) {
-      await activate(
-        message(n).locator('[data-message-action="star"]'),
-        "Enter",
-      );
+      const star = message(n).locator('[data-message-action="star"]');
+      await activate(star, "Enter");
+      await expect(star).toHaveAttribute("title", "Remove star");
     }
     await menu("#chat-starred-toggle");
     await expect(rows).toHaveCount(3);
     await show(message(24)).click();
     await expect(message(22)).toHaveCount(1);
-    await message(24).locator('[data-message-action="star"]').click();
+    const star = message(24).locator('[data-message-action="star"]');
+    await activate(star, "Enter");
+    await expect(star).toHaveAttribute("title", "Star message");
     await back.click();
     await expect(box).toHaveValue("Reading message 2");
     await expect(rows).toHaveCount(2);
@@ -307,3 +306,37 @@ test("Show in chat and return to the same filtered message", async ({
     expect(limits).toEqual(["30", "0", "0"]);
   });
 });
+
+// Only inspect descendant geometry when a width check fails. Keep dimensions
+// in the failure report without recording any message content.
+function horizontalOverflow(list: Element) {
+  const root = document.documentElement;
+  const viewport = window.innerWidth;
+  if (list.scrollWidth <= list.clientWidth && root.scrollWidth <= viewport)
+    return null;
+
+  const measure = (el: Element) => {
+    const { left, right, width } = el.getBoundingClientRect();
+    return {
+      node: el.id || el.getAttribute("class") || el.tagName,
+      left,
+      right,
+      width,
+      clientWidth: el.clientWidth,
+      scrollWidth: el.scrollWidth,
+    };
+  };
+  const left = list.getBoundingClientRect().left;
+  const right = left + list.clientWidth;
+  const outside = Array.from(document.querySelectorAll("#chat-view *"))
+    .filter((child) => {
+      const box = child.getBoundingClientRect();
+      if (!box.width) return false;
+      return list.contains(child) && child !== list
+        ? box.left < left || box.right > right
+        : box.left < 0 || box.right > viewport;
+    })
+    .slice(0, 8)
+    .map(measure);
+  return { viewport, page: measure(root), list: measure(list), outside };
+}

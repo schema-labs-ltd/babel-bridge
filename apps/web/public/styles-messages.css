@@ -180,6 +180,15 @@
   overscroll-behavior-y: contain;
 }
 
+/* Use the platform scrollbar on touch screens. The custom desktop scrollbar
+   otherwise takes six pixels from the chat when a long history replaces a
+   short list of results. */
+@media (hover: none) and (pointer: coarse) {
+  .messages-list {
+    scrollbar-width: thin;
+  }
+}
+
 /* Keep progress out of the message flow, including on browsers that don't
    compensate for added rows above the viewport. */
 .messages-list > .loading-more-indicator {
