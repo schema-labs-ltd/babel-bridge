@@ -168,11 +168,10 @@ struct ChatListView: View {
         Group {
             if #available(iOS 26.0, *), horizontalSizeClass == .compact,
                UIDevice.current.userInterfaceIdiom == .phone {
-                // A scrolled iPhone navigation bar can cover siblings above
-                // the List. Reserve space inside the list's safe area so the
-                // filters participate in its hit testing and stay pinned.
+                // The native refresh control can leave the navigation bar's hit
+                // area stretched over the filters after a pull on iOS 26.
                 contactList(selection: selection)
-                    .refreshable { await session.refresh(reportTransientFailures: true) }
+                    .modifier(CompactChatRefresh())
                     .scrollEdgeEffectHidden(true, for: .top)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         filterBar.background(.regularMaterial)

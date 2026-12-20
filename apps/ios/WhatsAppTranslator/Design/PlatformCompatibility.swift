@@ -371,3 +371,70 @@ enum MacChatLayoutMetrics {
     static let mediaSheetMinimumHeight: CGFloat = 520
 }
 #endif
+
+#if os(iOS)
+/// The safe-area inset varies with the title and filter layout. Only travel
+/// beyond the resting top edge counts towards a pull.
+enum ChatRefreshPull: Equatable {
+    case resting, pulling, ready
+
+    init(offset: CGFloat, topInset: CGFloat) {
+        let distance = -(offset + topInset)
+        self = distance >= 64 ? .ready : distance > 20 ? .pulling : .resting
+    }
+
+    func released(from previous: ScrollPhase, to next: ScrollPhase) -> Bool {
+        self == .ready && previous == .interacting && (next == .decelerating || next == .idle)
+    }
+}
+
+/// Keep the system list for swipe actions, selection and scrolling. Observe the
+/// drag instead of installing a second gesture or changing the navigation inset.
+@available(iOS 26.0, *)
+struct CompactChatRefresh: ViewModifier {
+    @Environment(AppSession.self) private var session
+    @State private var pull: ChatRefreshPull = .resting
+    @State private var requested = false
+
+    func body(content: Content) -> some View {
+        content
+            .scrollBounceBehavior(.always, axes: .vertical)
+            .onScrollGeometryChange(for: ChatRefreshPull.self) { geometry in
+                ChatRefreshPull(offset: geometry.contentOffset.y, topInset: geometry.contentInsets.top)
+            } action: { _, stage in
+                pull = stage
+            }
+            .onScrollPhaseChange { previous, next, context in
+                let geometry = context.geometry
+                let stage = ChatRefreshPull(offset: geometry.contentOffset.y, topInset: geometry.contentInsets.top)
+                if stage.released(from: previous, to: next) { requestRefresh() }
+            }
+            .accessibilityAction(named: "Refresh chats") { requestRefresh() }
+            .task(id: requested) {
+                guard requested else { return }
+                defer { requested = false }
+                await session.refresh(reportTransientFailures: true)
+            }
+            .overlay(alignment: .top) {
+                if requested || pull != .resting {
+                    Group {
+                        if requested {
+                            ProgressView().accessibilityLabel("Refreshing chats")
+                        } else {
+                            Image(systemName: pull == .ready ? "arrow.up" : "arrow.down")
+                                .accessibilityLabel(pull == .ready ? "Release to refresh" : "Pull to refresh")
+                        }
+                    }
+                    .frame(width: 36, height: 36)
+                    .background(.regularMaterial, in: Circle())
+                    .allowsHitTesting(false)
+                }
+            }
+    }
+
+    private func requestRefresh() {
+        guard !requested, !session.isRefreshing else { return }
+        requested = true
+    }
+}
+#endif
