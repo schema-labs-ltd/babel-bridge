@@ -53,7 +53,7 @@ export const composerAssistMethods = {
 
   updateReplyOnlyControls() {
     const blocked = this.replyOnlyBlocked();
-    const uploading = this.ownsPhotoTarget(this.photoUpload);
+    const uploading = this.ownsComposerTarget(this.photoUpload);
     for (const id of [
       'message-input',
       'send-button',
@@ -65,10 +65,13 @@ export const composerAssistMethods = {
       if (control)
         control.disabled =
           blocked ||
+          (this.aiDraft?.kind === 'compose' &&
+            (id === 'message-input' || id === 'send-button')) ||
           (uploading && (id === 'attach-button' || id === 'camera-button')) ||
           (id === 'send-button' &&
             !document.getElementById('message-input')?.value.trim());
     }
+    this.updateSendButton?.();
     const hint = document.getElementById('reply-only-hint');
     if (hint) hint.hidden = !blocked;
   },

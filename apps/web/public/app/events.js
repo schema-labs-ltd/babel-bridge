@@ -13,7 +13,7 @@ export const eventsMethods = {
       const picker = input.cloneNode(false);
       input.replaceWith(picker);
       input = picker;
-      let selection = this.photoTarget();
+      let selection = this.composerTarget();
       picker.addEventListener(
         'cancel',
         () => {

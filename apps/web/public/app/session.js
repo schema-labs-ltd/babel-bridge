@@ -31,8 +31,9 @@ export const sessionMethods = {
   },
 
   startApp() {
+    this.cancelAiDraft?.();
     this.authExpired = false;
-    this.photoSession = Symbol();
+    this.composerSession = Symbol();
     this.photoUpload = null;
     // Logout discards the previous account's pending receipts. Recreate
     // the tracker on sign-in without ever rebinding page listeners.
@@ -89,6 +90,7 @@ export const sessionMethods = {
   showPasswordOverlay() {
     this.cancelConversationLoad?.();
     this.authExpired = true;
+    this.cancelAiDraft?.();
     this.viewedMessageTracker?.setPaused(true);
     document.getElementById('password-overlay')?.classList.remove('hidden');
     document.getElementById('connecting-overlay')?.classList.add('hidden');
