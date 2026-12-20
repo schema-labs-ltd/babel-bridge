@@ -19,6 +19,7 @@ struct UnifiedMessagesView: View {
     var renderedMessages: [ChatMessage] {
         PendingSend.merged(session.pendingMessages(for: nil), into: displayedMessages)
     }
+    @State var feedPosition = ScrollPosition(edge: .bottom)
     @State var atBottom = true
     @State var composerFocused = false
     @State private var imagePaste = ImagePasteController()

@@ -162,13 +162,19 @@ struct ChatListView: View {
             contactList(selection: selection)
         }
         #else
-        // The chips are a bar over the list, not a view above it: stacked above the list, iOS 26
-        // stopped delivering taps to them once the list had scrolled. The frost keeps rows from
-        // showing through them where iOS 18 has no scroll-edge effect, as in the chat header.
-        contactList(selection: selection)
-            .refreshable { await session.refresh(reportTransientFailures: true) }
-            .platformTopSafeAreaBar { filterBar.modifier(InlineHeaderBackground()) }
-            .searchable(text: searchText, prompt: "Search chats")
+        // A scrolled List can extend its hit region into the navigation area.
+        // Keep the filters in front and constrain the list's drawing and taps
+        // to the part of the sidebar below them, including during a refresh.
+        VStack(spacing: 0) {
+            filterBar
+                .fixedSize(horizontal: false, vertical: true)
+                .zIndex(1)
+            contactList(selection: selection)
+                .refreshable { await session.refresh(reportTransientFailures: true) }
+                .clipped()
+                .contentShape(Rectangle())
+        }
+        .searchable(text: searchText, prompt: "Search chats")
         #endif
     }
 
@@ -196,6 +202,7 @@ struct ChatListView: View {
                     .foregroundStyle(filter == item ? palette.deepAccent : Color.secondary)
                     .background(filter == item ? palette.accent.opacity(0.14) : Color.primary.opacity(0.045), in: Capsule())
                     .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(filter == item ? .isSelected : [])
