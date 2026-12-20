@@ -1,4 +1,31 @@
 use crate::message_tones::MessageTone;
+
+#[tokio::test]
+async fn apns_advertises_http2_in_the_tls_handshake() {
+    use tokio_rustls::{rustls::server::Acceptor, LazyConfigAcceptor};
+
+    // Inspect the real client hello, then stop before any HTTP data is sent.
+    // HTTP/2 prior knowledge alone does not negotiate h2 with a TLS server.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("https://{}/", listener.local_addr().unwrap());
+    let client = ApnsClient::http_client().no_proxy().build().unwrap();
+    let handshake = async {
+        let (stream, _) = listener.accept().await.unwrap();
+        let start = LazyConfigAcceptor::new(Acceptor::default(), stream)
+            .await
+            .expect("TLS ClientHello");
+        let hello = start.client_hello();
+        let protocols = hello.alpn().expect("missing ALPN").collect::<Vec<_>>();
+        assert_eq!(protocols, [b"h2".as_slice()]);
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let ((), response) = tokio::join!(handshake, client.post(url).send());
+        assert!(response.is_err(), "server closed after the ClientHello");
+    })
+    .await
+    .expect("local TLS handshake timed out");
+}
+
 #[test]
 fn notification_payload_uses_bundled_tones_and_silent_keeps_the_alert() {
     let original = PushNotification::test();
