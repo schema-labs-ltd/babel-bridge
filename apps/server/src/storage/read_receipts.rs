@@ -26,9 +26,7 @@ fn settle_unread_count(
     removed: usize,
 ) -> Result<i32> {
     tx.execute(
-        "UPDATE contacts SET unread_count=MIN(MAX(0,unread_count-?1),
-            (SELECT COUNT(*) FROM unread_messages u JOIN messages m ON m.id=u.message_id WHERE m.contact_id=?2))
-         WHERE id=?2",
+        unread_ledger::SETTLE_UNREAD_COUNT,
         params![removed as i64, contact_id],
     )?;
     Ok(tx
@@ -52,16 +50,19 @@ impl MessageStore {
         );
         CREATE INDEX IF NOT EXISTS idx_pending_read_receipts ON viewed_messages(sent_at,attempted_at);
         CREATE TABLE IF NOT EXISTS unread_messages (
-            message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE
+            message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+            contact_id TEXT,
+            timestamp INTEGER
         );")?;
+        unread_ledger::init(&tx)?;
         // Preserve the existing unread snapshot once, without treating old history as unread.
         if !tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM app_settings WHERE key='message_read_ledger_v1')",
             [],
             |r| r.get::<_, bool>(0),
         )? {
-            tx.execute("INSERT OR IGNORE INTO unread_messages(message_id)
-                SELECT id FROM (SELECT m.id, c.unread_count,
+            tx.execute("INSERT OR IGNORE INTO unread_messages(message_id,contact_id,timestamp)
+                SELECT id,contact_id,timestamp FROM (SELECT m.id, m.contact_id, m.timestamp, c.unread_count,
                     ROW_NUMBER() OVER(PARTITION BY m.contact_id ORDER BY m.timestamp DESC,m.id DESC) AS position
                     FROM messages m JOIN contacts c ON c.id=m.contact_id
                     WHERE m.is_from_me=0 AND lower(m.content_type) NOT IN ('reaction','revoked','protocol','unknown'))
@@ -175,10 +176,7 @@ impl MessageStore {
         }
         let mut changed = Vec::new();
         for (chat_id, (timestamp, read_ids)) in newest {
-            let mut statement = tx.prepare(
-                "SELECT u.message_id FROM unread_messages u JOIN messages m ON m.id=u.message_id
-                 WHERE m.contact_id=?1 AND m.timestamp<?2",
-            )?;
+            let mut statement = tx.prepare(unread_ledger::BEFORE_READ)?;
             let mut message_ids = statement
                 .query_map(params![chat_id, timestamp], |r| r.get::<_, String>(0))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -254,27 +252,6 @@ impl MessageStore {
             return Ok(Vec::new());
         }
         self.record_read_elsewhere(&[id.to_owned()], false)
-    }
-
-    /// WhatsApp's history sync gives a chat's unread count on one message, and
-    /// the chat's other messages arrive after it. Mark the newest stored
-    /// incoming messages not yet in the unread ledger as unread until the
-    /// ledger covers the count again.
-    pub fn fill_history_unread(&self, contact_id: &str) -> Result<()> {
-        let contact_id = canonical_chat_id(contact_id);
-        self.conn.lock().unwrap().execute(
-            "INSERT OR IGNORE INTO unread_messages(message_id)
-             SELECT id FROM messages WHERE contact_id=?1 AND is_from_me=0
-                AND lower(COALESCE(json_extract(content_json,'$.type'),content_type)) NOT IN ('reaction','revoked','protocol','unknown')
-                AND id NOT IN (SELECT message_id FROM viewed_messages)
-                AND id NOT IN (SELECT message_id FROM unread_messages)
-             ORDER BY timestamp DESC,id DESC
-             LIMIT MAX(0,
-                COALESCE((SELECT unread_count FROM contacts WHERE id=?1),0)
-                - (SELECT COUNT(*) FROM unread_messages u JOIN messages m ON m.id=u.message_id WHERE m.contact_id=?1))",
-            [contact_id.as_ref()],
-        )?;
-        Ok(())
     }
 
     pub fn pending_read_receipts(&self, now: i64) -> Result<Vec<PendingReadReceipt>> {
