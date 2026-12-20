@@ -825,6 +825,7 @@
   display: block;
   text-align: start;
   font: inherit;
+  color: var(--text-primary);
   width: 100%;
   min-height: 44px;
   overflow-wrap: anywhere;
@@ -846,37 +847,32 @@
   position: absolute;
   top: 6px;
   right: 7px;
-  color: var(--text-secondary);
 }
 
 .quoted-message:hover {
   box-shadow: inset 0 0 0 1px var(--accent-color);
 }
 
+.quoted-message:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .quoted-sender {
   display: block;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--accent-color);
+  font-weight: 600;
   margin-bottom: 2px;
-}
-
-.message.outgoing .quoted-sender {
-  color: rgba(255, 255, 255, 0.8);
 }
 
 .quoted-text {
   display: block;
   font-size: 13px;
-  color: var(--text-secondary);
+  opacity: 0.9;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 250px;
-}
-
-.message.outgoing .quoted-text {
-  color: rgba(255, 255, 255, 0.7);
 }
 
 /* Message reactions display */

@@ -107,7 +107,6 @@
 }
 
 #quote-context button:focus-visible,
-.quoted-message:focus-visible,
 .message.quote-match,
 #chat-context button:focus-visible,
 .show-in-chat:focus-visible,
