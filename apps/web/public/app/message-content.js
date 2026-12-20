@@ -273,42 +273,44 @@ export const messageContentMethods = {
           return `<div class="message-media">[ ${isAnimated ? 'Animated ' : ''}Sticker unavailable ]</div>`;
         }
 
-      case 'location':
-        const lat = content.latitude;
-        const lng = content.longitude;
-        const locName = content.name || content.address || 'Shared Location';
-        const locAddress =
-          content.address && content.address !== content.name
-            ? content.address
-            : '';
-        const mapsUrl =
-          lat && lng ? `https://www.google.com/maps?q=${lat},${lng}` : null;
+      case 'location': {
+        const { latitude, longitude } = content;
+        const [place = 'Shared location', address] = new Set(
+          [content.name, content.address]
+            .filter((value) => typeof value === 'string')
+            .map((value) => value.trim())
+            .filter(Boolean),
+        );
+        const valid =
+          Number.isFinite(latitude) &&
+          Math.abs(latitude) <= 90 &&
+          Number.isFinite(longitude) &&
+          Math.abs(longitude) <= 180;
 
-        if (mapsUrl) {
-          return `
-            <div class="message-location">
-              <a href="${mapsUrl}" target="_blank" rel="noopener" class="location-link">
-                <div class="location-preview">
-                  <img src="https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lng}&zoom=15&size=300x150&markers=color:red%7C${lat},${lng}&key=" 
-                       data-show-next-on-error="true"
-                       alt="Map">
-                  <div class="location-placeholder" style="display:none;">
-                    <svg viewBox="0 0 24 24" width="32" height="32">
-                      <path fill="currentColor" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
-                    </svg>
-                  </div>
-                </div>
-                <div class="location-info">
-                  <span class="location-name">${this.escapeHtml(locName)}</span>
-                  ${locAddress ? `<span class="location-address">${this.escapeHtml(locAddress)}</span>` : ''}
-                  <span class="location-coords">${lat.toFixed(6)}, ${lng.toFixed(6)}</span>
-                </div>
-              </a>
+        // Keep the card local. Only the explicit link sends coordinates to Maps.
+        const map = valid
+          ? `
+              <span class="location-coords" dir="ltr">${latitude.toFixed(6)}, ${longitude.toFixed(6)}</span>
+              <a class="location-link" href="https://www.google.com/maps?q=${latitude},${longitude}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" title="Opens in a new tab">
+                <span>Open in Google Maps</span>
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                  <path d="M3 13 13 3M4 3h9v9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </a>`
+          : '';
+        return `
+          <div class="message-location">
+            <div class="location-name">
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path fill="currentColor" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+              </svg>
+              <span dir="auto">${this.escapeHtml(place)}</span>
             </div>
-          `;
-        } else {
-          return `<div class="message-media">[ Location: ${this.escapeHtml(locName)} ]</div>`;
-        }
+            ${address ? `<span class="location-address" dir="auto">${this.escapeHtml(address)}</span>` : ''}
+            ${map}
+          </div>
+        `;
+      }
 
       case 'contact':
         return `<div class="message-media">[ Contact: ${this.escapeHtml(content.name)} ]</div>`;
