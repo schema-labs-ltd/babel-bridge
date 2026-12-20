@@ -1,3 +1,35 @@
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: swap;
+  src: url("assets/fonts/ibm-plex-sans-latin-wght-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("assets/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("assets/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+}
+
 :root {
   color-scheme: light;
   --bg: #f5f0e9;
@@ -189,6 +221,12 @@ pre {
   transform: translateY(-1px);
 }
 
+.tab-button:focus-visible,
+.copy-button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .button-primary {
   background: var(--accent);
   color: #f7fffd;
@@ -248,7 +286,7 @@ pre {
 }
 
 .hero h1,
-.section-heading h2,
+.section-heading :is(h1, h2),
 .final-cta h2 {
   margin: 16px 0 0;
   font-family: "Space Grotesk", sans-serif;
@@ -404,7 +442,7 @@ pre {
   margin-bottom: 32px;
 }
 
-.section-heading h2,
+.section-heading :is(h1, h2),
 .final-cta h2 {
   max-width: 12ch;
   font-size: clamp(2.4rem, 5vw, 4.4rem);
@@ -840,7 +878,7 @@ section,
     padding: 58px 0;
   }
 
-  .section-heading h2,
+  .section-heading :is(h1, h2),
   .final-cta h2 {
     max-width: none;
     font-size: clamp(2.1rem, 10vw, 3rem);
