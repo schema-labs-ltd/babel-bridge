@@ -35,8 +35,10 @@ final class WatchReplyUITests: XCTestCase {
         guard tapVisible(latest, in: app) else { return XCTFail("Latest reply button is not ready") }
         let heading = app.staticTexts["Reply to Studio team"]
         XCTAssertTrue(heading.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.buttons["Cancel"].wait(for: \.isHittable, toEqual: true, timeout: 15))
-        app.buttons["Cancel"].tap()
+        // Cancel is the last item in the reply ScrollView, below the
+        // quoted message, editor and Send. Bring it onscreen before tapping.
+        let cancel = app.buttons["Cancel"]
+        guard tapVisible(cancel, in: app) else { return XCTFail("The Watch Cancel button is not ready") }
         XCTAssertTrue(heading.wait(for: \.exists, toEqual: false, timeout: 10))
         let older = app.buttons["watch-message-one"]
         guard let visible = interactionFrame(older, in: app, swipe: true) else {
