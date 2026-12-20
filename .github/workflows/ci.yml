@@ -176,8 +176,19 @@ jobs:
       - name: Test frontend
         run: npx nx run web:test --outputStyle=stream
 
-      - name: Test the risk tier and merge health scripts
+      - name: Test the merge health script
         run: npx nx run tools-scripts:test --outputStyle=stream
+
+      # The production infrastructure (apps/aws). The tests plan and apply
+      # against mocked providers, so no AWS credentials are needed.
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Check the AWS Terraform
+        run: npx nx run-many -t format-check lint test -p aws --outputStyle=stream
 
       # web-extension:check runs web-extension:lint and :typecheck first.
       - name: Check formatting, Extension types and committed resource

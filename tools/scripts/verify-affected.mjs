@@ -90,16 +90,20 @@ export function affectedTasks(
 
 // Picks the scope from the GitHub event. Pull requests run what they affect.
 // The merge queue, pushes to main and manual runs run everything, as does a
-// pull request with no usable base.
+// pull request without a usable pair of revisions.
 export function scopeForEvent({ eventName, baseSha, headSha }) {
   if (eventName !== "pull_request") return { all: true };
-  if (!SHA.test(baseSha ?? "") || /^0+$/.test(baseSha)) return { all: true };
+  if (
+    [baseSha, headSha].some((sha) => !SHA.test(sha ?? "") || /^0+$/.test(sha))
+  ) {
+    return { all: true };
+  }
   return { base: baseSha, head: headSha };
 }
 
 // Checks the results of verify.yml's jobs, as `toJSON(needs)` gives them. Every
-// task in `tasks` must have a job that succeeded, and every other job must have
-// been skipped. Returns the problems found; an empty list means the check passes.
+// task in `tasks` must have a job that succeeded, and helpers must succeed
+// or be skipped. An empty list means the check passes.
 export function checkResults(tasks, needs) {
   const problems = [];
   const changes = needs.changes?.result;

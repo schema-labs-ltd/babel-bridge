@@ -23,6 +23,9 @@ struct ChatGPTAccountRows: View {
                 }
                 .platformCompactControlTypography()
                 .disabled(isBusy || (status.models ?? []).isEmpty)
+                Button("Refresh models") { refreshModels() }
+                    .disabled(isBusy)
+                    .accessibilityIdentifier("chatgpt-refresh-models")
                 Button("Sign out of ChatGPT", role: .destructive) { signOut() }
                     .disabled(isBusy)
             } else {
@@ -39,13 +42,13 @@ struct ChatGPTAccountRows: View {
                 .disabled(isBusy || status == nil)
                 .accessibilityIdentifier("chatgpt-sign-in")
             }
-            if let message {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         }
         .task { await load() }
+        if let message {
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private func signedInText(_ status: ChatGPTStatus) -> String {
@@ -67,11 +70,30 @@ struct ChatGPTAccountRows: View {
     }
 
     private func load() async {
+        // SwiftUI can start a task for each row in the group.
+        guard status == nil, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
         do { status = try await session.chatGPTStatus() } catch { message = error.localizedDescription }
     }
 
     private func signIn() {
         run { try await coordinator.signIn(session: session) }
+    }
+
+    private func refreshModels() {
+        let previous = status?.model
+        run {
+            message = "Refreshing models…"
+            let result = try await session.refreshChatGPTModels()
+            message = nil
+            if let previous, let models = result.models, !models.contains(where: { $0.slug == previous }) {
+                message = models.isEmpty
+                    ? "No ChatGPT models are currently available."
+                    : "Your previous model is no longer available, so the first listed model is now used."
+            }
+            return result
+        }
     }
 
     private func signOut() {
@@ -85,6 +107,7 @@ struct ChatGPTAccountRows: View {
     }
 
     private func run(_ action: @escaping @MainActor () async throws -> ChatGPTStatus) {
+        guard !isBusy else { return }
         isBusy = true
         message = nil
         Task {

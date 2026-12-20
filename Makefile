@@ -54,7 +54,7 @@ check-rust: nx-deps require-ffmpeg
 	$(NX) run-many -t format-check test lint -p server --outputStyle=stream
 
 check-web: web-deps extension-browser
-	$(NX) run-many -t $(CHECK_TARGETS) -p web web-extension tools-scripts --outputStyle=stream
+	$(NX) run-many -t $(CHECK_TARGETS) -p web web-extension tools-scripts aws --outputStyle=stream
 
 ci: check container-check
 
@@ -123,7 +123,7 @@ web-deps: nx-deps
 web-test: web-deps
 	$(NX) run web:test
 
-# The risk tier and merge health scripts in tools/scripts (CI's web job).
+# The merge health script in tools/scripts (CI's web job).
 scripts-test: nx-deps
 	$(NX) run tools-scripts:test
 
@@ -157,7 +157,7 @@ container-check: nx-deps
 
 # Nx maps changed files to projects (project roots and nx.json namedInputs). A change
 # to nx.json, the root lock file, this Makefile or ci.yml affects every
-# project; docs and other files outside apps/, libs/ and tools/ affect none.
+# project. Files under docs/ belong to the website project.
 check-fast: web-deps
 	@git merge-base HEAD $(BASE) >/dev/null 2>&1 || { echo "Cannot find $(BASE); fetch it or pass BASE=<rev>."; exit 1; }
 	@if { git diff --name-only $(BASE)...; git diff --name-only HEAD; git ls-files --others --exclude-standard; } | grep '^apps/ios/' >/dev/null; then echo "Apple paths changed: only the apple / apple CI check covers them."; fi

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 // A live null is accepted where the fixture holds a scalar, because the
 // fixtures cannot say which fields are optional, but not where it holds an
 // object or array, which the app models decode as required. Extra live keys are accepted, as the decoders ignore
-// them. Array items must match at least one item of the fixture array.
+// them. In tagged event arrays only compare samples with the same type.
 // Objects under an OPEN key (a message's `content`, whose fields depend on the
 // message type and are all optional in the app) may leave keys out.
 
@@ -28,8 +28,17 @@ export function shapeProblems(fixture, live, path = "$", open = false) {
   if (want === "array") {
     if (fixture.length === 0) return [];
     const problems = [];
+    const tagged = fixture.every((sample) => typeof sample?.type === "string");
     live.forEach((item, index) => {
-      const options = fixture.map((sample) =>
+      // Otherwise a malformed receipt could match a type-only heartbeat.
+      const samples = tagged
+        ? fixture.filter((sample) => sample.type === item?.type)
+        : fixture;
+      if (!samples.length) {
+        problems.push(`${path}[${index}].type: missing or unknown`);
+        return;
+      }
+      const options = samples.map((sample) =>
         shapeProblems(sample, item, `${path}[${index}]`),
       );
       if (options.every((option) => option.length > 0)) {
@@ -44,7 +53,7 @@ export function shapeProblems(fixture, live, path = "$", open = false) {
     const problems = [];
     for (const [key, value] of Object.entries(fixture)) {
       if (value === null) continue;
-      if (!(key in live)) {
+      if (!Object.hasOwn(live, key)) {
         if (open) continue;
         problems.push(`${path}.${key}: missing`);
         continue;
@@ -63,8 +72,17 @@ export function shapeProblems(fixture, live, path = "$", open = false) {
   return [];
 }
 
+// A JSON SyntaxError can include part of the input. Never include fixture
+// contents in the diagnostics sent to CI or saved with the evidence.
+export function readFixture(url) {
+  const text = readFileSync(url, "utf8");
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error("invalid JSON fixture");
+  }
+}
+
 export function loadFixture(root, name) {
-  return JSON.parse(
-    readFileSync(new URL(`fixtures/api/responses/${name}.json`, root), "utf8"),
-  );
+  return readFixture(new URL(`fixtures/api/responses/${name}.json`, root));
 }

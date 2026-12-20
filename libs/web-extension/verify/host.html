@@ -25,9 +25,9 @@
       window.calls = [];
       const frame = () => document.getElementById("app").contentWindow;
       const send = (data) =>
-        frame().postMessage({ jsonrpc: "2.0", ...data }, "*");
+        frame().postMessage({ jsonrpc: "2.0", ...data }, location.origin);
       async function callTool(name, args) {
-        window.calls.push({ name, args });
+        window.calls.push(name);
         const response = await fetch("/proxy", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -38,7 +38,8 @@
         return body;
       }
       window.addEventListener("message", async (event) => {
-        if (event.source !== frame()) return;
+        if (event.source !== frame() || event.origin !== location.origin)
+          return;
         const request = event.data;
         if (!request || request.jsonrpc !== "2.0") return;
         if (request.method === "ui/notifications/initialized") {
