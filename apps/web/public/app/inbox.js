@@ -262,6 +262,7 @@ export const inboxMethods = {
     this.quickReplies =
       this.quickReplies.length > 0 ? this.quickReplies : demo.quickReplies;
     this.globalUsage = demo.globalUsage;
+    this.resetReading?.();
     this.currentContactId = null;
 
     document.getElementById('password-overlay')?.classList.add('hidden');

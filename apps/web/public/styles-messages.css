@@ -157,6 +157,7 @@
 
 /* Messages List */
 .messages-list {
+  position: relative;
   flex: 1;
   min-height: 0; /* Critical: allows flex child to shrink and enables overflow */
   overflow-y: auto;
@@ -177,6 +178,63 @@
     );
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
+}
+
+/* Keep progress out of the message flow, including on browsers that don't
+   compensate for added rows above the viewport. */
+.messages-list > .loading-more-indicator {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 6px 12px;
+  background: var(--bg-secondary);
+  border-radius: 18px;
+  box-shadow: 0 2px 9px rgb(0 0 0 / 15%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.message-input-area {
+  position: relative;
+}
+
+.jump-latest:not([hidden]) {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  right: 14px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  cursor: pointer;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 50%;
+  box-shadow: 0 2px 9px rgb(0 0 0 / 18%);
+}
+
+.jump-latest:hover,
+.jump-latest:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.jump-latest-count {
+  position: absolute;
+  bottom: calc(100% - 9px);
+  min-width: 22px;
+  padding: 3px 6px;
+  border-radius: 14px;
+  color: var(--bg-secondary);
+  background: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
 }
 
 .messages-loading-state {

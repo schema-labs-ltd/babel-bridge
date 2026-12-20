@@ -1,8 +1,17 @@
 // Opening a conversation and loading, paginating and rendering its messages.
 
 import { conversationPageMethods } from './conversation-pages.js';
+import {
+  captureReading,
+  resetReading,
+  restoreReading,
+  updateReading,
+} from './conversation-scroll.js';
 export const conversationMethods = {
   ...conversationPageMethods,
+  resetReading() {
+    resetReading(this);
+  },
   // Select a contact
   async selectContact(contactId) {
     try {
@@ -103,6 +112,7 @@ export const conversationMethods = {
   },
 
   showMessagesLoading() {
+    resetReading(this);
     const container = document.getElementById('messages-list');
     if (!container) return;
 
@@ -196,6 +206,7 @@ export const conversationMethods = {
 
     // Add scroll handler
     this.handleMessagesScroll = () => {
+      updateReading(this, container);
       // Load more when scrolled near the top (within 200px)
       if (container.scrollTop < 200 && this.currentContactId) {
         this.loadOlderMessages(this.currentContactId);
@@ -218,6 +229,8 @@ export const conversationMethods = {
     // Add new indicator at top
     const indicator = document.createElement('div');
     indicator.className = 'loading-more-indicator';
+    indicator.setAttribute('role', 'status');
+    indicator.style.top = `${Math.max(0, container.scrollTop) + 8}px`;
     indicator.innerHTML =
       '<div class="loading-spinner"></div><span>Loading older messages...</span>';
     container.insertBefore(indicator, container.firstChild);
@@ -277,7 +290,7 @@ export const conversationMethods = {
   },
 
   // Render messages
-  renderMessages(messages) {
+  renderMessages(messages, arrival) {
     const container = document.getElementById('messages-list');
     if (this.topics?.selectedId)
       messages = this.getVisibleMessagesForCurrentConversation();
@@ -286,6 +299,7 @@ export const conversationMethods = {
     );
 
     if (displayMessages.length === 0) {
+      resetReading(this);
       const emptyMessage = this.messageSearchQuery
         ? 'No messages match your search yet'
         : this.starredOnly
@@ -297,6 +311,7 @@ export const conversationMethods = {
       return;
     }
 
+    const position = captureReading(this, container);
     let html = '';
     let lastDate = null;
 
@@ -312,7 +327,7 @@ export const conversationMethods = {
     }
 
     container.innerHTML = html;
-    this.scrollToBottom();
+    restoreReading(this, container, position, arrival);
 
     // Defer previews until after the first paint.
     this.scheduleLinkPreviewLoad(container);

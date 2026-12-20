@@ -1,5 +1,7 @@
 // Message list clicks, linkify, markdown, link previews, media and emoji.
 
+import { changePreview } from './conversation-scroll.js';
+
 export const messageMediaMethods = {
   handleMessagesListClick(event) {
     const target = event.target;
@@ -175,10 +177,13 @@ export const messageMediaMethods = {
 
     for (const url of urls) {
       const preview = await this.fetchLinkPreview(url);
+      if (!messageEl.isConnected) return;
       if (preview && !preview.error) {
         const cardHtml = this.renderLinkPreviewCard(preview, url);
         if (cardHtml) {
-          container.insertAdjacentHTML('beforeend', cardHtml);
+          changePreview(this, container, () =>
+            container.insertAdjacentHTML('beforeend', cardHtml),
+          );
         }
       }
     }

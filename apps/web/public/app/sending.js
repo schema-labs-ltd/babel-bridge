@@ -16,6 +16,8 @@ export const sendingMethods = {
     if (this.aiDraft?.kind === 'compose' || this.authExpired) return;
     this.cancelAiDraft?.();
     const contactId = this.currentContactId;
+    const visit = this.chatVisit;
+    const view = this.reading;
     const capturedReply = this.replyingTo ? { ...this.replyingTo } : null;
     const sendButton = document.getElementById('send-button');
     sendButton.disabled = true;
@@ -78,7 +80,7 @@ export const sendingMethods = {
           isTranslated: false,
         });
       }
-      this.refreshCurrentConversationView();
+      this.refreshCurrentConversationView(localMessage);
       this.scrollToBottom();
       this.updateContactInList(localMessage);
       this.renderConversationWorkspace();
@@ -162,7 +164,8 @@ export const sendingMethods = {
       }
 
       const messages = this.messages.get(contactId);
-      if (!messages.some((m) => m.id === localMessage.id)) {
+      const added = !messages.some((m) => m.id === localMessage.id);
+      if (added) {
         messages.push(localMessage);
         if (result.originalFollowUpSent && result.originalMessageId) {
           messages.push({
@@ -176,8 +179,13 @@ export const sendingMethods = {
             isTranslated: false,
           });
         }
-        this.refreshCurrentConversationView();
-        this.scrollToBottom();
+      }
+      if (this.currentContactId === contactId) {
+        if (added) this.refreshCurrentConversationView(localMessage);
+        // The live echo can precede the acknowledgement. Only this visit
+        // follows the send, including when the echo already added the row.
+        if (this.chatVisit === visit && this.reading === view)
+          this.scrollToBottom();
         this.updateChatHeaderNote();
         this.renderConversationWorkspace();
       }
@@ -231,6 +239,7 @@ export const sendingMethods = {
   async sendImage(file, target = this.composerTarget()) {
     if (!file || !target.contactId) return;
     const { contactId, reply, session, demo } = target;
+    const view = this.reading;
     const signedIn = () =>
       !this.authExpired &&
       session === this.composerSession &&
@@ -310,15 +319,14 @@ export const sendingMethods = {
       };
       if (!this.messages.has(contactId)) this.messages.set(contactId, []);
       const messages = this.messages.get(contactId);
-      if (!messages.some((m) => m.id === localMessage.id)) {
-        messages.push(localMessage);
-        if (
-          this.currentContactId === contactId &&
-          this.chatVisit === target.visit
-        ) {
-          this.refreshCurrentConversationView();
-          this.scrollToBottom();
-        }
+      const added = !messages.some((m) => m.id === localMessage.id);
+      if (added) messages.push(localMessage);
+      if (
+        this.currentContactId === contactId &&
+        this.chatVisit === target.visit
+      ) {
+        if (added) this.refreshCurrentConversationView(localMessage);
+        if (this.reading === view) this.scrollToBottom();
       }
       this.updateContactInList(localMessage);
     } catch (error) {

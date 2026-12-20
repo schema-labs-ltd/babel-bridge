@@ -1,5 +1,7 @@
 // Rendering message content by type, appending messages and drafts.
 
+import { updateReading } from './conversation-scroll.js';
+
 import {
   getDraftText,
   upsertDraft,
@@ -362,6 +364,7 @@ export const messageContentMethods = {
   scrollToBottom() {
     const container = document.getElementById('messages-list');
     container.scrollTop = container.scrollHeight;
+    updateReading(this, container);
   },
 
   restoreDraftForCurrentContact() {

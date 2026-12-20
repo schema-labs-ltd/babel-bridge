@@ -76,6 +76,7 @@ export const connectionMethods = {
       const result = await response.json();
 
       if (result.success) {
+        this.resetReading?.();
         this.viewedMessageTracker?.setPaused(true);
         clearInterval(this.viewedMessagesTimer);
         this.viewedMessagesTimer = null;

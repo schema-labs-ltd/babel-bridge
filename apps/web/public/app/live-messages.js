@@ -215,7 +215,8 @@ export const liveMessagesMethods = {
     }
 
     const messages = this.messages.get(message.contactId);
-    if (!messages.some((m) => m.id === message.id)) {
+    const added = !messages.some((m) => m.id === message.id);
+    if (added) {
       messages.push(message);
       messages.sort((a, b) => a.timestamp - b.timestamp);
     }
@@ -229,8 +230,7 @@ export const liveMessagesMethods = {
 
     // If this contact is currently selected, show the message
     if (this.currentContactId === message.contactId) {
-      this.refreshCurrentConversationView();
-      this.scrollToBottom();
+      if (added) this.refreshCurrentConversationView(message);
       this.updateChatHeaderNote();
       this.renderConversationWorkspace();
     }
