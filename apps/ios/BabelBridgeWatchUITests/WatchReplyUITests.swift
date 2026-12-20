@@ -24,15 +24,18 @@ final class WatchReplyUITests: XCTestCase {
         app.launchArguments = ["-demo"]
         app.launch()
         let latest = app.buttons["watch-reply-latest"]
-        XCTAssertTrue(latest.waitForExistence(timeout: 15))
+        XCTAssertTrue(latest.waitForExistence(timeout: 30))
         XCTAssertNotNil(interactionFrame(latest, in: app))
         let feed = XCTAttachment(screenshot: app.screenshot())
         feed.name = "Watch unified Messages"
         feed.lifetime = .keepAlways
         add(feed)
-        latest.tap()
+        // The first screenshot on a cold Watch can take several seconds.
+        // Validate the row again after it, then perform one visible tap.
+        guard tapVisible(latest, in: app) else { return XCTFail("Latest reply button is not ready") }
         let heading = app.staticTexts["Reply to Studio team"]
-        XCTAssertTrue(heading.waitForExistence(timeout: 15))
+        XCTAssertTrue(heading.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Cancel"].wait(for: \.isHittable, toEqual: true, timeout: 15))
         app.buttons["Cancel"].tap()
         XCTAssertTrue(heading.wait(for: \.exists, toEqual: false, timeout: 10))
         let older = app.buttons["watch-message-one"]
@@ -61,28 +64,60 @@ final class WatchReplyUITests: XCTestCase {
         selected.name = "Watch selected message reply"
         selected.lifetime = .keepAlways
         add(selected)
-        field.tap()
+        guard tapVisible(field, in: app) else { return XCTFail("The Watch reply field is not ready") }
         // watchOS presents a separate editor after the tap returns. With a
         // hardware keyboard attached, only the editor controls may appear.
         let done = app.buttons["Done"].firstMatch
-        guard app.keyboards.firstMatch.waitForExistence(timeout: 5)
-                || done.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
-            return XCTFail("The Watch reply editor did not open")
+        let keyboard = app.keyboards.firstMatch
+        let opened = Date().addingTimeInterval(25)
+        while !keyboard.exists && !(done.exists && done.isHittable) {
+            guard Date() < opened else { return XCTFail("The Watch reply editor did not open") }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
         app.typeText("Thanks")
-        if done.exists { done.tap() }
         let send = app.buttons["watch-send"]
-        XCTAssertTrue(send.waitForExistence(timeout: 5))
-        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-        send.tap()
-        XCTAssertTrue(app.staticTexts["Message sent"].waitForExistence(timeout: 5))
+        // The system editor can replace its controls after typing. Wait for
+        // a usable Done control or for the editor to return the text itself.
+        // Neither state alone proves the text reached the app.
+        let finish = Date().addingTimeInterval(30)
+        while Date() < finish {
+            if done.exists && done.isEnabled && done.isHittable {
+                done.tap()
+                break
+            }
+            if send.exists && send.isEnabled && field.exists && !keyboard.exists &&
+                (field.isHittable || send.isHittable) { break }
+            let key = keyboard.keys["Done"].firstMatch
+            if keyboard.exists && key.exists && key.isHittable && key.isEnabled {
+                key.tap()
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertTrue(send.waitForExistence(timeout: 20))
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        guard tapVisible(send, in: app) else { return XCTFail("The Watch Send button is not ready") }
+        XCTAssertTrue(app.staticTexts["Message sent"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["OK"].exists)
         let confirmation = XCTAttachment(screenshot: app.screenshot())
         confirmation.name = "Watch reply sent"
         confirmation.lifetime = .keepAlways
         add(confirmation)
         app.buttons["OK"].tap()
-        XCTAssertFalse(app.textFields["watch-reply-text"].exists)
+        XCTAssertTrue(field.wait(for: \.exists, toEqual: false, timeout: 10))
+    }
+
+    @MainActor
+    private func tapVisible(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard let frame = interactionFrame(element, in: app) else { return false }
+        let screen = app.frame
+        let visible = frame.intersection(screen.insetBy(dx: 0, dy: screen.height * 0.12))
+        guard !visible.isEmpty && element.isHittable else { return false }
+        app.coordinate(withNormalizedOffset: CGVector(
+            dx: (visible.midX - screen.minX) / screen.width,
+            dy: (visible.midY - screen.minY) / screen.height
+        )).tap()
+        return true
     }
 
     // A watchOS List can snap straight from one row to the next.
