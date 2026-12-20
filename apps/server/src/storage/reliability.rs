@@ -28,8 +28,10 @@ impl MessageStore {
             "DELETE FROM pending_notifications WHERE message_id NOT IN (SELECT id FROM messages)",
             [],
         )?;
+        // CROSS JOIN keeps SQLite on the pending queue first. Otherwise it can
+        // scan the entire message timestamp index even when the queue is empty.
         let mut query = conn.prepare(&format!(
-            "SELECT n.message_id FROM pending_notifications n JOIN messages m ON m.id=n.message_id
+            "SELECT n.message_id FROM pending_notifications n CROSS JOIN messages m ON m.id=n.message_id
              WHERE {NOTIFICATION_READY}
              ORDER BY m.timestamp, n.rowid LIMIT 20",
         ))?;

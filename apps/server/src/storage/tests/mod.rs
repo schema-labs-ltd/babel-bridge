@@ -121,6 +121,7 @@ fn oauth_row_count(conn: &Connection, sql: &str) -> i64 {
 }
 
 mod messages;
+mod notification_poll;
 mod oauth;
 mod oauth_hash_migration;
 mod oauth_hashes;
