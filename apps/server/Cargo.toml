@@ -67,7 +67,7 @@ async-trait = "0.1"
 # OAuth 2.0 / PKCE support
 sha2 = "0.10"
 base64 = "0.22"
-jsonwebtoken = "9"
+jsonwebtoken = "10"
 
 [dev-dependencies]
 # Run the notification and HTTP avatar deadlines against a paused clock.
