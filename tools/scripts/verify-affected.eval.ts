@@ -15,7 +15,7 @@ const ALL = ["website", "server", "wa-bridge", "web", "web-extension"]
 
 // Keep this list independent of Nx discovery. Removing or renaming a target
 // must fail the check, even if Nx reports an empty affected set.
-const IMPLEMENTED: string[] = ["server"];
+const IMPLEMENTED: string[] = ["server", "wa-bridge"];
 
 const CASES = [
   {
@@ -24,8 +24,9 @@ const CASES = [
   },
   {
     files: ["Dockerfile"],
-    runs: ["server", "web", "web-extension"],
-    skips: ["website", "wa-bridge", "ios", "tools-scripts"],
+    // wa-bridge too: its check builds the Dockerfile's go-builder stage.
+    runs: ["server", "web", "web-extension", "wa-bridge"],
+    skips: ["website", "ios", "tools-scripts"],
   },
   {
     files: ["apps/aws/scripts/run-server.sh"],
