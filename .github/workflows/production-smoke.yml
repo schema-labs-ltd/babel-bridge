@@ -1,0 +1,81 @@
+name: Production smoke
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+      url:
+        required: true
+        type: string
+  schedule:
+    - cron: "37 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  public:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      REVISION: ${{ inputs.revision || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare the public service with the expected commit
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+          DEPLOY_URL: ${{ inputs.url }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          echo "Checking the public service against $REVISION"
+          node tools/scripts/production-smoke.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Checked commit $REVISION" >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
+  # A separate job can write a tracking issue. It checks out no repository
+  # code and accepts no text from production or the check logs.
+  report:
+    needs: public
+    if: ${{ failure() && needs.public.result == 'failure' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: report-production-smoke
+      cancel-in-progress: false
+    steps:
+      - name: Open or update the production incident
+        uses: actions/github-script@v7
+        env:
+          REVISION: ${{ inputs.revision || github.sha }}
+        with:
+          script: |
+            const revision = process.env.REVISION;
+            if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error("Invalid revision");
+            const title = "Production smoke failing";
+            const run = process.env.GITHUB_SERVER_URL + "/" + process.env.GITHUB_REPOSITORY +
+              "/actions/runs/" + context.runId + "/attempts/" + process.env.GITHUB_RUN_ATTEMPT;
+            const body = "The [production checks](" + run + ") failed for " +
+              revision + ". Check the runner setup and the anonymous requests. If a merged change broke production, " +
+              "open a revert PR first as described in AGENTS.md.";
+            for await (const page of github.paginate.iterator(github.rest.issues.listForRepo,
+              {...context.repo, state: "open", per_page: 100})) {
+              const issue = page.data.find(i => !i.pull_request && i.title === title);
+              if (issue) {
+                await github.rest.issues.createComment({...context.repo, issue_number: issue.number, body});
+                return;
+              }
+            }
+            await github.rest.issues.create({...context.repo, title, body});
