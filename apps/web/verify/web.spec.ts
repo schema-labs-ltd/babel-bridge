@@ -140,6 +140,7 @@ test("after a server restart the app reconnects and keeps the draft", async ({
   await openApp(page);
   // A returning user's session comes from the stored token, not a fresh
   // sign-in, so the password form must still work when it ends.
+  await guard.waitForApiIdle();
   await page.reload();
   await expect(page.locator("#main-container")).toBeVisible();
   await openChat(page, FAKE.lucia);
@@ -175,6 +176,7 @@ test("after a server restart the app reconnects and keeps the draft", async ({
     await expect(page.locator("#password-overlay")).toBeVisible({
       timeout: 45_000,
     });
+    await guard.waitForApiIdle();
     guard.allow();
     await signIn(page);
     await expect(page.locator("#main-container")).toBeVisible();
@@ -207,6 +209,7 @@ test("after a server restart the app reconnects and keeps the draft", async ({
     sent.locator(".delivery-pending, .delivery-uncertain"),
   ).toHaveCount(0);
   // The same session reloads the app straight into the inbox.
+  await guard.waitForApiIdle();
   await page.reload();
   await expect(page.locator("#main-container")).toBeVisible();
   await openChat(page, FAKE.lucia);
