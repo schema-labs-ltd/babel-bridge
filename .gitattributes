@@ -7,3 +7,4 @@ libs/web-extension/dist/** linguist-generated
 *.pbxproj linguist-generated
 **/.terraform.lock.hcl linguist-generated
 *.xcassets/** linguist-generated
+apps/web/public/vendor/qrcodejs-1.0.0/qrcode.min.js linguist-generated linguist-vendored
