@@ -88,6 +88,10 @@ extension APIClient {
         )
     }
 
+    func refreshChatGPTModels() async throws -> ChatGPTStatus {
+        try await authorizedRequest("/api/chatgpt/models/refresh", method: "POST", body: Data("{}".utf8))
+    }
+
     func setChatGPTModel(_ model: String) async throws -> ChatGPTStatus {
         try await authorizedRequest(
             "/api/chatgpt/model",

@@ -12,7 +12,7 @@ export const FAKE = {
 export const PASSWORD = process.env.VERIFY_WEB_PASSWORD ?? "";
 
 type Guard = {
-  // Problems matching one of these patterns do not fail the test.
+  // Set the expected errors for the current action. Calling without patterns resets them.
   allow: (...patterns: RegExp[]) => void;
 };
 
@@ -22,28 +22,41 @@ export const test = base.extend<{ guard: Guard }>({
   guard: [
     async ({ page, baseURL }, use) => {
       const problems: string[] = [];
-      const allowed: RegExp[] = [];
+      let allowed: RegExp[] = [];
+      const report = (problem: string) => {
+        if (!allowed.some((pattern) => pattern.test(problem)))
+          problems.push(problem);
+      };
       const origin = new URL(baseURL ?? "").origin;
+      await page.route("**/*", async (route) => {
+        const url = new URL(route.request().url());
+        if (/^https?:$/.test(url.protocol) && url.origin !== origin) {
+          problems.push("unexpected external browser request");
+          await route.abort();
+        } else await route.continue();
+      });
+      // Uncaught application errors are never expected, even during a restart.
       page.on("pageerror", (error) =>
         problems.push(`page error: ${error.message}`),
       );
       page.on("console", (message) => {
         if (message.type() === "error") {
-          problems.push(`console.error: ${message.text()}`);
+          report(`console.error: ${message.text()}`);
         }
       });
       page.on("response", (response) => {
         const url = new URL(response.url());
         if (url.origin === origin && response.status() >= 400) {
           const method = response.request().method();
-          problems.push(`HTTP ${response.status()} ${method} ${url.pathname}`);
+          report(`HTTP ${response.status()} ${method} ${url.pathname}`);
         }
       });
-      await use({ allow: (...patterns) => allowed.push(...patterns) });
-      const unexpected = problems.filter(
-        (problem) => !allowed.some((pattern) => pattern.test(problem)),
-      );
-      expect(unexpected, "unexpected page, console or HTTP errors").toEqual([]);
+      await use({
+        allow: (...patterns) => {
+          allowed = patterns;
+        },
+      });
+      expect(problems, "unexpected page, console or HTTP errors").toEqual([]);
     },
     { auto: true },
   ],

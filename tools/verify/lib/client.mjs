@@ -42,15 +42,23 @@ export async function until(what, timeoutMs, check, intervalMs = 250) {
 }
 
 export class Client {
-  constructor(baseUrl) {
+  constructor(baseUrl, secrets = new Set()) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.token = null;
+    this.secrets = secrets;
     // Route name -> JSON bodies received, for the fixture shape check.
     this.seen = new Map();
   }
 
   async request(method, path, { body, auth = true, headers = {} } = {}) {
-    const init = { method, headers: { ...headers } };
+    // Register credentials before every validation, including rejected logins.
+    if (path === "/api/auth" && body?.password) this.secrets.add(body.password);
+    const init = {
+      method,
+      headers: { ...headers },
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    };
     if (auth && this.token) init.headers.authorization = `Bearer ${this.token}`;
     if (body !== undefined) {
       init.headers["content-type"] = "application/json";
@@ -62,6 +70,9 @@ export class Client {
     if ((response.headers.get("content-type") ?? "").includes("json")) {
       try {
         json = JSON.parse(text);
+        if (path === "/api/auth" && typeof json?.token === "string") {
+          this.secrets.add(json.token);
+        }
       } catch {
         json = undefined;
       }
@@ -92,7 +103,11 @@ export class Client {
       auth: false,
       fixture: "auth",
     });
-    if (json.success !== true || typeof json.token !== "string") {
+    if (
+      json.success !== true ||
+      typeof json.token !== "string" ||
+      !json.token
+    ) {
       throw new Error("sign-in with the right password did not return a token");
     }
     this.token = json.token;
@@ -136,7 +151,7 @@ export function redactor(secrets) {
   return (text) => {
     let out = String(text);
     for (const secret of secrets()) {
-      if (secret && secret.length >= 6)
+      if (typeof secret === "string" && secret.length)
         out = out.split(secret).join(SECRET_MARK);
     }
     return out;

@@ -42,6 +42,29 @@ export function referencedAssets(html) {
   return [...assets].sort();
 }
 
+const assetTypes = {
+  css: ["text/css"],
+  js: ["application/javascript", "text/javascript"],
+  png: ["image/png"],
+  json: ["application/json", "application/manifest+json"],
+};
+
+export function checkAsset(asset, response) {
+  if (response.status !== 200) {
+    throw new Error(`${asset} returned ${response.status}`);
+  }
+  if (!response.text.trim()) throw new Error(`${asset} is empty`);
+  const types = assetTypes[asset.split(".").pop()];
+  const mediaType = response.headers
+    .get("content-type")
+    ?.split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (types && !types.includes(mediaType)) {
+    throw new Error(`${asset} has an unexpected content type`);
+  }
+}
+
 export async function publicSurface(client, log) {
   await step("health is ok", log, async () => {
     const { json } = await client.json("GET", "/api/health", {
@@ -49,7 +72,7 @@ export async function publicSurface(client, log) {
       fixture: "health",
     });
     if (json.ok !== true || json.service !== "whatsapp-translator") {
-      throw new Error(`unexpected health body ${JSON.stringify(json)}`);
+      throw new Error("unexpected health response");
     }
   });
   await step("index.html and every asset it references load", log, async () => {
@@ -61,9 +84,7 @@ export async function publicSurface(client, log) {
     if (assets.length === 0) throw new Error("index.html references no assets");
     for (const asset of assets) {
       const response = await client.request("GET", asset, { auth: false });
-      if (response.status !== 200) {
-        throw new Error(`${asset} returned ${response.status}`);
-      }
+      checkAsset(asset, response);
     }
     log(`  ${assets.length} assets: ${assets.join(" ")}`);
   });
@@ -250,8 +271,11 @@ export async function translateJourney(client, log) {
       },
       fixture: "translate",
     });
-    if (json.success !== true || !json.translatedText) {
-      throw new Error(`translate failed: ${json.error ?? "no text"}`);
+    if (
+      json.success !== true ||
+      json.translatedText !== `[Spanish → English] ${FAKE.translatable.text}`
+    ) {
+      throw new Error("expected the fake Spanish to English translation");
     }
   });
 }
@@ -310,12 +334,15 @@ const WRONG_PASSWORD_WARNING = /Failed authentication attempt/;
 export async function diagnosticsJourney(
   client,
   log,
-  { wrongPasswordTried = false } = {},
+  { wrongPasswordTried = false, commit } = {},
 ) {
   const expected = [FAKE_AI_WARNING];
   if (wrongPasswordTried) expected.push(WRONG_PASSWORD_WARNING);
   await step("diagnostics report no unexpected problems", log, async () => {
     const { json } = await client.json("GET", "/api/diagnostics");
+    if (commit && json.commit !== commit) {
+      throw new Error("diagnostics did not identify the running commit");
+    }
     if (!Array.isArray(json.recentProblems)) {
       throw new Error("no recentProblems list");
     }
@@ -323,9 +350,7 @@ export async function diagnosticsJourney(
       .map((problem) => problem.line)
       .filter((line) => !expected.some((pattern) => pattern.test(line)));
     if (unexpected.length > 0) {
-      throw new Error(
-        `${unexpected.length} problems: ${unexpected.join(" | ")}`,
-      );
+      throw new Error(`${unexpected.length} unexpected warnings or errors`);
     }
   });
 }

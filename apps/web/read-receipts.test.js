@@ -97,3 +97,47 @@ test('visibility clips to the message viewport and allows long messages without 
   assert.equal(isMessageVisible(rect(150, 230), view), true);
   assert.equal(isMessageVisible(rect(150, 1000), view), true);
 });
+
+test('locking a chat resets dwell time and preserves earned receipts', async () => {
+  const sent = [];
+  const tracker = new ViewedMessageTracker({
+    pending: { earlier: ['queued'] },
+    send: async (chat, ids) => sent.push([chat, ids]),
+  });
+  const message = incoming('partial');
+  tracker.sample([message], { active: true, now: 0 });
+  tracker.sample([message], { active: true, now: 600 });
+  tracker.setPaused(true);
+  tracker.sample([message, incoming('hidden')], { active: true, now: 1000 });
+  tracker.sample([message, incoming('hidden')], { active: true, now: 2200 });
+  await tracker.flush();
+  assert.deepEqual(sent, []);
+  tracker.setPaused(false);
+  tracker.sample([message], { active: true, now: 3000 });
+  tracker.sample([message], { active: true, now: 3699 });
+  await tracker.flush();
+  assert.deepEqual(sent, [['earlier', ['queued']]]);
+  tracker.sample([message], { active: true, now: 3700 });
+  await tracker.flush();
+  await tracker.flush();
+  assert.deepEqual(sent, [
+    ['earlier', ['queued']],
+    ['family@g.us', ['partial']],
+  ]);
+});
+
+test('locking mid-flush pauses the next chat without replaying the first', async () => {
+  const sent = [];
+  const tracker = new ViewedMessageTracker({
+    pending: { first: ['a'], second: ['b'] },
+    send: async (chat) => {
+      sent.push(chat);
+      if (chat === 'first') tracker.setPaused(true);
+    },
+  });
+  await tracker.flush();
+  assert.deepEqual(sent, ['first']);
+  tracker.setPaused(false);
+  await tracker.flush();
+  assert.deepEqual(sent, ['first', 'second']);
+});

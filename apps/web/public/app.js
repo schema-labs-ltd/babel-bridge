@@ -11,9 +11,10 @@ import { composerAssistMethods } from './app/composer-assist.js?v=20261103-camer
 import { inboxMethods } from './app/inbox.js?v=20261103-web-conversation';
 import { commandPaletteMethods } from './app/command-palette.js';
 import { workspacePanelMethods } from './app/workspace-panel.js';
-import { connectionMethods } from './app/connection.js?v=20261103-web-conversation';
+import { sessionMethods } from './app/session.js';
+import { connectionMethods } from './app/connection.js?v=20261220-session';
 import { liveMessagesMethods } from './app/live-messages.js';
-import { contactsMethods } from './app/contacts.js?v=20261103-web-conversation';
+import { contactsMethods } from './app/contacts.js?v=20261220-session';
 import { conversationMethods } from './app/conversation.js';
 import { messageRenderMethods } from './app/message-render.js?v=20261103-web-conversation';
 import { messageContentMethods } from './app/message-content.js';
@@ -803,57 +804,6 @@ class WhatsAppClient {
     this.applyAppearanceTheme();
     this.init();
   }
-
-  async init() {
-    // The password form must work whenever the overlay shows, including
-    // when a session that started from a stored token ends later.
-    this.bindPasswordEvents();
-
-    // Check if authentication is required
-    const authRequired = await this.checkAuth();
-
-    if (authRequired && !this.authToken) {
-      this.showPasswordOverlay();
-      return;
-    }
-
-    // If we have a token, verify it's still valid
-    if (authRequired && this.authToken) {
-      const valid = await this.verifyToken();
-      if (!valid) {
-        this.authToken = null;
-        localStorage.removeItem('wa_auth_token');
-        this.showPasswordOverlay();
-        return;
-      }
-    }
-
-    // Auth passed, continue with normal initialization
-    this.startApp();
-  }
-
-  startApp() {
-    document.getElementById('password-overlay')?.classList.add('hidden');
-    this.connectWebSocket();
-    // Signing in again after the session expires starts the app a second
-    // time. Its listeners are already bound, and binding them again would
-    // make every tap run twice, so Send would post the message twice.
-    if (this.appStarted) return;
-    this.appStarted = true;
-    this.bindEvents();
-    this.updateInputPlaceholder();
-    this.setupVisualViewport();
-    this.updateNotificationPrompt();
-    this.setupNotificationPermissionRequest();
-    this.renderQuickReplies();
-    this.updateConversationMenuUI();
-    this.updateStarredToggleUI();
-    this.updateChatSearchUI();
-    this.syncInboxControls();
-    this.syncAppearanceControls();
-    this.updateWorkspaceUI();
-    this.renderVisitorDashboard();
-  }
 }
 
 // Methods live in ./app/*.js by area. Install them as non-enumerable
@@ -864,6 +814,7 @@ for (const methods of [
   inboxMethods,
   commandPaletteMethods,
   workspacePanelMethods,
+  sessionMethods,
   connectionMethods,
   liveMessagesMethods,
   contactsMethods,

@@ -1,10 +1,6 @@
-// Viewport, sign-in, WebSocket connection, live status and QR linking.
+// Viewport, WebSocket connection, live status and QR linking.
 
-import {
-  createReliableFetch,
-  reconnectDelay,
-  mergeMessageUpdate,
-} from '../send-recovery.js';
+import { reconnectDelay, mergeMessageUpdate } from '../send-recovery.js';
 import { calculateViewportLayout } from '../viewport.js?v=20260616-reactions-ui';
 
 export const connectionMethods = {
@@ -55,119 +51,6 @@ export const connectionMethods = {
     window.addEventListener('resize', updateViewportHeight);
     window.addEventListener('orientationchange', updateViewportHeight);
     window.addEventListener('pageshow', updateViewportHeight);
-  },
-
-  async checkAuth() {
-    try {
-      const response = await fetch('/api/auth/check');
-      const data = await response.json();
-      return data.required;
-    } catch (err) {
-      console.error('Failed to check auth:', err);
-      return false;
-    }
-  },
-
-  async verifyToken() {
-    try {
-      // Try to make an authenticated request to verify token is valid
-      const response = await this.apiFetch('/api/status', {
-        headers: this.getAuthHeaders(),
-      });
-      return response.ok;
-    } catch (err) {
-      return false;
-    }
-  },
-
-  showPasswordOverlay() {
-    document.getElementById('password-overlay')?.classList.remove('hidden');
-    document.getElementById('connecting-overlay')?.classList.add('hidden');
-    document.getElementById('password-input')?.focus();
-  },
-
-  bindPasswordEvents() {
-    const form = document.getElementById('password-form');
-    const input = document.getElementById('password-input');
-    const error = document.getElementById('password-error');
-
-    form?.addEventListener('submit', (event) => {
-      event.preventDefault();
-      this.handleLogin();
-    });
-
-    input?.addEventListener('input', () => {
-      error?.classList.add('hidden');
-    });
-  },
-
-  async handleLogin() {
-    const input = document.getElementById('password-input');
-    const submit = document.getElementById('password-submit');
-    const error = document.getElementById('password-error');
-
-    const password = input?.value;
-    if (!password) return;
-
-    submit.disabled = true;
-    error?.classList.add('hidden');
-
-    try {
-      const response = await fetch('/api/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        this.authExpired = false;
-        // Store token
-        if (result.token) {
-          this.authToken = result.token;
-          localStorage.setItem('wa_auth_token', result.token);
-        }
-
-        // Clear password input
-        if (input) input.value = '';
-
-        // Start the app
-        this.startApp();
-      } else {
-        if (error) error.textContent = result.error || 'Unable to sign in.';
-        error?.classList.remove('hidden');
-        input?.focus();
-        input?.select();
-      }
-    } catch (err) {
-      console.error('Login failed:', err);
-      error?.classList.remove('hidden');
-    } finally {
-      submit.disabled = false;
-    }
-  },
-
-  // Get auth headers for API requests
-  getAuthHeaders(baseHeaders = {}) {
-    const headers = { ...baseHeaders };
-    if (this.authToken) {
-      headers['Authorization'] = `Bearer ${this.authToken}`;
-    }
-    return headers;
-  },
-
-  async apiFetch(url, options = {}) {
-    this.reliableFetch ||= createReliableFetch();
-    const response = await this.reliableFetch(url, {
-      ...options,
-      headers: this.getAuthHeaders(options.headers || {}),
-    });
-    if (response.status === 401) {
-      this.authExpired = true;
-      this.showPasswordOverlay();
-    }
-    return response;
   },
 
   // Handle logout
@@ -542,12 +425,9 @@ export const connectionMethods = {
     document.getElementById('qr-overlay').classList.remove('hidden');
     document.getElementById('main-container').classList.add('hidden');
 
-    // Generate QR code
     const container = document.getElementById('qr-container');
-    container.innerHTML = '';
-
-    // Use QRCode library if available, otherwise show text
-    if (typeof QRCode !== 'undefined') {
+    container.replaceChildren();
+    try {
       new QRCode(container, {
         text: qrData,
         width: 264,
@@ -556,28 +436,13 @@ export const connectionMethods = {
         colorLight: '#ffffff',
         correctLevel: QRCode.CorrectLevel.L,
       });
-    } else {
-      // Fallback: create canvas QR code manually using simple approach
-      this.renderQRCode(container, qrData);
-    }
-  },
-
-  // Fallback QR code renderer - displays text if library not available
-  renderQRCode(container, data) {
-    // If QRCode library is available, use it
-    if (typeof QRCode !== 'undefined') {
-      container.innerHTML = '';
-      new QRCode(container, {
-        text: data,
-        width: 264,
-        height: 264,
-        colorDark: '#000000',
-        colorLight: '#ffffff',
-        correctLevel: QRCode.CorrectLevel.L,
-      });
-    } else {
-      // Fallback: show the QR data as text for manual entry
-      container.innerHTML = `<div style="word-break: break-all; font-size: 10px; max-width: 264px;">${data}</div>`;
+    } catch {
+      // A pairing payload is private and cannot be entered manually.
+      container.textContent =
+        'Could not display the QR code. Refresh the page to try again.';
+    } finally {
+      // QRCode.js puts the payload in a tooltip as well as the graphic.
+      container.removeAttribute('title');
     }
   },
 

@@ -10,9 +10,18 @@ export class ViewedMessageTracker {
       Object.entries(pending).map(([chat, ids]) => [chat, new Set(ids)]),
     );
     this.sending = false;
+    this.paused = false;
+  }
+
+  setPaused(paused) {
+    this.paused = paused;
+    // The password screen breaks continuous viewing. Keep receipts that
+    // were already earned while the chat was visible.
+    if (paused) this.since.clear();
   }
 
   sample(messages, { active, now }) {
+    if (this.paused) return;
     const visible = new Set();
     if (active)
       for (const message of messages) {
@@ -48,6 +57,8 @@ export class ViewedMessageTracker {
     this.sending = true;
     try {
       for (const [chat, ids] of this.pending) {
+        // Another request can expire the session while a batch is in flight.
+        if (this.paused) break;
         const batch = [...ids].slice(0, 200);
         await this.send(chat, batch);
         for (const id of batch) ids.delete(id);

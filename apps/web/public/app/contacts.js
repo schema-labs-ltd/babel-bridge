@@ -1,6 +1,9 @@
 // Contact list, avatars, previews and viewed-message tracking.
 
-import { ViewedMessageTracker, isMessageVisible } from '../read-receipts.js';
+import {
+  ViewedMessageTracker,
+  isMessageVisible,
+} from '../read-receipts.js?v=20261220-session';
 import {
   describeMessageForPreview,
   getDraftPreview,
@@ -325,9 +328,11 @@ export const contactsMethods = {
           );
       },
     });
+    tracker.setPaused(Boolean(this.authExpired));
     this.viewedMessageTracker = tracker;
     let retryAt = 0;
     this.viewedMessagesTimer = setInterval(() => {
+      if (tracker.paused) return;
       const root = document.getElementById('messages-list');
       const chatView = document.getElementById('chat-view');
       const covered = [...document.querySelectorAll('.modal')].some(
