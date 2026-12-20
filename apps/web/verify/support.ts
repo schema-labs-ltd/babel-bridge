@@ -1,4 +1,9 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import {
+  test as base,
+  expect,
+  type Page,
+  type Request,
+} from "@playwright/test";
 
 export { expect };
 
@@ -14,6 +19,7 @@ export const PASSWORD = process.env.VERIFY_WEB_PASSWORD ?? "";
 type Guard = {
   // Set the expected errors for the current action. Calling without patterns resets them.
   allow: (...patterns: RegExp[]) => void;
+  waitForApiIdle: () => Promise<void>;
 };
 
 // Every test fails on an uncaught page error, a console.error, or a 4xx or 5xx
@@ -28,6 +34,23 @@ export const test = base.extend<{ guard: Guard }>({
           problems.push(problem);
       };
       const origin = new URL(baseURL ?? "").origin;
+      // The app defers usage and avatar requests until after it paints.
+      // Drain them before intentionally taking the server down so a slow
+      // response cannot be confused with a failure to recover the session.
+      const pending = new Set<Request>();
+      let lastApiRequest = Date.now();
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.origin === origin && url.pathname.startsWith("/api/")) {
+          pending.add(request);
+          lastApiRequest = Date.now();
+        }
+      });
+      const complete = (request: Request) => {
+        if (pending.delete(request)) lastApiRequest = Date.now();
+      };
+      page.on("requestfinished", complete);
+      page.on("requestfailed", complete);
       await page.route("**/*", async (route) => {
         const url = new URL(route.request().url());
         if (/^https?:$/.test(url.protocol) && url.origin !== origin) {
@@ -52,6 +75,16 @@ export const test = base.extend<{ guard: Guard }>({
         }
       });
       await use({
+        waitForApiIdle: async () => {
+          await expect
+            .poll(
+              () => pending.size === 0 && Date.now() - lastApiRequest >= 500,
+              {
+                message: "API requests should settle before a restart",
+              },
+            )
+            .toBe(true);
+        },
         allow: (...patterns) => {
           allowed = patterns;
         },

@@ -151,6 +151,7 @@ test("after a server restart the app reconnects and keeps the draft", async ({
   // Keep the same page and draft for both expiries. The second sign-in
   // catches listeners or reconnect timers accumulating between sessions.
   for (let cycle = 0; cycle < 2; cycle++) {
+    await guard.waitForApiIdle();
     // Web sessions live in the server's memory, so a restart signs the browser
     // out: the app shows Connecting…, then asks for the password again. The
     // requests cut off by the restart fail on purpose.
@@ -158,6 +159,7 @@ test("after a server restart the app reconnects and keeps the draft", async ({
       ...expiredSession,
       /^HTTP 401 POST \/api\/contacts\/[^/]+\/read$/,
       /^console\.error: Failed to load resource: (?:net::ERR_(?:EMPTY_RESPONSE|SOCKET_NOT_CONNECTED|CONNECTION_(?:CLOSED|RESET|REFUSED))|Load failed|The network connection was lost)/i,
+      /^console\.error: Failed to load resource: Error receiving data: Connection reset by peer$/,
       /^console\.error: Failed to fetch avatar: (?:TypeError: )?(?:Failed to fetch|Load failed|The network connection was lost)/i,
       /^console\.error: Fetch API cannot load .*\/api\/.*due to access control checks/i,
     );
