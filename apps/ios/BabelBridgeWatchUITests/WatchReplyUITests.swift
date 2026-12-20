@@ -35,10 +35,13 @@ final class WatchReplyUITests: XCTestCase {
         guard tapVisible(latest, in: app) else { return XCTFail("Latest reply button is not ready") }
         let heading = app.staticTexts["Reply to Studio team"]
         XCTAssertTrue(heading.waitForExistence(timeout: 30))
-        // Cancel is the last item in the reply ScrollView, below the
-        // quoted message, editor and Send. Bring it onscreen before tapping.
+        // Reply sheet controls are in a ScrollView. XCTest's element tap
+        // scrolls them into view and computes a hit point, including Cancel
+        // at the bottom. Waiting for an onscreen point first can stall here.
         let cancel = app.buttons["Cancel"]
-        guard tapVisible(cancel, in: app) else { return XCTFail("The Watch Cancel button is not ready") }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15))
+        XCTAssertTrue(cancel.isEnabled)
+        cancel.tap()
         XCTAssertTrue(heading.wait(for: \.exists, toEqual: false, timeout: 10))
         let older = app.buttons["watch-message-one"]
         guard let visible = interactionFrame(older, in: app, swipe: true) else {
@@ -66,7 +69,7 @@ final class WatchReplyUITests: XCTestCase {
         selected.name = "Watch selected message reply"
         selected.lifetime = .keepAlways
         add(selected)
-        guard tapVisible(field, in: app) else { return XCTFail("The Watch reply field is not ready") }
+        field.tap()
         // watchOS presents a separate editor after the tap returns. With a
         // hardware keyboard attached, only the editor controls may appear.
         let done = app.buttons["Done"].firstMatch
@@ -98,7 +101,7 @@ final class WatchReplyUITests: XCTestCase {
         }
         XCTAssertTrue(send.waitForExistence(timeout: 20))
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 15))
-        guard tapVisible(send, in: app) else { return XCTFail("The Watch Send button is not ready") }
+        send.tap()
         XCTAssertTrue(app.staticTexts["Message sent"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["OK"].exists)
         let confirmation = XCTAttachment(screenshot: app.screenshot())
