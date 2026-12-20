@@ -46,16 +46,28 @@ final class WatchReplyUITests: XCTestCase {
         reply.tap()
         XCTAssertTrue(app.staticTexts["Reply to Jordan"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Shall we meet by the café at six?"].exists)
-        XCTAssertTrue(app.textFields["watch-reply-text"].exists)
+        let field = app.textFields["watch-reply-text"]
+        XCTAssertTrue(field.exists)
+        guard field.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            return XCTFail("The reply field is not available for input")
+        }
         let selected = XCTAttachment(screenshot: app.screenshot())
         selected.name = "Watch selected message reply"
         selected.lifetime = .keepAlways
         add(selected)
-        app.textFields["watch-reply-text"].tap()
+        field.tap()
+        // watchOS presents a separate editor after the tap returns. With a
+        // hardware keyboard attached, only the editor controls may appear.
+        let done = app.buttons["Done"].firstMatch
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 5)
+                || done.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            return XCTFail("The Watch reply editor did not open")
+        }
         app.typeText("Thanks")
-        if app.buttons["Done"].exists { app.buttons["Done"].tap() }
+        if done.exists { done.tap() }
         let send = app.buttons["watch-send"]
         XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         send.tap()
         XCTAssertTrue(app.staticTexts["Message sent"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["OK"].exists)

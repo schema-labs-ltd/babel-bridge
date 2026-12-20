@@ -215,13 +215,23 @@ report_retries() {
 ui_watch() {
   local watch
   watch=$(simulator "watchOS" "Apple Watch" prefix) || fail "no Apple Watch simulator is installed"
-  step "BabelBridgeWatchUITests on $(printf '%s' "$watch" | cut -f2,3 | tr '\t' ' ')"
-  boot "${watch%%$'\t'*}"
-  rm -rf "${out}/ui-watch.xcresult"
-  xcb ui-watch test \
+  local udid=${watch%%$'\t'*}
+  local app="${derived}/ui-watch/Build/Products/Debug-watchsimulator/BabelBridgeWatch.app"
+  step "Build BabelBridgeWatchUITests for the simulator"
+  xcb ui-watch-build build-for-testing \
     -project "$project" -scheme BabelBridgeWatch -configuration Debug \
-    -destination "id=${watch%%$'\t'*}" -derivedDataPath "${derived}/ui-watch" \
-    -only-testing:BabelBridgeWatchUITests \
+    -destination "id=${udid}" -derivedDataPath "${derived}/ui-watch" "${unsigned[@]}"
+  step "BabelBridgeWatchUITests on $(printf '%s' "$watch" | cut -f2,3 | tr '\t' ' ')"
+  boot "$udid"
+  # The first launch on a new watch can race registration of the companion.
+  # Install it on the very simulator the tests use before XCTest starts.
+  xcrun simctl install "$udid" "$app"
+  xcrun simctl get_app_container "$udid" com.vultuk.whatsapptranslator.watchkitapp app >/dev/null
+  rm -rf "${out}/ui-watch.xcresult"
+  xcb ui-watch test-without-building \
+    -project "$project" -scheme BabelBridgeWatch -configuration Debug \
+    -destination "id=${udid}" -derivedDataPath "${derived}/ui-watch" \
+    -only-testing:BabelBridgeWatchUITests -parallel-testing-enabled NO \
     -retry-tests-on-failure -test-iterations 2 \
     -resultBundlePath "${out}/ui-watch.xcresult" "${unsigned[@]}"
   expect_tests ui-watch
