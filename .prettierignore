@@ -1,3 +1,4 @@
 node_modules/
 libs/web-extension/dist/
 apps/web/public/sounds/
+apps/web/public/vendor/qrcodejs-1.0.0/qrcode.min.js
