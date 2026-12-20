@@ -1,15 +1,48 @@
 // Opening a conversation and loading, paginating and rendering its messages.
 
-import { conversationPageMethods } from './conversation-pages.js';
+import {
+  conversationContextMethods,
+  placeResult,
+} from './conversation-context.js?v=20261220-context-retry';
+import { conversationPageMethods } from './conversation-pages.js?v=20261220-context-retry';
 import {
   captureReading,
   resetReading,
   restoreReading,
   updateReading,
 } from './conversation-scroll.js';
+
+// A live update replaces every filtered row. Keep keyboard focus only when
+// the exact same control survives, without scrolling away from the reader.
+function replaceRows(app, list, html) {
+  const retry = app.historyRetryButton();
+  const active = document.activeElement;
+  const id =
+    active?.matches('[data-message-action="show-in-chat"]') &&
+    list.contains(active)
+      ? active.closest('.message')?.dataset.messageId
+      : null;
+  list.innerHTML = html;
+  if (retry) {
+    list.prepend(retry);
+    if (active === retry) retry.focus({ preventScroll: true });
+  }
+  if (!id) return;
+  for (const button of list.querySelectorAll(
+    '[data-message-action="show-in-chat"]',
+  )) {
+    if (button.closest('.message')?.dataset.messageId === id) {
+      button.focus({ preventScroll: true });
+      return;
+    }
+  }
+}
+
 export const conversationMethods = {
   ...conversationPageMethods,
+  ...conversationContextMethods,
   resetReading() {
+    this.clearConversationContext();
     resetReading(this);
   },
   // Select a contact
@@ -113,7 +146,7 @@ export const conversationMethods = {
   },
 
   showMessagesLoading() {
-    resetReading(this);
+    this.resetReading();
     const container = document.getElementById('messages-list');
     if (!container) return;
 
@@ -291,7 +324,7 @@ export const conversationMethods = {
   },
 
   // Render messages
-  renderMessages(messages, arrival) {
+  renderMessages(messages, arrival, target) {
     const container = document.getElementById('messages-list');
     if (this.topics?.selectedId)
       messages = this.getVisibleMessagesForCurrentConversation();
@@ -306,7 +339,11 @@ export const conversationMethods = {
         : this.starredOnly
           ? 'No starred messages in this conversation yet'
           : 'No messages yet';
-      container.innerHTML = `<div class="empty-state"><p>${this.escapeHtml(emptyMessage)}</p></div>`;
+      replaceRows(
+        this,
+        container,
+        `<div class="empty-state"><p>${this.escapeHtml(emptyMessage)}</p></div>`,
+      );
       this.updateChatSearchUI();
       this.renderComposerAssist();
       return;
@@ -327,8 +364,11 @@ export const conversationMethods = {
       html += this.renderMessage(message);
     }
 
-    container.innerHTML = html;
-    restoreReading(this, container, position, arrival);
+    replaceRows(this, container, html);
+    if (target) {
+      placeResult(container, target);
+      updateReading(this, container);
+    } else restoreReading(this, container, position, arrival);
 
     // Defer previews until after the first paint.
     this.scheduleLinkPreviewLoad(container);

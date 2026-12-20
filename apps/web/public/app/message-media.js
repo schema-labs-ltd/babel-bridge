@@ -57,6 +57,10 @@ export const messageMediaMethods = {
       actionTarget.closest('.message')?.dataset.messageId;
 
     switch (actionTarget.dataset.messageAction) {
+      case 'show-in-chat':
+        event.stopPropagation();
+        this.showInChat(actionTarget.closest('.message'));
+        break;
       case 'translate':
         event.stopPropagation();
         if (messageId) this.translateMessage(messageId);

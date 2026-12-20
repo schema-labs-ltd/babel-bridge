@@ -1,10 +1,10 @@
 /* The app styles, in cascade order. Each file covers one area of the UI. */
 @import url("styles-base.css?v=20261026-split");
 @import url("styles-contacts.css?v=20261026-split");
-@import url("styles-messages.css?v=20261220-batch");
+@import url("styles-messages.css?v=20261220-chat-scroll");
 @import url("styles-simplified.css?v=20261103-web-conversation");
 @import url("styles-responsive.css?v=20261220-reading");
 @import url("styles-menus.css?v=20261220-updates");
-@import url("styles-workspace.css?v=20261026-split");
+@import url("styles-workspace.css?v=20261220-context");
 @import url("styles-command-palette.css?v=20261103-web-conversation");
 @import url("styles-features.css?v=20261103-web-conversation");

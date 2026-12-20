@@ -3,15 +3,27 @@ function compare(a, b) {
   return a.timestamp - b.timestamp || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
-function current(app, load) {
+function sameVisit(app, load) {
   return (
-    app.conversationLoad === load &&
+    app.composerSession === load.session &&
     app.currentContactId === load.contactId &&
     app.chatVisit === load.visit &&
     app.messages === load.cache &&
     !app.authExpired &&
     !app.demoMode
   );
+}
+
+function needsFullHistory(app) {
+  return Boolean(
+    app.messageSearchQuery ||
+    app.starredOnly ||
+    (app.chatContext && !app.topics?.selectedId),
+  );
+}
+
+function current(app, load) {
+  return app.conversationLoad === load && sameVisit(app, load);
 }
 
 async function page(app, load, limit, before) {
@@ -60,7 +72,7 @@ function saveCursor(app, id, { cursor, hasMore }) {
   else app.fullyLoadedContacts.add(id);
 }
 
-function showRetry(app, load) {
+function showRetry(app, { contactId, kind, visit, cache, session }) {
   if (app.topics?.selectedId) return;
   const pane = document.getElementById('messages-list');
   if (!pane) return;
@@ -69,18 +81,14 @@ function showRetry(app, load) {
   button.type = 'button';
   button.className = 'history-retry modal-button secondary';
   button.textContent = 'Couldn’t load messages. Try again';
+  app.conversationRetry = { button, contactId, kind, visit, cache, session };
   button.addEventListener('click', () => {
-    if (
-      app.chatVisit !== load.visit ||
-      app.currentContactId !== load.contactId ||
-      app.topics?.selectedId ||
-      app.messages !== load.cache
-    )
-      return;
-    if (load.kind === 'older') void app.loadOlderMessages(load.contactId);
-    else void app.loadMessages(load.contactId);
+    if (app.historyRetryButton() !== button) return;
+    if (kind === 'older') void app.loadOlderMessages(contactId);
+    // Show in chat temporarily clears both filters, even for a full search.
+    else void app.loadMessages(contactId, kind === 'all');
   });
-  pane.prepend(button);
+  if (app.historyRetryButton()) pane.prepend(button);
 }
 
 function runLoad(app, contactId, kind, work) {
@@ -101,11 +109,11 @@ function runLoad(app, contactId, kind, work) {
   const reactions =
     previous && current(app, previous) ? previous.reactions : [];
   app.cancelConversationLoad();
-  document.querySelector('#messages-list .history-retry')?.remove();
   const load = {
     contactId,
     kind,
     visit: app.chatVisit,
+    session: app.composerSession,
     cache: app.messages,
     controller: new AbortController(),
     reactions,
@@ -143,14 +151,35 @@ function replay(app, load, rows) {
 }
 
 export const conversationPageMethods = {
+  clearHistoryRetry() {
+    this.conversationRetry?.button.remove();
+    this.conversationRetry = null;
+  },
+
+  historyRetryButton() {
+    const retry = this.conversationRetry;
+    if (!retry) return;
+    if (
+      !sameVisit(this, retry) ||
+      this.topics?.selectedId ||
+      (retry.kind === 'all' && !needsFullHistory(this))
+    ) {
+      this.clearHistoryRetry();
+      return;
+    }
+    return retry.button;
+  },
+
   cancelConversationLoad() {
+    this.clearHistoryRetry();
     const load = this.conversationLoad;
     this.conversationLoad = null;
     load?.controller.abort();
     load?.indicator?.remove();
   },
 
-  loadMessages(contactId, full = this.messageSearchQuery || this.starredOnly) {
+  loadMessages(contactId, full) {
+    full ??= needsFullHistory(this);
     return runLoad(this, contactId, full ? 'all' : 'recent', async (load) => {
       const snapshot = new Map(
         (this.messages.get(contactId) || []).map((message) => [
@@ -215,6 +244,9 @@ export const conversationPageMethods = {
   loadOlderMessages(contactId) {
     if (contactId !== this.currentContactId) return;
     if (this.topics?.selectedId) return this.topics.loadOlder();
+    // Scrolling to a cached result must not replace the full-search retry.
+    if (this.conversationRetry?.kind === 'all' && this.historyRetryButton())
+      return;
     if (!this.messagesHasMore.get(contactId)) return;
     let before =
       this.historyCursors?.get(contactId) || this.messages.get(contactId)?.[0];
