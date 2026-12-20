@@ -101,3 +101,53 @@ export function isMessageVisible(rect, viewport) {
     width >= rect.width * 0.5
   );
 }
+
+// Cache only an array offset. The live message list can be replaced, edited
+// or prepended while a row stays on screen. Never keep that row or its text
+// alive, and check the current chat and ID on every sample.
+const offsets = new WeakMap();
+
+export function visibleIncoming(rows, viewport, messages, contactId) {
+  const visible = [];
+  if (
+    !messages?.length ||
+    viewport.bottom <= viewport.top ||
+    viewport.right <= viewport.left
+  )
+    return visible;
+
+  // The conversation is a single column. The live collection excludes
+  // separators, absolute loading indicators and outgoing messages.
+  let start = 0;
+  let end = rows.length;
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2);
+    // A hidden midpoint has no position. Probe the next laid-out row
+    // in this half so a single hidden element cannot force a full scan.
+    let probe = middle;
+    let rect = rows[probe].getBoundingClientRect();
+    while (!rect.height && ++probe < end)
+      rect = rows[probe].getBoundingClientRect();
+    if (probe < end && rect.bottom <= viewport.top) start = probe + 1;
+    else end = middle;
+  }
+  for (let i = start; i < rows.length; i++) {
+    const node = rows[i];
+    const rect = node.getBoundingClientRect();
+    if (rect.top >= viewport.bottom) break;
+    if (!isMessageVisible(rect, viewport)) continue;
+
+    const id = node.dataset.messageId;
+    if (!id) continue;
+    let index = offsets.get(node);
+    if (messages[index]?.id !== id || messages[index].contactId !== contactId) {
+      index = messages.findIndex(
+        (m) => m.id === id && m.contactId === contactId,
+      );
+      if (index < 0) continue;
+      offsets.set(node, index);
+    }
+    visible.push(messages[index]);
+  }
+  return visible;
+}
