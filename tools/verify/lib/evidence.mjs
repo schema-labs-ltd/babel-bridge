@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import {
+  cpSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -14,11 +15,12 @@ import { SECRET_MARK } from "./client.mjs";
 import { FAKE } from "./journeys.mjs";
 
 const run = promisify(execFile);
+const identifiers = [...FAKE.phones, FAKE.family.split("@")[0]];
 
 // Session tokens the server hands to a browser, as they appear in the
 // requests, responses and console lines a Playwright trace records.
 const TOKEN_PATTERN =
-  /(Bearer\s+|[?&]token=|"token"\s*:\s*"|"access_token"\s*:\s*"|"refresh_token"\s*:\s*")([A-Za-z0-9_~.%-]{16,})/g;
+  /(Bearer\s+|[?&](?:token|access_token|refresh_token)=|\\?"(?:token|access_token|refresh_token|preparation_token)\\?"\s*:\s*\\?")([A-Za-z0-9_~.%+/=-]{16,})/gi;
 
 // Every token TOKEN_PATTERN finds in the text.
 export function tokensIn(text) {
@@ -32,7 +34,7 @@ export function redactText(text, secrets) {
     TOKEN_PATTERN,
     (_, prefix) => `${prefix}${SECRET_MARK}`,
   );
-  for (const secret of secrets) {
+  for (const secret of [...identifiers, ...secrets]) {
     if (secret && secret.length >= 6) out = out.split(secret).join(SECRET_MARK);
   }
   return out;
@@ -49,31 +51,26 @@ export function checkLogs(raw, { allow = [] } = {}) {
   const problems = [];
   if (/\bERROR\b/.test(text)) problems.push("an ERROR line");
   if (/panicked|\bpanic:/.test(text)) problems.push("a panic");
-  for (const phone of FAKE.phones) {
-    if (text.includes(phone)) problems.push(`the phone number ${phone}`);
-  }
-  if (text.includes(SECRET_MARK)) problems.push("the password or a token");
+  // A permitted shutdown warning must never mask private data.
+  if (raw.includes(SECRET_MARK) || redactText(raw, []) !== raw)
+    problems.push("a password, token or chat identifier");
   if (problems.length > 0) {
     throw new Error(`container logs contain ${problems.join(", ")}`);
   }
 }
 
 function* files(dir) {
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
+  const entries = readdirSync(dir, { withFileTypes: true });
   for (const entry of entries) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) yield* files(path);
     else if (entry.isFile()) yield path;
+    else throw new Error("unsupported evidence entry");
   }
 }
 
 // Text files only: a NUL byte near the start marks images, video and other
-// binary files, which cannot hold a typed password or a token.
+// binary files. The final byte scan still checks them for secrets.
 const isText = (buffer) => !buffer.subarray(0, 8192).includes(0);
 
 function redactFile(path, secrets) {
@@ -120,7 +117,7 @@ async function contents(path) {
 // that still hold a secret or could not be redacted or read back, which the
 // caller must delete and treat as a failure: redaction fails closed.
 export async function redactEvidence(dir, secrets) {
-  const all = new Set(secrets.filter((secret) => secret?.length >= 6));
+  const all = new Set([...identifiers, ...secrets.filter(Boolean)]);
   const paths = [...files(dir)].filter((path) => statSync(path).size > 0);
   const bad = new Set();
   for (const path of paths) {
@@ -143,4 +140,22 @@ export async function redactEvidence(dir, secrets) {
     }
   }
   return [...bad];
+}
+
+// A cancelled or killed Playwright run must never leave an unredacted trace
+// under the directory the workflow uploads, even during a failed test.
+export async function withPlaywrightEvidence(destination, secrets, runTests) {
+  const scratch = mkdtempSync(join(tmpdir(), "verify-playwright-"));
+  try {
+    try {
+      await runTests(scratch);
+    } finally {
+      const leaks = await redactEvidence(scratch, secrets);
+      if (leaks.length)
+        throw new Error("could not safely redact Playwright evidence");
+      cpSync(scratch, destination, { recursive: true });
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }

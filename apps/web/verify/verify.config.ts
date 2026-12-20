@@ -12,6 +12,8 @@ import { defineConfig, devices } from "@playwright/test";
 const baseURL = process.env.VERIFY_WEB_URL;
 if (!baseURL) throw new Error("run web:verify through tools/verify/web.mjs");
 
+const launchOptions = { executablePath: process.env.CHROMIUM_PATH };
+
 export default defineConfig({
   testDir: ".",
   testMatch: "*.spec.ts",
@@ -30,8 +32,11 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: [
-    { name: "chromium-desktop", use: { ...devices["Desktop Chrome"] } },
-    { name: "chromium-pixel", use: { ...devices["Pixel 7"] } },
+    {
+      name: "chromium-desktop",
+      use: { ...devices["Desktop Chrome"], launchOptions },
+    },
+    { name: "chromium-pixel", use: { ...devices["Pixel 7"], launchOptions } },
     { name: "webkit-iphone", use: { ...devices["iPhone 15"] } },
   ],
 });

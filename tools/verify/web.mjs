@@ -16,13 +16,16 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { step } from "./lib/client.mjs";
 import * as container from "./lib/docker.mjs";
-import { checkLogs, redactEvidence, redactText } from "./lib/evidence.mjs";
-import { FAKE } from "./lib/journeys.mjs";
+import {
+  checkLogs,
+  redactText,
+  withPlaywrightEvidence,
+} from "./lib/evidence.mjs";
 
 export const PROFILES = ["chromium-desktop", "chromium-pixel", "webkit-iphone"];
 
@@ -31,19 +34,16 @@ export const PROFILES = ["chromium-desktop", "chromium-pixel", "webkit-iphone"];
 // sign-out; any other occurrence still fails the check.
 const SIGN_OUT_LINE = /Failed to write command to bridge: Broken pipe/;
 
-const evidence = resolve(
-  process.env.VERIFY_EVIDENCE_DIR ?? "output/verify/web",
-);
-rmSync(evidence, { recursive: true, force: true });
-mkdirSync(evidence, { recursive: true });
+const root = resolve(process.env.VERIFY_EVIDENCE_DIR ?? "output/verify/web");
+mkdirSync(root, { recursive: true });
+const evidence = mkdtempSync(join(root, "run-"));
 const stepLog = join(evidence, "steps.log");
 
 const password = randomBytes(24).toString("base64url");
-const secrets = [password, ...FAKE.phones];
-// Container logs keep the phone numbers, so checkLogs can see a leak.
-const redact = (text) => redactText(text, [password]);
+const secrets = [password];
+const redact = (text) => redactText(text, secrets);
 const log = (line) => {
-  const text = redactText(line, secrets);
+  const text = redact(line);
   console.log(text);
   appendFileSync(stepLog, `${text}\n`);
 };
@@ -111,20 +111,16 @@ async function profileRun(image, profile) {
     log,
     () => container.waitHealthy(name),
   );
-  const output = join(evidence, profile);
-  try {
-    await step(`the browser journeys pass on ${profile}`, log, () =>
+  await step(`the browser journeys pass on ${profile}`, log, () =>
+    withPlaywrightEvidence(join(evidence, profile), secrets, (output) =>
       playwright(profile, {
         VERIFY_WEB_URL: started.url,
         VERIFY_WEB_PASSWORD: password,
         VERIFY_WEB_CONTAINER: name,
         VERIFY_WEB_OUTPUT: output,
       }),
-    );
-  } finally {
-    // Redacted straight away, so a cancelled job leaves no raw trace behind.
-    await secure(output);
-  }
+    ),
+  );
   await step(
     `SIGTERM stops the ${profile} container cleanly`,
     log,
@@ -149,6 +145,7 @@ async function main() {
   const wanted = (process.env.VERIFY_WEB_PROFILES ?? PROFILES.join(","))
     .split(",")
     .filter(Boolean);
+  if (!wanted.length) throw new Error("no browser profiles selected");
   const unknown = wanted.filter((profile) => !PROFILES.includes(profile));
   if (unknown.length > 0) throw new Error(`unknown profiles: ${unknown}`);
   const image = process.env.VERIFY_IMAGE || `whatsapp-translator:${run}`;
@@ -158,25 +155,17 @@ async function main() {
       container.buildImage({ tag: image, ref: null, log }),
     );
   }
-  for (const profile of wanted) await profileRun(image, profile);
-}
-
-// Traces record typed text, requests, console lines and the page, so the
-// password, every session token and the fake phone numbers the app shows
-// are removed before the evidence is uploaded. Anything that cannot be
-// cleaned is deleted and fails the run.
-async function secure(dir) {
-  try {
-    const leaks = await redactEvidence(dir, secrets);
-    if (leaks.length === 0) return;
-    for (const path of leaks) rmSync(path, { force: true });
-    log(`removed evidence that could not be cleaned: ${leaks.join(" ")}`);
-  } catch (error) {
-    rmSync(dir, { recursive: true, force: true });
-    mkdirSync(dir, { recursive: true });
-    log(`removed ${dir}: redaction failed (${error.message})`);
+  const failures = [];
+  for (const profile of wanted) {
+    try {
+      await profileRun(image, profile);
+    } catch {
+      // A failure in one engine should not hide the other profiles' evidence.
+      failures.push(profile);
+    }
   }
-  process.exitCode = 1;
+  if (failures.length)
+    throw new Error(`failed profiles: ${failures.join(", ")}`);
 }
 
 let cleaning = false;
@@ -184,7 +173,6 @@ async function cleanUp() {
   if (cleaning) return;
   cleaning = true;
   await container.remove(created).catch(() => {});
-  await secure(evidence);
 }
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, async () => {
