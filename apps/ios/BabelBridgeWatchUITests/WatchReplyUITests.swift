@@ -109,8 +109,11 @@ final class WatchReplyUITests: XCTestCase {
             previous = nil
             let down = frame.map { !$0.isEmpty && $0.midY < target.minY } ?? false
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.38 : 0.78))
-            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.62 : 0.54))
-            from.press(forDuration: 0.1, thenDragTo: to)
+            // Lifting while moving can fling a whole screen past the row in
+            // either direction. Move less than the target region's height
+            // and stop before releasing so the next probe sees that scroll.
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.74 : 0.42))
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.5)
         }
         return false
     }
