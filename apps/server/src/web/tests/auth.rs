@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod notifications;
 mod sign_out;
 
 #[tokio::test]

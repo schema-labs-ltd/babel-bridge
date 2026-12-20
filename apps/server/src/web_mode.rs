@@ -17,7 +17,7 @@ pub(crate) async fn run_web_mode(
 
     let push_notifications = ApnsClient::from_env()
         .context("Invalid APNs configuration")?
-        .map(Arc::new);
+        .map(|client| Arc::new(client) as Arc<dyn crate::push::PushSender>);
     if push_notifications.is_some() {
         info!("APNs notifications enabled");
     } else {

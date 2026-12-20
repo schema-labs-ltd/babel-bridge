@@ -24,6 +24,12 @@ struct APIContractCheck {
 
     static func checkResponses(_ check: Checker) {
         check.response("health", HealthResponse.self) { check.expect($0.ok, "server is healthy") }
+        check.response("register-push-device", SuccessResponse.self) {
+            check.expect($0.success, "device registration succeeds")
+        }
+        check.response("push-disabled", ErrorResponse.self) {
+            check.equal($0.error, "push_disabled", "server reports missing push settings")
+        }
         check.response("auth-check", AuthCheckResponse.self) { check.expect($0.required, "password is required") }
         check.response("auth", AuthResponse.self) {
             check.equal($0.success, true, "sign-in succeeds")
@@ -189,6 +195,9 @@ struct APIContractCheck {
     static func checkRequests(_ check: Checker) {
         let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         check.request("auth", ["password": "secret"])
+        check.request("push-device", PushDeviceRegistration(
+            installationId: "sample-phone", token: String(repeating: "ab", count: 32), environment: "sandbox"
+        ))
         check.request("send-message", SendMessageRequest(
             replyOnlyIfNotLatest: true, contactId: ana, text: "Muy bien, gracias", replyTo: "ana-hello",
             replyToSender: ana, replyToText: "Hola, ¿cómo estás?", replyToSenderName: "Ana"))

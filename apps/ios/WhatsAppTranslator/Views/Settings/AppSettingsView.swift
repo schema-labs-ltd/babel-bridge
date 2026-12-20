@@ -1,6 +1,45 @@
 import AuthenticationServices
 import Network
 import SwiftUI
+#if os(iOS)
+import UIKit
+
+private struct DeviceNotificationTestRow: View {
+    @Environment(AppSession.self) private var session
+    @Environment(\.openURL) private var openURL
+    @State private var checking = false
+    @State private var result: DeviceNotificationTest?
+
+    var body: some View {
+        Button {
+            guard !checking else { return }
+            checking = true
+            result = nil
+            Task {
+                result = await PushNotificationCoordinator.shared.testNotifications(for: session)
+                checking = false
+            }
+        } label: {
+            if checking {
+                ProgressView("Testing notifications…")
+            } else {
+                Label("Test notifications on this device", systemImage: "bell.badge")
+            }
+        }
+        .accessibilityIdentifier("test-device-notifications")
+        .disabled(checking)
+        if let result {
+            Text(result.message)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("device-notification-result")
+            if result == .permission, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                Button("Open notification settings") { openURL(url) }
+            }
+        }
+    }
+}
+#endif
 
 struct AppSettingsView: View {
     @Environment(AppSession.self) private var session
@@ -25,7 +64,12 @@ struct AppSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Notifications") { MessageToneSettingsRow() }
+                Section("Notifications") {
+                    MessageToneSettingsRow()
+                    #if os(iOS)
+                    if !session.demoMode { DeviceNotificationTestRow() }
+                    #endif
+                }
                 VoicePreferenceSection(scope: "outgoing")
 
                 Section("Connection") {

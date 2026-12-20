@@ -52,7 +52,7 @@ impl ApnsRequestOutcome {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PushNotification {
     payload: Value,
 }
@@ -169,35 +169,6 @@ impl ApnsClient {
             .await
     }
 
-    pub async fn send(
-        &self,
-        device: &PushDevice,
-        notification: &PushNotification,
-    ) -> Result<ApnsSendOutcome> {
-        let host = match device.environment.as_str() {
-            "sandbox" => SANDBOX_APNS_HOST,
-            "production" => PRODUCTION_APNS_HOST,
-            other => bail!("Unsupported APNs environment: {other}"),
-        };
-        let provider_token = self.provider_token().await?;
-
-        match self
-            .send_with_provider_token(host, device, notification, &provider_token)
-            .await?
-        {
-            ApnsRequestOutcome::RefreshProviderToken { .. } => {
-                self.provider_tokens
-                    .invalidate_if_matches(&provider_token)
-                    .await;
-                let refreshed_token = self.provider_token().await?;
-                self.send_with_provider_token(host, device, notification, &refreshed_token)
-                    .await?
-                    .into_send_result()
-            }
-            outcome => outcome.into_send_result(),
-        }
-    }
-
     async fn send_with_provider_token(
         &self,
         host: &str,
@@ -254,6 +225,47 @@ impl ApnsClient {
         }
 
         Ok(ApnsRequestOutcome::Rejected { status, reason })
+    }
+}
+
+#[async_trait::async_trait]
+pub trait PushSender: Send + Sync {
+    async fn send(
+        &self,
+        device: &PushDevice,
+        notification: &PushNotification,
+    ) -> Result<ApnsSendOutcome>;
+}
+
+#[async_trait::async_trait]
+impl PushSender for ApnsClient {
+    async fn send(
+        &self,
+        device: &PushDevice,
+        notification: &PushNotification,
+    ) -> Result<ApnsSendOutcome> {
+        let host = match device.environment.as_str() {
+            "sandbox" => SANDBOX_APNS_HOST,
+            "production" => PRODUCTION_APNS_HOST,
+            other => bail!("Unsupported APNs environment: {other}"),
+        };
+        let provider_token = self.provider_token().await?;
+
+        match self
+            .send_with_provider_token(host, device, notification, &provider_token)
+            .await?
+        {
+            ApnsRequestOutcome::RefreshProviderToken { .. } => {
+                self.provider_tokens
+                    .invalidate_if_matches(&provider_token)
+                    .await;
+                let refreshed_token = self.provider_token().await?;
+                self.send_with_provider_token(host, device, notification, &refreshed_token)
+                    .await?
+                    .into_send_result()
+            }
+            outcome => outcome.into_send_result(),
+        }
     }
 }
 
