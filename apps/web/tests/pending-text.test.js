@@ -281,16 +281,22 @@ for (const order of [
   ['translation'],
   ['original'],
   ['translation', 'original'],
+  ['original', 'translation'],
 ]) {
   test(
     'translation confirmation reconciles both echoes when already present: ' +
       order.join(', '),
     async (t) => {
-      const { app, calls, input } = fixture(t);
+      const { app, calls, input, effects } = fixture(t);
       const sending = app.sendMessage();
       const live = order.map((id) => ({
         id,
         contactId: 'first',
+        isFromMe: true,
+        content: {
+          type: 'text',
+          body: id === 'original' ? 'First draft' : 'Example',
+        },
         timestamp: 10,
         deliveryStatus: 'read',
       }));
@@ -309,7 +315,42 @@ for (const order of [
         ['translation', 'original'],
       );
       assert.ok(live.every((entry) => rows.includes(entry)));
+      assert.ok(live.every((entry) => entry.deliveryStatus === 'read'));
+      assert.equal(rows[0].originalText, 'First draft');
+      assert.equal(rows[0].translatedText, 'Example');
+      assert.equal(rows[0].replyContext?.messageId, 'source');
+      assert.equal(rows[0].content.showTranslatedPrimary, true);
+      assert.equal(rows[1].replyContext, undefined);
+      assert.equal(effects.filter(([event]) => event === 'view').length, 1);
       assert.equal(input.value, '');
+    },
+  );
+}
+
+for (const content of [
+  { type: 'text', body: 'New wording', edited_at_ms: 11 },
+  { type: 'revoked' },
+]) {
+  test(
+    'confirmation leaves a later edit or removal intact: ' + content.type,
+    async (t) => {
+      const { app, calls } = fixture(t);
+      const sending = app.sendMessage();
+      const echo = {
+        id: 'first-message',
+        isFromMe: true,
+        timestamp: 10,
+        content,
+        deliveryStatus: 'read',
+      };
+      const before = structuredClone(echo);
+      app.messages.set('first', [echo]);
+      calls[0].ok(echo.id, {
+        isTranslated: true,
+        translatedText: 'Old wording',
+      });
+      await sending;
+      assert.deepEqual(app.messages.get('first'), [before]);
     },
   );
 }

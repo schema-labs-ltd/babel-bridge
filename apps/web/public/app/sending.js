@@ -5,6 +5,48 @@ import {
   upsertDraft,
 } from '../app-state.js?v=20261103-web-conversation';
 
+// A linked-device echo can carry the delivered text and receipt before the
+// response with the quote and translation arrives. Never undo a later edit.
+function completeEcho(echo, sent) {
+  if (
+    !echo ||
+    echo.content?.type !== 'text' ||
+    echo.content.edited_at_ms ||
+    !(echo.isFromMe || echo.is_from_me)
+  )
+    return false;
+  let changed = false;
+  if (sent.replyContext && !echo.replyContext && !echo.content.reply_context) {
+    echo.replyContext = sent.replyContext;
+    changed = true;
+  }
+  if (sent.isTranslated) {
+    if (!echo.isTranslated && !echo.is_translated) {
+      echo.isTranslated = true;
+      changed = true;
+    }
+    for (const [key, alias] of [
+      ['originalText', 'original_text'],
+      ['translatedText', 'translated_text'],
+      ['sourceLanguage', 'source_language'],
+    ]) {
+      if (sent[key] && !echo[key] && !echo[alias]) {
+        echo[key] = sent[key];
+        changed = true;
+      }
+    }
+    if (
+      sent.content.showTranslatedPrimary &&
+      !echo.content.showTranslatedPrimary &&
+      !echo.content.show_translated_primary
+    ) {
+      echo.content.showTranslatedPrimary = true;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export const sendingMethods = {
   textSendFor(contactId) {
     const send = this.textSends?.get(contactId);
@@ -212,15 +254,27 @@ export const sendingMethods = {
       const added = [];
       const originalId =
         result.originalFollowUpSent && result.originalMessageId;
-      if (!messages.some((m) => m.id === localMessage.id)) {
-        const next = originalId
-          ? messages.findIndex((m) => m.id === originalId)
-          : -1;
+      const index = messages.findIndex((m) => m.id === localMessage.id);
+      const next = originalId
+        ? messages.findIndex((m) => m.id === originalId)
+        : -1;
+      const echo = messages[index];
+      let reconcile = completeEcho(echo, localMessage);
+      if (!echo) {
         if (next < 0) messages.push(localMessage);
         else messages.splice(next, 0, localMessage);
         added.push(localMessage);
+      } else if (
+        next >= 0 &&
+        index > next &&
+        echo.timestamp === messages[next].timestamp
+      ) {
+        // WhatsApp timestamps can tie. The translation was sent first.
+        messages.splice(index, 1);
+        messages.splice(next, 0, echo);
+        reconcile = true;
       }
-      if (originalId && !messages.some((m) => m.id === originalId)) {
+      if (originalId && next < 0 && originalId !== localMessage.id) {
         const followUp = {
           id: originalId,
           timestamp: result.originalTimestamp || localMessage.timestamp,
@@ -236,9 +290,9 @@ export const sendingMethods = {
       }
       if (added.length) messages.sort((a, b) => a.timestamp - b.timestamp);
       if (this.currentContactId === contactId) {
-        if (added.length)
+        if (added.length || reconcile)
           this.refreshCurrentConversationView(
-            added.length === 1 ? added[0] : undefined,
+            !reconcile && added.length === 1 ? added[0] : undefined,
           );
         // The live echo can precede the acknowledgement. Only this visit
         // follows the send, including when the echo already added the row.
