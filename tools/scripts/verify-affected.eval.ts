@@ -15,7 +15,7 @@ const ALL = ["website", "server", "wa-bridge", "web", "web-extension"]
 
 // Keep this list independent of Nx discovery. Removing or renaming a target
 // must fail the check, even if Nx reports an empty affected set.
-const IMPLEMENTED: string[] = ["server", "wa-bridge", "web"];
+const IMPLEMENTED: string[] = ["server", "wa-bridge", "web", "web-extension"];
 
 const CASES = [
   {
@@ -59,8 +59,15 @@ const CASES = [
   { files: [".github/workflows/apple.yml"], runs: ["ios"] },
   {
     files: ["apps/server/src/main.rs"],
-    runs: ["server", "web"],
+    runs: ["server", "web", "web-extension"],
     skips: ["ios"],
+  },
+  // The extension's own sources feed its check, which rebuilds the bundle,
+  // but not the image checks, which embed only the committed dist/.
+  {
+    files: ["libs/web-extension/src/app.ts"],
+    runs: ["web-extension", "server"],
+    skips: ["web", "wa-bridge", "website", "ios", "ios-live"],
   },
   // A web unit test changes no shipped file, so the image checks skip it.
   {

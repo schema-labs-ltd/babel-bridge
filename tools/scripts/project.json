@@ -6,7 +6,7 @@
   "targets": {
     "test": {
       "command": "node --test tools/scripts/*.spec.ts",
-      "inputs": ["node"]
+      "inputs": ["node", "{workspaceRoot}/tools/verify/lib/**/*"]
     },
     "lint": {
       "command": "prettier --check \"tools/scripts/**\"",
