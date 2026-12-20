@@ -16,6 +16,7 @@ export const conversationMethods = {
   async selectContact(contactId) {
     try {
       this.closeCommandPalette();
+      this.resetTranslationWork?.();
       this.cancelConversationLoad();
       this.chatVisit = Symbol();
       this.currentContactId = contactId;

@@ -120,6 +120,15 @@ export const menuEventsMethods = {
       });
 
     document
+      .getElementById('translation-action')
+      ?.addEventListener('click', () => this.stopOrDismissTranslation());
+    document
+      .getElementById('translation-retry')
+      ?.addEventListener('click', () =>
+        this.translateUntranslatedIncomingMessages(true),
+      );
+
+    document
       .getElementById('chat-translate-all')
       ?.addEventListener('click', () => {
         this.translateUntranslatedIncomingMessages();
@@ -407,6 +416,7 @@ export const menuEventsMethods = {
 
   // Close chat view (mobile)
   closeChat() {
+    this.resetTranslationWork?.();
     this.resetReading?.();
     this.cancelConversationLoad?.();
     this.chatVisit = Symbol();

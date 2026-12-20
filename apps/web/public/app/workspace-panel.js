@@ -4,7 +4,7 @@ import {
   buildConversationBrief,
   buildConversationActionPlan,
   toggleChecklistItem,
-} from '../app-state.js?v=20261103-web-conversation';
+} from '../app-state.js?v=20261220-batch';
 
 export const workspacePanelMethods = {
   toggleWorkspacePanel(force) {
@@ -169,10 +169,12 @@ export const workspacePanelMethods = {
       copyBriefButton.textContent = 'Copy brief';
     }
     if (translateAllButton) {
-      translateAllButton.disabled = actionPlan.untranslatedCount === 0;
-      translateAllButton.textContent =
-        actionPlan.untranslatedCount === 0
-          ? 'Translated'
+      const busy = this.translationBatch && !this.translationBatch.done;
+      translateAllButton.disabled = busy || actionPlan.untranslatedCount === 0;
+      translateAllButton.textContent = busy
+        ? 'Checking…'
+        : actionPlan.untranslatedCount === 0
+          ? 'Up to date'
           : `Translate ${actionPlan.untranslatedCount}`;
     }
 

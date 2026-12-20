@@ -41,6 +41,11 @@ export default `
                       <path d="m6 6 6 6 6-6m-12 6 6 6 6-6" />
                     </svg>
                   </button>
+                  <div id="translation-progress" class="form-hint" hidden>
+                    <span role="status" aria-atomic="true"></span>
+                    <button id="translation-retry" type="button" hidden>Retry failed</button>
+                    <button id="translation-action" type="button">Stop</button>
+                  </div>
                   <div id="text-send-notice" class="form-hint" hidden>
                     <span role="status"></span>
                     <button id="dismiss-send-notice" type="button">Dismiss</button>

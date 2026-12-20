@@ -101,6 +101,7 @@ export const connectionMethods = {
         this.composerSession = Symbol();
         this.textSends?.clear();
         this.recentArrivals?.clear();
+        this.resetTranslationWork?.();
         this.photoUpload = null;
         this.qrData = null;
 

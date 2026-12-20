@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { verifyTranslationBatch } from "./translation-batch.ts";
 import { expiredSession, restartErrors } from "./error-guard.ts";
 import {
   atLatest,
@@ -138,6 +139,8 @@ test("a received message translates once translation is on", async ({
   await message.locator(".translate-button.can-translate").click();
   await expect(message.locator(".translation-indicator")).toBeVisible();
   await expect(message.locator(".message-text")).not.toHaveText(original);
+  await test.step("stop, continue and retry just the failed incoming message", () =>
+    verifyTranslationBatch(page));
 });
 
 test("the attachment button sends a picture", async ({ page }) => {

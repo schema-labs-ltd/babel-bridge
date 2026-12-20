@@ -2,7 +2,7 @@ import {
   DEFAULT_FILTERS,
   messageSnippet,
   normalizeText,
-} from './app-state-core.js';
+} from './app-state-core.js?v=20261220-batch';
 
 export {
   getAppearanceThemeCatalog,
@@ -24,7 +24,7 @@ export {
   isContactSnoozed,
   isMessageStarred,
   parseLabelsInput,
-} from './app-state-core.js';
+} from './app-state-core.js?v=20261220-batch';
 export {
   buildVisitorDashboard,
   describeMessageForPreview,
@@ -47,7 +47,7 @@ export {
   buildConversationActionPlan,
   buildConversationBrief,
   buildConversationHandoffBrief,
-} from './app-state-briefs.js';
+} from './app-state-briefs.js?v=20261220-batch';
 
 export function normalizeInboxFilters(
   filters = {},

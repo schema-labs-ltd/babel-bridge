@@ -9,7 +9,7 @@ import {
   removeQuickReply,
   toggleStarredMessage,
   upsertQuickReply,
-} from '../app-state.js?v=20261103-web-conversation';
+} from '../app-state.js?v=20261220-batch';
 
 export const conversationToolsMethods = {
   toggleConversationMenu() {
@@ -67,10 +67,12 @@ export const conversationToolsMethods = {
     if (translateAllButton) {
       const count =
         this.getUntranslatedIncomingMessagesForCurrentConversation().length;
-      translateAllButton.disabled = count === 0;
-      translateAllButton.textContent =
-        count === 0
-          ? 'All incoming translated'
+      const busy = this.translationBatch && !this.translationBatch.done;
+      translateAllButton.disabled = busy || count === 0;
+      translateAllButton.textContent = busy
+        ? 'Checking incoming messages…'
+        : count === 0
+          ? 'No incoming messages to translate'
           : `Translate ${count} incoming message${count === 1 ? '' : 's'}`;
     }
   },

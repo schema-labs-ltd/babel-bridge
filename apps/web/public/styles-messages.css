@@ -199,6 +199,7 @@
   position: relative;
 }
 
+#translation-progress:not([hidden]),
 #text-send-notice:not([hidden]) {
   display: flex;
   align-items: center;
@@ -208,6 +209,21 @@
   color: var(--text-primary);
 }
 
+#translation-progress [role="status"] {
+  flex: 1;
+}
+
+#translation-progress button {
+  min-height: 40px;
+  flex: 0 0 auto;
+}
+
+#translation-progress button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+#translation-progress button,
 #dismiss-send-notice {
   padding: 8px 10px;
   color: inherit;

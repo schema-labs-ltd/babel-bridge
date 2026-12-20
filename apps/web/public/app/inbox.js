@@ -234,6 +234,7 @@ export const inboxMethods = {
     this.demoMode = true;
     this.textSends?.clear();
     this.recentArrivals?.clear();
+    this.resetTranslationWork?.();
     this.connected = true;
     this.setLiveReconnectBanner(false);
 
