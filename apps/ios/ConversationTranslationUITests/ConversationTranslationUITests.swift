@@ -146,18 +146,24 @@ final class ConversationTranslationUITests: XCTestCase {
             XCUIDevice.shared.orientation = .landscapeLeft
             XCTAssertGreaterThan(app.frame.width, app.frame.height)
         }
-        // Reveal controls if their normal auto-hide has already elapsed.
-        let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close", "Exit Full Screen"])).firstMatch
-        if !done.exists || !done.isHittable {
-            player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
-        XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Video full screen"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+        // Let AVKit's initial controls hide. The Close button can disappear
+        // between finding it and capturing the screenshot on a busy simulator.
+        // Reveal a fresh set of controls and use it immediately. When playback
+        // has already ended the controls can stay on screen.
+        let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close", "Exit Full Screen"])).firstMatch
+        if done.waitForNonExistence(timeout: 5) || !done.isHittable {
+            player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+        }
+        guard done.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            return XCTFail("Missing the full-screen close control\n\(app.debugDescription)")
+        }
         done.tap()
-        XCTAssertTrue(caption.waitForExistence(timeout: 5) && caption.isHittable, "Closing the player must return to the same message")
+        XCTAssertTrue(caption.wait(for: \.isHittable, toEqual: true, timeout: 5),
+                      "Closing the player must return to the same message")
     }
 
     // Playback now always starts in the full-screen player. Test both
