@@ -19,13 +19,12 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Client, redactor, step, until } from "./lib/client.mjs";
-import { checkLogs } from "./lib/evidence.mjs";
+import { Client, step, until } from "./lib/client.mjs";
+import { checkLogs, redactText } from "./lib/evidence.mjs";
 import * as container from "./lib/docker.mjs";
 import {
   connectedJourney,
   diagnosticsJourney,
-  FAKE,
   persistedJourney,
   publicSurface,
   sendJourney,
@@ -41,8 +40,8 @@ const stepLog = join(evidence, "steps.log");
 writeFileSync(stepLog, "");
 
 const password = randomBytes(24).toString("base64url");
-const secrets = new Set([password, ...FAKE.phones, FAKE.family.split("@")[0]]);
-const redact = redactor(() => secrets);
+const secrets = new Set([password]);
+const redact = (text) => redactText(text, secrets);
 const log = (line) => {
   const text = redact(line);
   console.log(text);

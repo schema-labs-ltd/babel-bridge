@@ -131,3 +131,20 @@ test('a late 401 for the old token leaves the new session alone', async (t) => {
   assert.equal((await request).status, 401);
   assert.equal(app.authExpired, false);
 });
+
+test('read tracking stays paused until a valid sign-in', async (t) => {
+  const { app, submit } = session(t, 'expired');
+  const pauses = [];
+  app.viewedMessageTracker = {
+    setPaused(value) {
+      pauses.push(value);
+    },
+  };
+  await app.init();
+  app.reliableFetch = async () => new Response(null, { status: 401 });
+  await app.apiFetch('/api/status');
+  await submit('rejected');
+  assert.deepEqual(pauses, [false, true]);
+  await submit('accepted');
+  assert.deepEqual(pauses, [false, true, false]);
+});

@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,10 +17,12 @@ import {
   redactEvidence,
   redactText,
   tokensIn,
+  withPlaywrightEvidence,
 } from "../verify/lib/evidence.mjs";
 import { eventProblems, OPTIONAL_KEYS } from "../verify/lib/bridge-events.mjs";
 import { Client, redactor } from "../verify/lib/client.mjs";
 import {
+  FAKE,
   checkAsset,
   persistedJourney,
   publicSurface,
@@ -243,8 +247,9 @@ test("container log check accepts only the known lines it is given", () => {
   );
 });
 
-test("evidence redaction reaches inside trace zips", async () => {
+test("evidence redaction reaches inside trace zips", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "verify-spec-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const token = "ZyXwVuTsRqPoNmLkJiHg_9876";
   const inside = join(dir, "unpacked");
   mkdirSync(inside);
@@ -253,8 +258,8 @@ test("evidence redaction reaches inside trace zips", async () => {
   execFileSync("zip", ["-q", "-r", join(dir, "trace.zip"), "."], {
     cwd: inside,
   });
-  execFileSync("rm", ["-r", inside]);
-  writeFileSync(join(dir, "steps.log"), "typed hunter22");
+  rmSync(inside, { recursive: true });
+  writeFileSync(join(dir, "steps.log"), `typed hunter22, then ${token}`);
   assert.deepEqual(await redactEvidence(dir, ["hunter22"]), []);
   const zipped = execFileSync("unzip", ["-p", join(dir, "trace.zip")], {
     encoding: "utf8",
@@ -263,6 +268,57 @@ test("evidence redaction reaches inside trace zips", async () => {
   assert.match(zipped, /\[verify-secret\]/);
   assert.equal(
     readFileSync(join(dir, "steps.log"), "utf8"),
-    "typed [verify-secret]",
+    "typed [verify-secret], then [verify-secret]",
   );
+});
+
+test("expected shutdown lines cannot hide sensitive output", () => {
+  const token = "session-token-123456789";
+  const escaped = JSON.stringify(JSON.stringify({ refresh_token: token }));
+  assert.deepEqual(tokensIn(escaped), [token]);
+  for (const secret of [...FAKE.phones, FAKE.family.split("@")[0], token]) {
+    const text = `Broken pipe ${secret === token ? escaped : secret}`;
+    assert.throws(
+      () => checkLogs(text, { allow: [/Broken pipe/] }),
+      (error: Error) => {
+        assert.match(error.message, /password, token or chat identifier/);
+        return !error.message.includes(secret);
+      },
+    );
+    assert.ok(!redactText(text, []).includes(secret));
+  }
+});
+
+test("a failed browser journey publishes only cleaned artefacts", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "verify-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dest = join(root, "upload");
+  await assert.rejects(
+    withPlaywrightEvidence(dest, ["private-password"], async (scratch) => {
+      writeFileSync(join(scratch, "report.txt"), "private-password");
+      assert.equal(existsSync(dest), false);
+      throw new Error("synthetic failure");
+    }),
+    /synthetic failure/,
+  );
+  assert.equal(
+    readFileSync(join(dest, "report.txt"), "utf8"),
+    "[verify-secret]",
+  );
+});
+
+test("binary data containing a secret cannot be published", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "verify-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dest = join(root, "upload");
+  await assert.rejects(
+    withPlaywrightEvidence(dest, ["private-password"], async (scratch) => {
+      writeFileSync(
+        join(scratch, "attachment.bin"),
+        Buffer.from("\0private-password"),
+      );
+    }),
+    /could not safely redact/,
+  );
+  assert.equal(existsSync(dest), false);
 });

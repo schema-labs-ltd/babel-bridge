@@ -14,7 +14,7 @@ import { workspacePanelMethods } from './app/workspace-panel.js';
 import { sessionMethods } from './app/session.js';
 import { connectionMethods } from './app/connection.js?v=20261220-session';
 import { liveMessagesMethods } from './app/live-messages.js';
-import { contactsMethods } from './app/contacts.js?v=20261103-web-conversation';
+import { contactsMethods } from './app/contacts.js?v=20261220-session';
 import { conversationMethods } from './app/conversation.js';
 import { messageRenderMethods } from './app/message-render.js?v=20261103-web-conversation';
 import { messageContentMethods } from './app/message-content.js';

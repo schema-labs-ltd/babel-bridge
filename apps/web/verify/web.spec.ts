@@ -27,15 +27,27 @@ const PNG = Buffer.from(
   "base64",
 );
 
+// Expected only between losing a session and being prompted to sign in.
+// Other routes (including static assets) and application errors must still fail.
+const expiredSession = [
+  /^HTTP 401 GET \/api\/(?:status|qr|topics|avatar\/[^/]+)$/,
+  /^console\.error: Failed to load resource: .*status of 401/i,
+  /^console\.error: WebSocket connection to .*\/ws\?.*failed:/i,
+  /^console\.error: WebSocket error: (?:Event|\[object Event\]|\{\})/,
+];
+
 test("a wrong password is refused and the right one opens the inbox", async ({
   page,
   guard,
 }) => {
-  guard.allow(/^HTTP 401 POST \/api\/auth$/, /status of 401/);
   await page.goto("/");
-  await signIn(page, `wrong-${randomUUID()}`);
+  guard.allow(/^HTTP 401 POST \/api\/auth$/, /status of 401/);
+  const rejected = process.env.VERIFY_WEB_REJECTED_PASSWORD;
+  if (!rejected) throw new Error("missing rejected password fixture");
+  await signIn(page, rejected);
   await expect(page.locator("#password-error")).toBeVisible();
   await expect(page.locator("#main-container")).toBeHidden();
+  guard.allow();
   await signIn(page);
   await expect(page.locator("#main-container")).toBeVisible();
   const names = page.locator("#contacts-list .contact-name");
@@ -53,7 +65,21 @@ test("a chat opens at its latest message, and a sent message is read", async ({
 
   const text = `verify ${randomUUID().slice(0, 8)}: hola`;
   await page.locator("#message-input").fill(text);
-  await page.locator("#send-button").click();
+  // Keep the real request in flight long enough to observe the pending UI.
+  let release!: () => void;
+  const sending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/send", async (route) => {
+    await sending;
+    await route.fallback();
+  });
+  try {
+    await page.locator("#send-button").click();
+    await expect(page.locator("#send-button")).toBeDisabled();
+  } finally {
+    release();
+  }
   const sent = page
     .locator("#messages-list .message.outgoing")
     .filter({ hasText: text });
@@ -110,21 +136,7 @@ test("after a server restart the app reconnects and keeps the draft", async ({
   page,
   guard,
 }) => {
-  test.setTimeout(150_000);
-  // Web sessions live in the server's memory, so a restart signs the browser
-  // out: the app shows Connecting…, then asks for the password again. The
-  // requests cut off by the restart fail on purpose.
-  guard.allow(
-    /Failed to load resource/,
-    /Failed to fetch/,
-    /WebSocket/,
-    /^HTTP 401 /,
-    /status of 401/,
-    /Load failed/,
-    /network connection was lost/i,
-    // WebKit's wording for a fetch cut off by the restart.
-    /due to access control checks/,
-  );
+  test.setTimeout(210_000);
   await openApp(page);
   // A returning user's session comes from the stored token, not a fresh
   // sign-in, so the password form must still work when it ends.
@@ -136,37 +148,61 @@ test("after a server restart the app reconnects and keeps the draft", async ({
 
   const container = process.env.VERIFY_WEB_CONTAINER;
   if (!container) throw new Error("VERIFY_WEB_CONTAINER is not set");
-  execFileSync("docker", ["restart", "--time", "10", container]);
-  await expect(page.locator("#chat-connection-status")).toBeVisible();
-  await expect
-    .poll(() => health(container), { timeout: 60_000 })
-    .toBe("healthy");
+  // Keep the same page and draft for both expiries. The second sign-in
+  // catches listeners or reconnect timers accumulating between sessions.
+  for (let cycle = 0; cycle < 2; cycle++) {
+    // Web sessions live in the server's memory, so a restart signs the browser
+    // out: the app shows Connecting…, then asks for the password again. The
+    // requests cut off by the restart fail on purpose.
+    guard.allow(
+      ...expiredSession,
+      /^HTTP 401 POST \/api\/contacts\/[^/]+\/read$/,
+      /^console\.error: Failed to load resource: (?:net::ERR_(?:EMPTY_RESPONSE|SOCKET_NOT_CONNECTED|CONNECTION_(?:CLOSED|RESET|REFUSED))|Load failed|The network connection was lost)/i,
+      /^console\.error: Failed to fetch avatar: (?:TypeError: )?(?:Failed to fetch|Load failed|The network connection was lost)/i,
+      /^console\.error: Fetch API cannot load .*\/api\/.*due to access control checks/i,
+    );
+    execFileSync("docker", ["restart", "--time", "10", container]);
+    await expect(page.locator("#chat-connection-status")).toBeVisible();
+    await expect
+      .poll(() => health(container), { timeout: 60_000 })
+      .toBe("healthy");
 
-  // The app asks for the password on its next reconnect attempt, which backs
-  // off up to 30 s after the socket closed.
-  await expect(page.locator("#password-overlay")).toBeVisible({
-    timeout: 45_000,
-  });
-  await signIn(page);
-  await expect(page.locator("#main-container")).toBeVisible();
-  if (!(await page.locator("#chat-view").isVisible())) {
-    await openChat(page, FAKE.lucia);
+    // The app asks for the password on its next reconnect attempt, which backs
+    // off up to 30 s after the socket closed.
+    await expect(page.locator("#password-overlay")).toBeVisible({
+      timeout: 45_000,
+    });
+    guard.allow();
+    await signIn(page);
+    await expect(page.locator("#main-container")).toBeVisible();
+    if (!(await page.locator("#chat-view").isVisible())) {
+      await openChat(page, FAKE.lucia);
+    }
+    await expect(page.locator("#chat-connection-status")).toBeHidden();
+    await expect(page.locator("#message-input")).toHaveValue(draft);
   }
-  await expect(page.locator("#chat-connection-status")).toBeHidden();
-  await expect(page.locator("#message-input")).toHaveValue(draft);
 
   // One tap must make one request, even after signing in again.
-  const sends: string[] = [];
+  const sends: boolean[] = [];
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/api/send") sends.push("send");
+    if (new URL(request.url()).pathname === "/api/send") {
+      const body = request.postDataJSON();
+      sends.push(
+        request.method() === "POST" &&
+          body.contactId === FAKE.lucia &&
+          body.text === draft,
+      );
+    }
   });
   await page.locator("#send-button").click();
   const sent = page
     .locator("#messages-list .message.outgoing")
     .filter({ hasText: draft });
   await expect(sent).toHaveCount(1);
-  await expect(sent.locator(".delivery-uncertain")).toHaveCount(0);
-  expect(sends).toHaveLength(1);
+  await expect(sent).toHaveAttribute("data-message-id", /^FAKE-OUT-/);
+  await expect(
+    sent.locator(".delivery-pending, .delivery-uncertain"),
+  ).toHaveCount(0);
   // The same session reloads the app straight into the inbox.
   await page.reload();
   await expect(page.locator("#main-container")).toBeVisible();
@@ -174,6 +210,7 @@ test("after a server restart the app reconnects and keeps the draft", async ({
   await expect(
     page.locator("#messages-list .message.outgoing").filter({ hasText: draft }),
   ).toHaveCount(1);
+  expect(sends).toEqual([true]);
 });
 
 test("the PWA manifest, its icons and the apple-touch-icon load", async ({
@@ -183,7 +220,8 @@ test("the PWA manifest, its icons and the apple-touch-icon load", async ({
   await page.goto("/");
   const href = await page.locator('link[rel="manifest"]').getAttribute("href");
   const manifestUrl = new URL(href!, page.url());
-  const response = await request.get(manifestUrl.href);
+  expect(manifestUrl.origin).toBe(new URL(page.url()).origin);
+  const response = await request.get(manifestUrl.href, { maxRedirects: 0 });
   expect(response.status()).toBe(200);
   const manifest = await response.json();
   expect(manifest.icons?.length).toBeGreaterThan(0);
@@ -195,7 +233,9 @@ test("the PWA manifest, its icons and the apple-touch-icon load", async ({
     touchIcon,
   ];
   for (const src of icons) {
-    const icon = await request.get(new URL(src, manifestUrl).href);
+    const url = new URL(src, manifestUrl);
+    expect(url.origin).toBe(manifestUrl.origin);
+    const icon = await request.get(url.href, { maxRedirects: 0 });
     expect(icon.status(), src).toBe(200);
     expect(icon.headers()["content-type"], src).toMatch(/^image\//);
   }
@@ -205,14 +245,6 @@ test("signing out asks first, then unlinks WhatsApp", async ({
   page,
   guard,
 }) => {
-  // Signing out clears the server's data and sessions too, so the app's
-  // next requests are refused until it asks for the password again.
-  guard.allow(
-    /^HTTP 401 /,
-    /status of 401/,
-    /Unexpected end of JSON input/,
-    /WebSocket/,
-  );
   await openApp(page);
   let dialogs = 0;
   page.on("dialog", (dialog) => {
@@ -225,6 +257,12 @@ test("signing out asks first, then unlinks WhatsApp", async ({
   await expect(page.locator("#contacts-list .contact-item")).not.toHaveCount(0);
   await expect(page.locator("#password-overlay")).toBeHidden();
 
+  // Signing out clears the server's data and sessions too, so the app's
+  // next requests are refused until it asks for the password again.
+  guard.allow(
+    ...expiredSession,
+    /^console\.error: Failed to fetch avatar: .*Unexpected end of JSON input/,
+  );
   await page.locator("#logout-button").click();
   await expect.poll(() => dialogs).toBe(2);
   await expect(page.locator("#password-overlay")).toBeVisible();

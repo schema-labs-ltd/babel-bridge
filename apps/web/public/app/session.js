@@ -31,6 +31,8 @@ export const sessionMethods = {
   },
 
   startApp() {
+    this.authExpired = false;
+    this.viewedMessageTracker?.setPaused(false);
     document.getElementById('password-overlay')?.classList.add('hidden');
     this.connectWebSocket();
     // Signing in again after the session expires starts the app a second
@@ -77,6 +79,8 @@ export const sessionMethods = {
   },
 
   showPasswordOverlay() {
+    this.authExpired = true;
+    this.viewedMessageTracker?.setPaused(true);
     document.getElementById('password-overlay')?.classList.remove('hidden');
     document.getElementById('connecting-overlay')?.classList.add('hidden');
     document.getElementById('password-input')?.focus();
@@ -118,7 +122,6 @@ export const sessionMethods = {
       const result = await response.json();
 
       if (result.success) {
-        this.authExpired = false;
         // Store token
         if (result.token) {
           this.authToken = result.token;
@@ -165,7 +168,6 @@ export const sessionMethods = {
       response.status === 401 &&
       (!this.authToken || token === this.authToken)
     ) {
-      this.authExpired = true;
       this.showPasswordOverlay();
     }
     return response;
