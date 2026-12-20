@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { eventProblems, OPTIONAL_KEYS } from "../verify/bridge.mjs";
+import { eventProblems, OPTIONAL_KEYS } from "../verify/lib/bridge-events.mjs";
 import { Client, redactor } from "../verify/lib/client.mjs";
 import {
   checkAsset,
@@ -184,10 +184,10 @@ test("checks a bridge event against every fixture of its type", () => {
     "send_result.message_id: expected string, got number",
   ]);
   assert.deepEqual(eventProblems(fixtures, { ...ok, surprise: 1 }), [
-    "send_result.surprise: not in any fixture",
+    "send_result: unexpected field",
   ]);
   assert.deepEqual(eventProblems(fixtures, { type: "nope" }), [
-    "no fixture for event type nope",
+    "unknown event type",
   ]);
 });
 

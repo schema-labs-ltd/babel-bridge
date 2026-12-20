@@ -72,8 +72,17 @@ export function shapeProblems(fixture, live, path = "$", open = false) {
   return [];
 }
 
+// A JSON SyntaxError can include part of the input. Never include fixture
+// contents in the diagnostics sent to CI or saved with the evidence.
+export function readFixture(url) {
+  const text = readFileSync(url, "utf8");
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error("invalid JSON fixture");
+  }
+}
+
 export function loadFixture(root, name) {
-  return JSON.parse(
-    readFileSync(new URL(`fixtures/api/responses/${name}.json`, root), "utf8"),
-  );
+  return readFixture(new URL(`fixtures/api/responses/${name}.json`, root));
 }
