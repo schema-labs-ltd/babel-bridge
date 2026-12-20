@@ -153,6 +153,7 @@ pub struct AppState {
     /// Whether the bridge restart loop should clear WhatsApp session files before respawning.
     pub session_reset_requested: AtomicBool,
     pub push_notifications: Option<Arc<dyn PushSender>>,
+    live_push_evidence: crate::push::LivePushEvidence,
     /// Set to true once, when the process should stop background work and sockets.
     pub shutdown: watch::Sender<bool>,
     /// How many apps are in front of the user. WhatsApp sees the account online while any are.

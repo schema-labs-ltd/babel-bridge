@@ -53,6 +53,7 @@ impl AppState {
             auth_tokens: RwLock::new(HashMap::new()),
             session_reset_requested: AtomicBool::new(false),
             push_notifications,
+            live_push_evidence: Default::default(),
             shutdown: watch::channel(false).0,
             active_apps: std::sync::Mutex::new(0),
             presence: watch::channel(None).0,
