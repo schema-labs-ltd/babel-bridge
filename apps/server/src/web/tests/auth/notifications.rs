@@ -189,8 +189,8 @@ fn capture_push_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuar
     (buf, crate::log_privacy::capture_on_this_thread(subscriber))
 }
 
-fn queue_incoming(state: &AppState) -> StoredMessage {
-    let message = feed_test_message("incoming", "group@example.test", 1);
+fn queue_incoming(state: &AppState, id: &str) -> StoredMessage {
+    let message = feed_test_message(id, "group@example.test", 1);
     state
         .store
         .upsert_contact(&message.contact_id, None, None, Some("group"), 1)
@@ -206,14 +206,20 @@ fn queue_incoming(state: &AppState) -> StoredMessage {
 async fn push_failures_never_log_provider_text_or_device_identifiers() {
     let (state, data_dir) = state_with_refresh_during_push();
     let (buf, _guard) = capture_push_logs();
-    let message = queue_incoming(&state);
-    state.send_push_notification(&message).await;
-    state.send_push_notification(&message).await;
+    // Each queued message gets one attempt per installation. Repeated
+    // provider outcomes must still be logged only once across messages.
+    for id in ["incoming", "incoming-next"] {
+        state
+            .send_push_notification(&queue_incoming(&state, id))
+            .await;
+    }
     state
         .store
         .register_push_device("healthy", &"a1".repeat(32), "production")
         .unwrap();
-    state.send_push_notification(&message).await;
+    state
+        .send_push_notification(&queue_incoming(&state, "incoming-last"))
+        .await;
     let response = send_test_push_notification(State(state)).await;
     assert_eq!(response.status(), StatusCode::OK);
     let logs = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
@@ -265,7 +271,7 @@ async fn push_evidence_only_counts_eligible_live_notifications() {
 #[tokio::test]
 async fn incoming_push_preserves_reregistered_devices() {
     let (state, data_dir) = state_with_refresh_during_push();
-    let message = queue_incoming(&state);
+    let message = queue_incoming(&state, "incoming");
     state.send_push_notification(&message).await;
     check_remaining_registrations(&state);
     let _ = std::fs::remove_dir_all(data_dir);

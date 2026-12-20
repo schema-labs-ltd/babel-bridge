@@ -1,6 +1,74 @@
 use super::*;
 
 #[test]
+fn pending_alerts_upgrade_restart_and_forget_attempts_when_read() {
+    let (store, dir) = test_store();
+    let message = test_message("alert", 1);
+    store
+        .upsert_contact(&message.contact_id, None, None, None, 1)
+        .unwrap();
+    store
+        .add_message_with_notification(&message, Some(false))
+        .unwrap();
+    for (name, token) in [("phone", "12"), ("tablet", "34")] {
+        store
+            .register_push_device(name, &token.repeat(32), "production")
+            .unwrap();
+    }
+    // Emulate the previous two-column queue with an alert still pending.
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute_batch("ALTER TABLE pending_notifications DROP COLUMN attempted_installations;")
+        .unwrap();
+    drop(store);
+    let store = MessageStore::new(&dir).unwrap();
+    let devices = store.list_push_registrations().unwrap();
+    assert!(matches!(
+        store
+            .claim_queued_push(&devices[0].device, &message, None)
+            .unwrap(),
+        QueuedPush::Send
+    ));
+    drop(store);
+    let store = MessageStore::new(&dir).unwrap();
+    assert!(matches!(
+        store
+            .claim_queued_push(&devices[0].device, &message, None)
+            .unwrap(),
+        QueuedPush::Skip
+    ));
+    assert!(matches!(
+        store
+            .claim_queued_push(&devices[1].device, &message, None)
+            .unwrap(),
+        QueuedPush::Send
+    ));
+    store
+        .record_message_views(&message.contact_id, std::slice::from_ref(&message.id), 2)
+        .unwrap();
+    assert!(matches!(
+        store
+            .claim_queued_push(&devices[1].device, &message, None)
+            .unwrap(),
+        QueuedPush::Skip
+    ));
+    assert!(store.ready_notification_ids().unwrap().is_empty());
+    let rows: i64 = store
+        .conn
+        .lock()
+        .unwrap()
+        .query_row("SELECT count(*) FROM pending_notifications", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(rows, 0);
+    drop(store);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn live_notifications_wait_for_translation_through_retry_and_restart() {
     let (store, dir) = test_store();
     store

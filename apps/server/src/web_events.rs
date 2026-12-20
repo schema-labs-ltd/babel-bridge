@@ -226,7 +226,7 @@ pub(crate) async fn handle_web_event(
                 );
             }
             // Notify the waiting request
-            state.handle_profile_picture_response(request_id, url).await;
+            state.handle_profile_picture_response(request_id, url);
         }
 
         BridgeEvent::ChatPresence {

@@ -1,5 +1,11 @@
 use super::*;
 
+// Both the initial batch and the last check before each send must agree.
+pub(super) const NOTIFICATION_READY: &str = "n.requires_translation=0 OR
+    NOT EXISTS(SELECT 1 FROM contacts c WHERE c.id=m.contact_id AND c.translation_enabled=1) OR
+    (m.source_language IS NOT NULL AND
+      (m.is_translated=0 OR LENGTH(TRIM(COALESCE(m.translated_text,'')))>0))";
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OutboxEntry {
@@ -22,14 +28,11 @@ impl MessageStore {
             "DELETE FROM pending_notifications WHERE message_id NOT IN (SELECT id FROM messages)",
             [],
         )?;
-        let mut query = conn.prepare(
+        let mut query = conn.prepare(&format!(
             "SELECT n.message_id FROM pending_notifications n JOIN messages m ON m.id=n.message_id
-             WHERE n.requires_translation=0 OR
-               NOT EXISTS(SELECT 1 FROM contacts c WHERE c.id=m.contact_id AND c.translation_enabled=1) OR
-               (m.source_language IS NOT NULL AND
-                 (m.is_translated=0 OR LENGTH(TRIM(COALESCE(m.translated_text,'')))>0))
+             WHERE {NOTIFICATION_READY}
              ORDER BY m.timestamp, n.rowid LIMIT 20",
-        )?;
+        ))?;
         let ids = query
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
