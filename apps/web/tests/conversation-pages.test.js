@@ -493,3 +493,31 @@ test('a failed full search only displays cached matches alongside retry', async 
   await stars;
   assert.deepEqual(renders.at(-1), ['one', []]);
 });
+
+for (const filter of ['search', 'stars']) {
+  test(`clearing ${filter} after the first request fails restores recent history`, async (t) => {
+    const { app, calls, renders, retries } = fixture(t);
+    const first = app.selectContact('one');
+    const filtered =
+      filter === 'stars'
+        ? app.toggleStarredOnly()
+        : app.setChatSearchQuery('a');
+    assert.equal(calls[0].options.signal.aborted, true);
+    calls[1].fail();
+    await filtered;
+    assert.equal(retries.length, 1);
+    assert.equal(app.conversationLoad, null);
+    const recent =
+      filter === 'stars' ? app.toggleStarredOnly() : app.clearChatSearch();
+    assert.equal(calls.length, 3);
+    assert.match(calls[2].url, /limit=2/);
+    const duplicate = app.clearChatSearch();
+    assert.equal(calls.length, 3);
+    calls[2].resolve([item('current', 10)], true);
+    await Promise.all([recent, duplicate]);
+    calls[0].resolve([item('old', 1)]);
+    await first;
+    assert.deepEqual(renders.at(-1), ['one', ['current']]);
+    assert.equal(app.messagesHasMore.get('one'), true);
+  });
+}

@@ -221,11 +221,14 @@ export const conversationToolsMethods = {
     }
     if (this.messageSearchQuery || this.starredOnly)
       return this.ensureFullConversationLoaded();
-    if (this.conversationLoad?.kind === 'all') {
-      if (!this.messagesHasMore.has(this.currentContactId))
-        return this.loadMessages(this.currentContactId);
-      this.cancelConversationLoad();
+    // A failed full search may have replaced the very first page. A live
+    // arrival in the cache also doesn't mean history has been fetched.
+    if (!this.messagesHasMore.has(this.currentContactId)) {
+      if (this.conversationLoad?.kind === 'recent')
+        return this.conversationLoad.done;
+      return this.loadMessages(this.currentContactId);
     }
+    if (this.conversationLoad?.kind === 'all') this.cancelConversationLoad();
   },
 
   updateChatSearchUI() {
