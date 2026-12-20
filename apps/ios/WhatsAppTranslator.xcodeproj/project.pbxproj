@@ -243,6 +243,7 @@
 		DDA6514D0C610C364F26A2B1 /* AppIntentVocabulary.plist in Resources */ = {isa = PBXBuildFile; fileRef = 7826C2FBB6D8E247CC6D9AC9 /* AppIntentVocabulary.plist */; };
 		DE532ACEF0383C22096D0706 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 38664CBA8762F693B0DE2C00 /* Assets.xcassets */; };
 		DE94537DEDEBA5E986E96C3D /* ChatListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AEC105D96EBB09CD38C98D6 /* ChatListView.swift */; };
+		DFEC0BBC47C6690572E9AB38 /* DeviceNotificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D56D3C1227C4C3470AC4DACB /* DeviceNotificationTests.swift */; };
 		E0730DE955BFBF9B93F71A80 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 38664CBA8762F693B0DE2C00 /* Assets.xcassets */; };
 		E0D20BCFCD13538B82CF3CD6 /* TimezonePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA427F451FCCC2F453CC8AAC /* TimezonePickerView.swift */; };
 		E113DBE1F6EF26FD5A2B8222 /* ChatMediaGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFCDEF930AACFC3914808B74 /* ChatMediaGallery.swift */; };
@@ -517,6 +518,7 @@
 		D3229E151805995BAC765CA5 /* ConnectionSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSetupView.swift; sourceTree = "<group>"; };
 		D470F9AF0D8104E435F2093B /* video-playback-fixture.mp4 */ = {isa = PBXFileReference; path = "video-playback-fixture.mp4"; sourceTree = "<group>"; };
 		D522664D667A13E0C57549F8 /* WhatsAppTranslator.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = WhatsAppTranslator.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D56D3C1227C4C3470AC4DACB /* DeviceNotificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceNotificationTests.swift; sourceTree = "<group>"; };
 		D97A6EB9A1E35F0D71E5C155 /* BackgroundPhotoUploadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundPhotoUploadSession.swift; sourceTree = "<group>"; };
 		D9A390E80F8AFC9FE843727A /* AppIconTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconTests.swift; sourceTree = "<group>"; };
 		D9A88D68B0F2363C73CFA3AA /* AppSession+Demo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppSession+Demo.swift"; sourceTree = "<group>"; };
@@ -850,6 +852,7 @@
 			isa = PBXGroup;
 			children = (
 				C101319254FF200F0B9CC840 /* CarPlayMessagingTests.swift */,
+				D56D3C1227C4C3470AC4DACB /* DeviceNotificationTests.swift */,
 				42F69E5241721A4C3EBF5285 /* LiveReactionTests.swift */,
 				59A7ACA78D000D29D4918A04 /* PhotoGalleryTests.swift */,
 				15A922E98CB3D13541956225 /* playback-fixture.mp3 */,
@@ -1563,6 +1566,7 @@
 				6D8BA728A9C8578E98B1F84A /* CarPlayMessagingTests.swift in Sources */,
 				CB36614FE6E20BDA91B178AA /* ChatMediaGalleryTests.swift in Sources */,
 				5BA59E3E6234C418163D0789 /* ConversationTranslationTests.swift in Sources */,
+				DFEC0BBC47C6690572E9AB38 /* DeviceNotificationTests.swift in Sources */,
 				5993C0F54AF65CF150BAF931 /* EmoticonsTests.swift in Sources */,
 				0267DF393A20B9A1D2B308F4 /* FoldableLayoutTests.swift in Sources */,
 				CA1A471EF3E576431D2C015F /* ImagePasteTests.swift in Sources */,

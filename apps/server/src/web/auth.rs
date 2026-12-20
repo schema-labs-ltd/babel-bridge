@@ -1,6 +1,7 @@
 //! Web sign-in, session tokens, push device registration and the auth middleware.
 
 use super::*;
+use crate::storage::PushDevice;
 
 /// Check if authentication is required
 pub(super) async fn auth_check(State(state): State<Arc<AppState>>) -> Json<AuthCheckResponse> {
@@ -63,40 +64,49 @@ pub(super) async fn auth_login(
     }
 }
 
-pub(super) async fn register_push_device(
-    State(state): State<Arc<AppState>>,
-    Json(req): Json<RegisterPushDeviceRequest>,
-) -> Response {
-    let installation_id = req.installation_id.trim();
+// The default JSON rejection can echo request bytes, including a device token.
+type DeviceBody = Result<Json<RegisterPushDeviceRequest>, axum::extract::rejection::JsonRejection>;
+
+fn validated_device(body: DeviceBody) -> Result<PushDevice, &'static str> {
+    let Json(req) = body.map_err(|_| "Invalid push device registration")?;
+    let installation_id = req.installation_id.trim().to_string();
     let token = req.token.trim().to_ascii_lowercase();
     let environment = req.environment.trim().to_ascii_lowercase();
 
     if installation_id.is_empty() || installation_id.len() > 128 {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "Invalid installation ID"})),
-        )
-            .into_response();
+        return Err("Invalid installation ID");
     }
     if token.len() < 32 || token.len() > 512 || !token.chars().all(|c| c.is_ascii_hexdigit()) {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "Invalid APNs device token"})),
-        )
-            .into_response();
+        return Err("Invalid APNs device token");
     }
     if environment != "sandbox" && environment != "production" {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "Invalid APNs environment"})),
-        )
-            .into_response();
+        return Err("Invalid APNs environment");
     }
 
-    match state
-        .store
-        .register_push_device(installation_id, &token, &environment)
-    {
+    Ok(PushDevice {
+        installation_id,
+        token,
+        environment,
+    })
+}
+
+fn push_error(status: StatusCode, error: &'static str) -> Response {
+    (status, Json(serde_json::json!({"error": error}))).into_response()
+}
+
+pub(super) async fn register_push_device(
+    State(state): State<Arc<AppState>>,
+    body: DeviceBody,
+) -> Response {
+    let device = match validated_device(body) {
+        Ok(device) => device,
+        Err(reason) => return push_error(StatusCode::BAD_REQUEST, reason),
+    };
+    match state.store.register_push_device(
+        &device.installation_id,
+        &device.token,
+        &device.environment,
+    ) {
         Ok(()) => Json(serde_json::json!({"success": true})).into_response(),
         Err(error) => {
             error!("Failed to register APNs device: {}", error);
@@ -123,6 +133,35 @@ pub(super) async fn unregister_push_device(
             )
                 .into_response()
         }
+    }
+}
+
+// Keep this distinct from /api/push/test. Older servers ignore the body of
+// that request and would send to every installation.
+pub(super) async fn test_push_device(
+    State(state): State<Arc<AppState>>,
+    body: DeviceBody,
+) -> Response {
+    let device = match validated_device(body) {
+        Ok(device) => device,
+        Err(reason) => return push_error(StatusCode::BAD_REQUEST, reason),
+    };
+    match state.store.has_push_device(&device) {
+        Ok(true) => {}
+        Ok(false) => return push_error(StatusCode::CONFLICT, "push_not_registered"),
+        Err(_) => return push_error(StatusCode::INTERNAL_SERVER_ERROR, "push_lookup_failed"),
+    }
+    let Some(client) = &state.push_notifications else {
+        return push_error(StatusCode::SERVICE_UNAVAILABLE, "push_disabled");
+    };
+    // A test must not delete a registration, including one that was refreshed
+    // while this request was in flight.
+    match client.send(&device, &PushNotification::test()).await {
+        Ok(ApnsSendOutcome::Delivered) => {
+            Json(serde_json::json!({"success": true})).into_response()
+        }
+        Ok(ApnsSendOutcome::RemoveDevice) => push_error(StatusCode::GONE, "push_device_rejected"),
+        Err(_) => push_error(StatusCode::BAD_GATEWAY, "push_provider_failed"),
     }
 }
 

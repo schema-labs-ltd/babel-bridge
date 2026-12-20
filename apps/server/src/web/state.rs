@@ -19,7 +19,7 @@ impl AppState {
         data_dir: PathBuf,
         translator: Option<Arc<TranslationService>>,
         password: Option<String>,
-        push_notifications: Option<Arc<ApnsClient>>,
+        push_notifications: Option<Arc<dyn PushSender>>,
     ) -> Arc<Self> {
         let (broadcast_tx, _) = broadcast::channel(100);
         let next_request_id = store

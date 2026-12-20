@@ -8,6 +8,16 @@ async fn api_contract_matches_fixtures() {
     let mut responses = Fixtures::new("responses");
 
     responses.check("health", &get_ok(&app, "/api/health").await);
+    let device = request_fixture("push-device");
+    responses.check(
+        "register-push-device",
+        &send_ok(&app, "PUT", "/api/push/devices", Some(device.clone())).await,
+    );
+    // This router has no APNs client. Exercise the device diagnostic without
+    // sending a notification, including when the developer has real credentials.
+    let (status, disabled) = call(&app, "POST", "/api/push/test-device", Some(device)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    responses.check("push-disabled", &disabled);
     ingest(&state, json!({"type": "qr", "data": "2@linking-code"})).await;
     responses.check("status", &get_ok(&app, "/api/status").await);
     responses.check("qr", &get_ok(&app, "/api/qr").await);
@@ -315,6 +325,7 @@ fn api_contract_requests_deserialize() {
         "message-tone",
         "message-topics",
         "openai-settings",
+        "push-device",
         "send-image",
         "send-message",
         "send-reaction",

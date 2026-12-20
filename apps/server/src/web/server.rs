@@ -39,6 +39,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         )
         .route("/api/push/devices", put(register_push_device))
         .route("/api/push/test", post(send_test_push_notification))
+        .route("/api/push/test-device", post(test_push_device))
         .route(
             "/api/push/devices/:installation_id",
             delete(unregister_push_device),
