@@ -454,7 +454,7 @@ async fn refresh_log_omits_client_id_token_and_hash() {
             move || LogCapture(buf.clone())
         })
         .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::log_privacy::capture_on_this_thread(subscriber);
 
     let response = handle_refresh_token_grant(
         state.clone(),

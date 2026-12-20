@@ -6,7 +6,7 @@
 
 ## Change
 
-<!-- What behaves differently after this PR. -->
+<!-- What behaves differently after this PR. For user-facing changes, update docs/whats-new.html and mention the note or explain why no update is needed. -->
 
 ## Testing
 

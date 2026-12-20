@@ -186,7 +186,7 @@ fn capture_push_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuar
             move || LogCapture(buf.clone())
         })
         .finish();
-    (buf, tracing::subscriber::set_default(subscriber))
+    (buf, crate::log_privacy::capture_on_this_thread(subscriber))
 }
 
 #[tokio::test]

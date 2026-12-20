@@ -34,7 +34,7 @@ async fn verbose_mcp_read_logs_metadata_without_message_or_number() {
             move || LogCapture(buf.clone())
         })
         .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::log_privacy::capture_on_this_thread(subscriber);
 
     let read = feed_rpc(
         state.clone(),
@@ -111,7 +111,7 @@ async fn mcp_event_logs_carry_no_message_text_number_or_chat_id() {
             move || LogCapture(buf.clone())
         })
         .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::log_privacy::capture_on_this_thread(subscriber);
 
     let poll = |cursor: Value| {
         let state = state.clone();
