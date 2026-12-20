@@ -103,6 +103,13 @@ impl ProviderTokenCache {
 }
 
 impl ApnsClient {
+    fn http_client() -> reqwest::ClientBuilder {
+        reqwest::Client::builder()
+            .http2_prior_knowledge()
+            .http2_adaptive_window(true)
+            .timeout(std::time::Duration::from_secs(15))
+    }
+
     pub fn from_env() -> Result<Option<Self>> {
         let key_id = std::env::var("APNS_KEY_ID").ok();
         let team_id = std::env::var("APNS_TEAM_ID").ok();
@@ -129,10 +136,7 @@ impl ApnsClient {
             .context("APNS private key is not a valid EC PKCS#8 key")?;
 
         Ok(Some(Self {
-            client: reqwest::Client::builder()
-                .http2_prior_knowledge()
-                .http2_adaptive_window(true)
-                .timeout(std::time::Duration::from_secs(15))
+            client: Self::http_client()
                 .build()
                 .context("Failed to create APNs HTTP client")?,
             key_id,
