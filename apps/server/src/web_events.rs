@@ -259,12 +259,29 @@ pub(crate) async fn handle_web_event(
             }
         }
 
-        BridgeEvent::MarkAsRead { chat_id } => {
-            // Chat was marked as read from another device (e.g., user's phone)
-            info!("Chat marked as read from another device");
-            store.mark_as_read(&chat_id)?;
-            // Broadcast to WebSocket clients so UI updates
-            state.broadcast_mark_as_read(chat_id);
+        BridgeEvent::MarkAsRead {
+            chat_id,
+            alternate_chat_id,
+            last_message_timestamp,
+            message_ids,
+        } => {
+            if alternate_chat_id.is_none()
+                && last_message_timestamp.is_none()
+                && message_ids.is_none()
+            {
+                // Old bridges supply only a badge reset. This is not evidence
+                // that any specific notification was read.
+                store.mark_as_read(&chat_id)?;
+                state.broadcast_mark_as_read(chat_id);
+            } else {
+                let changes = store.record_chat_read(
+                    &chat_id,
+                    alternate_chat_id.as_deref(),
+                    last_message_timestamp,
+                    message_ids.as_deref().unwrap_or_default(),
+                )?;
+                state.broadcast_read_elsewhere(changes);
+            }
         }
 
         BridgeEvent::MessagesRead {

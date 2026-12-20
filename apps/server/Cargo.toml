@@ -48,7 +48,7 @@ tower-http = { version = "0.5", features = ["fs"] }
 reqwest = { version = "0.12", features = ["json", "stream", "multipart", "native-tls-alpn"] }
 
 # SQLite database
-rusqlite = { version = "0.31", features = ["bundled", "backup"] }
+rusqlite = { version = "0.31", features = ["bundled", "backup", "hooks"] }
 
 # UUID generation for message IDs
 uuid = { version = "1", features = ["v4"] }

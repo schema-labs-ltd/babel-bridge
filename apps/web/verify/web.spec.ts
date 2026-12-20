@@ -154,6 +154,43 @@ test("the attachment button sends a picture", async ({ page }) => {
   ).toHaveCount(before + 1);
 });
 
+test("a photo selection cannot move to a different conversation", async ({
+  page,
+  guard,
+}) => {
+  await openApp(page);
+  await openChat(page, FAKE.lucia);
+  const uploads: string[] = [];
+  await page.route("**/api/send-image", async (route) => {
+    uploads.push(route.request().postDataJSON().contactId);
+    await route.fulfill({ json: { messageId: "intercepted-photo" } });
+  });
+  const picker = page.waitForEvent("filechooser");
+  const camera = page.locator("#camera-button");
+  await (
+    (await camera.isVisible()) ? camera : page.locator("#attach-button")
+  ).click();
+  const chooser = await picker;
+  const back = page.locator("#back-button");
+  if (await back.isVisible()) await back.click();
+  await openChat(page, "120363000000000001@g.us");
+  const warning = page.waitForEvent("dialog").then(async (dialog) => {
+    const message = dialog.message();
+    await dialog.dismiss();
+    return message;
+  });
+  await chooser.setFiles({
+    name: "test.png",
+    mimeType: "image/png",
+    buffer: PNG,
+  });
+  expect(await warning).toContain("Photo not sent");
+  await guard.waitForApiIdle();
+  expect(uploads).toEqual([]);
+  await expect(page.locator("#messages-list .message-image")).toHaveCount(0);
+  await expect(page.locator("#attach-button")).toBeEnabled();
+});
+
 test("after a server restart the app reconnects and keeps the draft", async ({
   page,
   guard,

@@ -102,8 +102,8 @@ func (c *Client) handleEvent(evt interface{}) {
 
 	case *events.MarkChatAsRead:
 		// Chat marked as read from another device (e.g., phone)
-		if v.Action != nil && v.Action.GetRead() {
-			SendEvent(NewMarkAsReadEvent(normalizeAddress(v.JID, types.JID{}).String()))
+		if event := c.chatReadEvent(v); event != nil {
+			SendEvent(event)
 			SendEvent(NewLogEvent("debug", "Chat marked as read"))
 		}
 

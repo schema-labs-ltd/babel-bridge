@@ -1,6 +1,42 @@
 // Core DOM event bindings for the inbox, composer, attachments and message list.
 
 export const eventsMethods = {
+  bindPhotoPicker(buttonId, inputId) {
+    const button = document.getElementById(buttonId);
+    let input = document.getElementById(inputId);
+    if (!button || !input) return;
+    button.addEventListener('click', () => {
+      if (!this.currentContactId || this.authExpired || this.replyOnlyBlocked())
+        return;
+      // A late change/cancel from a previous picker must never be
+      // interpreted as the result of a newer visit to a different chat.
+      const picker = input.cloneNode(false);
+      input.replaceWith(picker);
+      input = picker;
+      let selection = this.photoTarget();
+      picker.addEventListener(
+        'cancel',
+        () => {
+          selection = null;
+        },
+        { once: true },
+      );
+      picker.addEventListener(
+        'change',
+        () => {
+          const target = selection;
+          selection = null;
+          const file = picker.files?.[0];
+          picker.value = '';
+          if (file && target && input === picker)
+            void this.sendImage(file, target);
+        },
+        { once: true },
+      );
+      picker.click();
+    });
+  },
+
   // Bind UI events
   bindEvents() {
     // Logout button
@@ -192,37 +228,8 @@ export const eventsMethods = {
         this.openSettingsModal();
       });
 
-    // Image attach button
-    const attachButton = document.getElementById('attach-button');
-    const imageInput = document.getElementById('image-input');
-
-    attachButton.addEventListener('click', () => {
-      if (this.currentContactId) {
-        imageInput.click();
-      }
-    });
-
-    // Camera button: opens the device camera directly on phones and tablets
-    const cameraButton = document.getElementById('camera-button');
-    const cameraInput = document.getElementById('camera-input');
-
-    cameraButton?.addEventListener('click', () => {
-      if (this.currentContactId) {
-        cameraInput?.click();
-      }
-    });
-
-    // Handle image selection from the library or the camera
-    for (const input of [imageInput, cameraInput]) {
-      input?.addEventListener('change', async (e) => {
-        const file = e.target.files[0];
-        if (file && this.currentContactId) {
-          await this.sendImage(file);
-        }
-        // Reset input so the same file can be selected again
-        input.value = '';
-      });
-    }
+    this.bindPhotoPicker('attach-button', 'image-input');
+    this.bindPhotoPicker('camera-button', 'camera-input');
 
     // Handle visibility change (for reconnecting on mobile)
     document.addEventListener('visibilitychange', () => {

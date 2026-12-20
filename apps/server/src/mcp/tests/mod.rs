@@ -251,4 +251,5 @@ mod feed_http;
 use feed_http::feed_database_snapshot;
 mod logging;
 mod prepare;
+mod search;
 mod tools;
