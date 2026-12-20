@@ -375,10 +375,9 @@ impl MessageStore {
         Ok(())
     }
 
-    /// Get messages for a specific contact (all messages - for MCP/internal use)
+    /// Read the complete fixture, including attachments, for storage assertions.
+    #[cfg(test)]
     pub fn get_messages(&self, contact_id: &str) -> Result<Vec<StoredMessage>> {
-        let contact_id = canonical_chat_id(contact_id);
-        let contact_id = contact_id.as_ref();
         self.get_messages_paginated(contact_id, None, None, None, false)
     }
 
