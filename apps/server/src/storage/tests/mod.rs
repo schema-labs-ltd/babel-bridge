@@ -126,3 +126,4 @@ mod oauth_hash_migration;
 mod oauth_hashes;
 mod settings;
 mod translation;
+mod unread;

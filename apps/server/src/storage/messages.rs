@@ -3,6 +3,11 @@
 use super::*;
 mod queries;
 
+enum Arrival {
+    Normal(Option<bool>),
+    History(Option<u32>),
+}
+
 impl MessageStore {
     /// Replays restore metadata older bridges omitted, without replacing edits or media.
     pub fn recover_reply_context(&self, message: &StoredMessage) -> Result<()> {
@@ -39,6 +44,18 @@ impl MessageStore {
         msg: &StoredMessage,
         notification_requires_translation: Option<bool>,
     ) -> Result<()> {
+        self.insert_message(msg, Arrival::Normal(notification_requires_translation))
+    }
+
+    pub fn add_history_message(&self, msg: &StoredMessage, unread: Option<u32>) -> Result<()> {
+        self.insert_message(msg, Arrival::History(unread))
+    }
+
+    fn insert_message(&self, msg: &StoredMessage, arrival: Arrival) -> Result<()> {
+        let notification_requires_translation = match arrival {
+            Arrival::Normal(notification) => notification,
+            Arrival::History(_) => None,
+        };
         let contact_id = canonical_chat_id(&msg.contact_id);
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
@@ -120,12 +137,12 @@ impl MessageStore {
                 )
             {
                 tx.execute(
-                    "INSERT OR IGNORE INTO unread_messages(message_id) VALUES (?)",
-                    [&msg.id],
+                    "INSERT OR IGNORE INTO unread_messages(message_id,contact_id,timestamp) VALUES (?,?,?)",
+                    params![msg.id, contact_id, msg.timestamp],
                 )?;
                 tx.execute(
-                    "UPDATE contacts SET unread_count=unread_count+1 WHERE id=?",
-                    [contact_id.as_ref()],
+                    "UPDATE contacts SET unread_count=MIN(unread_count+1,?1) WHERE id=?2",
+                    params![i32::MAX, contact_id],
                 )?;
             }
             if let Some(requires_translation) = notification_requires_translation {
@@ -147,6 +164,20 @@ impl MessageStore {
             }
         }
         Self::apply_pending_edit(&tx, &msg.id)?;
+        match arrival {
+            Arrival::History(Some(count)) => unread_ledger::set_badge(&tx, &contact_id, count)?,
+            Arrival::History(None) if inserted > 0 && !msg.is_from_me => {
+                unread_ledger::fill(&tx, &contact_id, &msg.id)?;
+            }
+            Arrival::Normal(None) if inserted > 0 && !msg.is_from_me => {
+                // A local import can add a candidate outside a history batch.
+                tx.execute(
+                    "DELETE FROM history_scanned WHERE contact_id=?",
+                    [contact_id.as_ref()],
+                )?;
+            }
+            _ => {}
+        }
         tx.commit()?;
         Ok(())
     }

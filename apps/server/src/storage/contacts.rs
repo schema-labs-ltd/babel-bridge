@@ -90,12 +90,17 @@ impl MessageStore {
     pub fn mark_as_read(&self, contact_id: &str) -> Result<()> {
         let contact_id = canonical_chat_id(contact_id);
         let contact_id = contact_id.as_ref();
-        let conn = self.conn.lock().unwrap();
-        conn.execute("DELETE FROM unread_messages WHERE message_id IN (SELECT id FROM messages WHERE contact_id=?)", [contact_id])?;
-        conn.execute(
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM unread_messages WHERE contact_id=?",
+            [contact_id],
+        )?;
+        tx.execute(
             "UPDATE contacts SET unread_count = 0 WHERE id = ?",
             params![contact_id],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -103,21 +108,18 @@ impl MessageStore {
     pub fn set_unread_count(&self, contact_id: &str, count: u32) -> Result<()> {
         let contact_id = canonical_chat_id(contact_id);
         let contact_id = contact_id.as_ref();
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "UPDATE contacts SET unread_count = ? WHERE id = ?",
-            params![count as i32, contact_id],
-        )?;
-        conn.execute("DELETE FROM unread_messages WHERE message_id IN (SELECT id FROM messages WHERE contact_id=?)", [contact_id])?;
-        conn.execute("INSERT OR IGNORE INTO unread_messages(message_id) SELECT id FROM messages WHERE contact_id=?1 AND is_from_me=0 AND lower(COALESCE(json_extract(content_json,'$.type'),content_type)) NOT IN ('reaction','revoked','protocol','unknown') AND id NOT IN (SELECT message_id FROM viewed_messages) ORDER BY timestamp DESC,id DESC LIMIT ?2", params![contact_id,count])?;
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        unread_ledger::set_badge(&tx, contact_id, count)?;
+        tx.commit()?;
         Ok(())
     }
 
     pub fn total_unread_count(&self) -> Result<i32> {
         let conn = self.conn.lock().unwrap();
         let count = conn.query_row(
-            "SELECT COALESCE(SUM(unread_count), 0) FROM contacts",
-            [],
+            "SELECT MIN(COALESCE(SUM(unread_count), 0), ?1) FROM contacts",
+            [i32::MAX],
             |row| row.get(0),
         )?;
         Ok(count)
