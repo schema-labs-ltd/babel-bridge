@@ -19,6 +19,13 @@ impl Drop for AvatarLookup<'_> {
 }
 
 impl AppState {
+    /// Capture a worker's inputs and account together. Recheck this epoch
+    /// before reading more inputs or saving results after an await.
+    pub(crate) fn translation_snapshot<T>(&self, read: impl FnOnce() -> T) -> (u64, T) {
+        let _guard = self.translation_account.lock().unwrap();
+        (self.voice_epoch.load(Ordering::SeqCst), read())
+    }
+
     pub(crate) fn translation_session(&self, epoch: u64) -> Option<std::sync::MutexGuard<'_, ()>> {
         let guard = self.translation_account.lock().unwrap();
         (epoch == self.voice_epoch.load(Ordering::SeqCst)).then_some(guard)
