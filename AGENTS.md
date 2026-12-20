@@ -44,6 +44,7 @@ CI fails when these drift from their sources, so regenerate them in the same cha
 - TestFlight builds of `WhatsAppTranslator` (iOS/iPadOS) and `BabelBridgeMac` (macOS) come from the Xcode Cloud workflow `Main – TestFlight (internal)` when a pull request merges to `main`.
 - Agents must not bump `CURRENT_PROJECT_VERSION` and must not upload to TestFlight by hand. Xcode Cloud assigns the build number from the Next Build Number in App Store Connect. A manual upload collides with those numbers unless Next Build Number is raised first.
 - A change counts as shipped when the Xcode Cloud build for its merge commit succeeds. The handoff reports that Xcode Cloud build number. App Store Connect processing and TestFlight availability checks are not required for completion.
+- Check the merge commit's `xcode-cloud / testflight` status. [TestFlight reporting](tools/scripts/TESTFLIGHT.md) covers read-only setup and how to check a past commit. An absent status or lookup error leaves release verification open.
 - If the Xcode Cloud build for the merge commit does not succeed, do not describe the request as fully released; report the exact blocker and which platform remains outstanding.
 - `MARKETING_VERSION` is still bumped deliberately when shipping a new version.
 
