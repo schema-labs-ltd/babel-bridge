@@ -306,7 +306,42 @@
 }
 
 .appearance-modal-content {
+  display: flex;
+  flex-direction: column;
   max-width: 480px;
+}
+
+.appearance-modal-content .modal-footer {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.whats-new-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  margin-right: auto;
+  color: var(--text-primary);
+  font-size: 14px;
+  text-underline-offset: 3px;
+}
+
+.whats-new-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (max-width: 400px) {
+  .appearance-modal-content .modal-footer {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .appearance-modal-content .modal-footer .modal-button {
+    padding-inline: 12px;
+  }
 }
 
 .settings-modal-content {

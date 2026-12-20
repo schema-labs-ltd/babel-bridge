@@ -48,6 +48,31 @@ test("a wrong password is refused and the right one opens the inbox", async ({
   }
 });
 
+test("global settings links to What’s new without sharing the inbox address", async ({
+  page,
+}) => {
+  await openApp(page);
+  await page
+    .getByRole("button", { name: "Global settings", exact: true })
+    .click();
+  const settings = page.locator("#appearance-modal");
+  const link = settings.getByRole("link", {
+    name: "What’s new (opens in a new tab)",
+  });
+  await expect(link).toBeInViewport({ ratio: 0.95 });
+  await expect(link).toHaveAttribute(
+    "href",
+    "https://schema-labs-ltd.github.io/babel-bridge/whats-new.html",
+  );
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", /\bnoopener\b/);
+  await expect(link).toHaveAttribute("rel", /\bnoreferrer\b/);
+  await link.focus();
+  await expect(link).toBeFocused();
+  await settings.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(settings).toBeHidden();
+});
+
 test("a chat opens at its latest message, and a sent message is read", async ({
   page,
 }) => {

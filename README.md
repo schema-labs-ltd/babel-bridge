@@ -2,6 +2,8 @@
 
 Small WhatsApp Web client with a local web UI, message history, translation, AI replies, and MCP access. Native apps for iPhone, iPad, Mac and Apple Watch live in [`apps/ios/`](apps/ios/README.md).
 
+See [What’s new](https://schema-labs-ltd.github.io/babel-bridge/whats-new.html) for recent features and fixes.
+
 Production runs on AWS, defined in Terraform: one EC2 instance with the WhatsApp session and message history on an EBS volume, behind CloudFront. See [Deploy on AWS](#deploy-on-aws). Any host that runs one long-lived Docker container with a persistent `/data` volume works too.
 
 ## Architecture
