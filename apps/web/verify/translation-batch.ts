@@ -30,7 +30,13 @@ export async function verifyTranslationBatch(page: Page) {
     (url) => url.href === readUrl.href,
     async (route) => {
       const request = route.request();
-      if (request.method() !== "POST") return route.fallback();
+      const mediaType = request
+        .headers()
+        ["content-type"]?.split(";", 1)[0]
+        .trim()
+        .toLowerCase();
+      if (request.method() !== "POST" || mediaType !== "application/json")
+        return route.fallback();
       let receipt: { messageIds?: unknown } | null;
       try {
         receipt = request.postDataJSON();
