@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What’s new · WhatsApp Translator</title>
+  <meta name="description" content="Recent changes to WhatsApp Translator and the Babel Bridge apps, with tips for using new features.">
+  <meta name="theme-color" content="#f5f0e9">
+  <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="whats-new.css">
+  <script defer src="whats-new.js"></script>
+</head>
+<body class="updates-page" id="top">
+  <div class="page-backdrop" aria-hidden="true"></div>
+  <div class="site-shell">
+    <header class="site-header">
+      <a class="brand" href="index.html" aria-label="WhatsApp Translator home">
+        <img class="brand-mark" src="assets/logo-mark.svg" alt="">
+        <span class="brand-copy">
+          <strong>WhatsApp Translator</strong>
+          <small>Open source, self-hosted, and built for real message work</small>
+        </span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="index.html#product">Product</a>
+        <a href="index.html#features">Features</a>
+        <a href="setup.html">Setup</a>
+        <a class="updates-link" href="whats-new.html" aria-current="page">What’s new</a>
+        <a href="index.html#contribute">Contribute</a>
+      </nav>
+      <div class="header-actions">
+        <a class="button button-ghost" href="https://github.com/schema-labs-ltd/babel-bridge" target="_blank" rel="noreferrer">View on GitHub</a>
+        <a class="button button-primary" href="setup.html">Get started</a>
+      </div>
+    </header>
+
+    <main class="updates">
+      <header class="updates-intro">
+        <p class="eyebrow">Babel Bridge</p>
+        <h1>What’s new</h1>
+        <p>New features, fixes and a few tips for using them.</p>
+      </header>
+      <div class="update-filters" role="group" aria-label="Filter updates" hidden>
+        <button type="button" data-filter="all" aria-pressed="true">All updates</button>
+        <button type="button" data-filter="web" aria-pressed="false">Web</button>
+        <button type="button" data-filter="apple" aria-pressed="false">Apple apps</button>
+        <button type="button" data-filter="server" aria-pressed="false">Server</button>
+        <button type="button" data-filter="integrations" aria-pressed="false">Integrations</button>
+      </div>
+      <p class="update-count" role="status"></p>
+
+      <section class="release" aria-labelledby="dec-20-2026">
+        <h2 id="dec-20-2026"><time datetime="2026-12-20">20 December 2026</time></h2>
+        <div>
+          <article id="refresh-models" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#refresh-models">Refresh your ChatGPT models</a></h3>
+            <p>Signed in with ChatGPT? Open <strong>Global settings</strong> and choose <strong>Refresh models</strong> to see what your account can use. If the refresh fails, you can keep using your previous selection.</p>
+          </article>
+          <article id="sign-in-recovery" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#sign-in-recovery">Keep your draft when you sign back in</a></h3>
+            <p>If your session expires, the inbox keeps your draft and pauses read receipts until you sign back in. We also fixed a bug that could send your reply twice.</p>
+          </article>
+          <article id="private-pairing" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#private-pairing">Pair WhatsApp more privately</a></h3>
+            <p>Your browser now draws the pairing QR code using files from your own server. If it can’t draw the code, it keeps the pairing text hidden.</p>
+          </article>
+          <article id="apple-alerts" data-platform="server apple">
+            <span class="platform">Server</span>
+            <h3><a href="#apple-alerts">More room for multilingual notification previews</a></h3>
+            <p>Servers with Apple push configured now fit long previews and emoji within Apple’s size limit. If space runs short, the alert can leave out the profile photo or shorten the preview. The message in your chat stays intact.</p>
+          </article>
+          <article id="registration-refresh" data-platform="server apple">
+            <span class="platform">Server</span>
+            <h3><a href="#registration-refresh">Fewer missed Apple alerts after reconnecting</a></h3>
+            <p>On servers with Apple push enabled, a delayed error from an old alert can no longer turn off deliveries to a device that just signed up again.</p>
+          </article>
+          <article id="test-this-device" data-platform="apple">
+            <span class="platform">iPhone and iPad</span>
+            <span class="preview">In testing</span>
+            <h3><a href="#test-this-device">Test notifications on just one device</a></h3>
+            <p>In Settings, choose <strong>Test notifications on this device</strong> to send an alert just to this iPhone or iPad. Your other devices stay quiet. This needs a server with Apple push configured.</p>
+          </article>
+          <article id="chat-filters" data-platform="apple">
+            <span class="platform">iPhone and iPad</span>
+            <span class="preview">In testing</span>
+            <h3><a href="#chat-filters">Switch chat filters after scrolling</a></h3>
+            <p>You can switch between All, Unread and Groups even when you’re far down the chat list. Opening Messages also takes you straight to the latest message.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="release" aria-labelledby="nov-22-2026">
+        <h2 id="nov-22-2026"><time datetime="2026-11-22">22 November 2026</time></h2>
+        <div>
+          <article id="message-events" data-platform="integrations">
+            <span class="platform">Integrations</span>
+            <h3><a href="#message-events">Receive new messages in connected tools</a></h3>
+            <p>Tools that support MCP Events can subscribe to incoming WhatsApp messages with your permission. They receive new messages as they arrive and skip older chats during a history sync.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="release" aria-labelledby="nov-04-2026">
+        <h2 id="nov-04-2026"><time datetime="2026-11-04">4 November 2026</time></h2>
+        <div>
+          <article id="typing" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#typing">See who’s typing or recording audio</a></h3>
+            <p>Look under the chat name or in your chat list. In a group, you’ll also see the name of the person typing or recording a voice note.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="release" aria-labelledby="nov-03-2026">
+        <h2 id="nov-03-2026"><time datetime="2026-11-03">3 November 2026</time></h2>
+        <div>
+          <article id="read-elsewhere" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#read-elsewhere">Unread badges follow you across devices</a></h3>
+            <p>Read or answer a chat on your phone and its unread badge clears here too. Messages that arrived after you read the chat still count as unread.</p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <a href="index.html">WhatsApp Translator home</a>
+      <a href="#top">Back to top ↑</a>
+    </footer>
+  </div>
+</body>
+</html>
