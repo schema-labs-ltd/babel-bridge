@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Client, step, until } from "./client.mjs";
-import { loadFixture, shapeProblems } from "./shape.mjs";
+import { loadFixture, shapeProblems, statusShapeProblems } from "./shape.mjs";
 
 // The user-visible journeys the production container smoke drives, against a
 // server that runs with WA_FAKE_BRIDGE=true and WA_FAKE_AI=true. Each journey
@@ -360,8 +360,9 @@ export async function shapesJourney(client, log) {
     const problems = [];
     for (const [name, bodies] of client.seen) {
       const fixture = loadFixture(ROOT, name);
+      const check = name === "status" ? statusShapeProblems : shapeProblems;
       for (const body of bodies) {
-        for (const problem of shapeProblems(fixture, body)) {
+        for (const problem of check(fixture, body)) {
           problems.push(`${name}.json ${problem}`);
         }
       }
