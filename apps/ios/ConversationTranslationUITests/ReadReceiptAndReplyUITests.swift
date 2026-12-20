@@ -56,7 +56,7 @@ final class ReplyOnlyUITests: XCTestCase {
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
         let input = app.textViews["message-composer-input"].firstMatch
         XCTAssertFalse(input.isEnabled)
-        app.staticTexts["The new draft is ready."].firstMatch.pressBubble()
+        app.staticTexts["The new draft is ready."].firstMatch.pressBubble(in: app)
         app.named("Reply").tap()
         XCTAssertTrue(input.isEnabled)
         input.tap(); input.typeText("Thanks from Messages.")
@@ -69,7 +69,7 @@ final class ReplyOnlyUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Record voice note"].isEnabled)
         let blocked = XCTAttachment(screenshot: app.screenshot())
         blocked.name = "Chat composer waits for an incoming reply"; blocked.lifetime = .keepAlways; add(blocked)
-        app.staticTexts["The new draft is ready."].firstMatch.pressBubble()
+        app.staticTexts["The new draft is ready."].firstMatch.pressBubble(in: app)
         app.named("Reply").tap()
         XCTAssertTrue(input.isEnabled)
         input.tap(); input.typeText("Thanks, I’ll take a look.")

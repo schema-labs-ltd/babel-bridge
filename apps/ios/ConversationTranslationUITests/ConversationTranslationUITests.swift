@@ -18,15 +18,25 @@ extension XCUIApplication {
 }
 
 extension XCUIElement {
-    /// Long-presses a message bubble beside its text, where the message's
-    /// menu opens. A long press on the selectable text itself can start text
-    /// selection instead (the iPad simulator shows Copy and Share).
-    func pressBubble() {
+    /// Press the message's non-selectable timestamp. Pressing the message
+    /// itself can open text selection on iPad, and an arbitrary offset past
+    /// the text can miss the timestamp as the feed finishes laying out.
+    func pressBubble(in app: XCUIApplication) {
         guard wait(for: \.isHittable, toEqual: true, timeout: 10) else {
             return XCTFail("Message bubble is not on screen")
         }
         waitUntilStill()
-        coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: 20, dy: 0)).press(forDuration: 1)
+        let text = frame
+        let times = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{1,2}:[0-9]{2}.*"))
+        // CompactMessageLayout places the time immediately after this short
+        // fixture message and aligns the bottom edges.
+        guard let timestamp = times.allElementsBoundByIndex.first(where: {
+            let time = $0.frame
+            return time.minX >= text.maxX && abs(time.maxY - text.maxY) < 2 && $0.isHittable
+        }) else {
+            return XCTFail("Missing the timestamp beside the message\n\(app.debugDescription)")
+        }
+        timestamp.press(forDuration: 1.5)
     }
 
     /// Waits until the element has stayed put for half a second. A feed that
@@ -226,7 +236,7 @@ final class ConversationTranslationUITests: XCTestCase {
         app.launch()
         let target = app.staticTexts["The new draft is ready."].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10))
-        target.pressBubble()
+        target.pressBubble(in: app)
         let heart = app.named("React with ❤️")
         XCTAssertTrue(heart.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(app.named("Reply").exists)
@@ -242,11 +252,11 @@ final class ConversationTranslationUITests: XCTestCase {
         let visibleGroup = try XCTUnwrap(app.buttons.matching(identifier: "Open chat: Studio team").allElementsBoundByIndex.first(where: { $0.isHittable }))
         visibleGroup.tap()
         XCTAssertTrue(app.descendants(matching: .any)["Reactions: ❤️, 1 in total"].firstMatch.waitForExistence(timeout: 5))
-        target.pressBubble()
+        target.pressBubble(in: app)
         app.named("React with 👍").tap()
         XCTAssertTrue(app.descendants(matching: .any)["Reactions: 👍, 1 in total"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any)["Reactions: ❤️, 1 in total"].exists)
-        target.pressBubble()
+        target.pressBubble(in: app)
         app.named("More reactions").tap()
         let extra = app.named("React with 🎉")
         XCTAssertTrue(extra.waitForExistence(timeout: 5))
@@ -254,7 +264,7 @@ final class ConversationTranslationUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Reactions: 🎉, 1 in total"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Messages"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["Reactions: 🎉, 1 in total"].firstMatch.waitForExistence(timeout: 5))
-        target.pressBubble()
+        target.pressBubble(in: app)
         app.named("Remove reaction").tap()
         XCTAssertFalse(app.descendants(matching: .any)["Reactions: 🎉, 1 in total"].waitForExistence(timeout: 1))
         let result = XCTAttachment(screenshot: app.screenshot())
