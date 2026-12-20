@@ -226,6 +226,78 @@ async fn conversation_and_unified_history_only_queue_translation_for_enabled_con
 }
 
 #[tokio::test]
+async fn history_translation_queues_only_the_returned_page_in_both_views() {
+    for path in ["/api/feed", "/api/messages/family%40g.us"] {
+        let (_, dir) = test_state(None);
+        let state = AppState::new(
+            MessageStore::new(&dir).unwrap(),
+            PathBuf::from("../web/public"),
+            dir.clone(),
+            Some(Arc::new(TranslationService::new_with_api_url(
+                "http://127.0.0.1:9/responses".into(),
+            ))),
+            None,
+            None,
+        );
+        let chat = "family@g.us";
+        state
+            .store
+            .upsert_contact(chat, None, None, None, 0)
+            .unwrap();
+        state
+            .store
+            .update_conversation_settings(
+                chat,
+                &ConversationSettings {
+                    translation_enabled: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        for id in ["a", "b", "c"] {
+            let mut row = feed_test_message(id, chat, 100);
+            row.original_text = Some(id.into());
+            state.store.add_message(&row).unwrap();
+        }
+        let app = create_router(state.clone());
+        let response = app
+            .clone()
+            .oneshot(empty_request(&format!("{path}?limit=2")))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let page: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), 100_000)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(page["hasMore"], true);
+        assert_eq!(page["messages"][0]["id"], "b");
+        assert_eq!(page["messages"][1]["id"], "c");
+        for id in ["c", "b"] {
+            assert_eq!(
+                state.store.claim_translation().unwrap().as_deref(),
+                Some(id)
+            );
+        }
+        assert!(state.store.claim_translation().unwrap().is_none());
+        let older = format!("{path}?limit=2&before=100&beforeId=b");
+        assert_eq!(
+            app.oneshot(empty_request(&older)).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            state.store.claim_translation().unwrap().as_deref(),
+            Some("a")
+        );
+        assert!(state.store.claim_translation().unwrap().is_none());
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[tokio::test]
 async fn required_translation_without_a_translator_never_sends_english() {
     let (state, data_dir) = test_state(None);
     let contact_id = "33612345678@s.whatsapp.net";
