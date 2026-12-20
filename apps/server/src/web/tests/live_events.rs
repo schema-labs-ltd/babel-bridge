@@ -1,6 +1,7 @@
 //! Reaction, edit and live event tests, plus session sidecar cleanup.
 
 use super::*;
+use crate::storage::TranslationTarget;
 
 #[test]
 fn reaction_push_notifications_require_a_message_sent_by_the_user() {
@@ -67,7 +68,7 @@ async fn edited_wire_messages_replace_both_snapshots_without_duplicates_or_unrea
         state
             .store
             .finish_translation(
-                "original",
+                TranslationTarget::Manual("original"),
                 Some("Old translation"),
                 "Hungarian",
                 true,
@@ -94,10 +95,18 @@ async fn edited_wire_messages_replace_both_snapshots_without_duplicates_or_unrea
         assert_eq!(message.edit_revision(), 1700000000123);
         assert_eq!(state.store.get_contacts().unwrap()[0].unread_count, unread);
         // A stale AI response cannot restore the translation of Get or remove the new job.
-        assert!(!state
+        assert!(state
             .store
-            .finish_translation("original", Some("Stale"), "Hungarian", true, Some("Get"), 0)
-            .unwrap());
+            .finish_translation(
+                TranslationTarget::Manual("original"),
+                Some("Stale"),
+                "Hungarian",
+                true,
+                Some("Get"),
+                0
+            )
+            .unwrap()
+            .is_none());
         assert_eq!(state.store.claim_translation().unwrap().is_some(), !from_me);
         for (text, revision) in [("Get", 1700000000122), ("Grr", 1700000000123)] {
             crate::handle_web_event(

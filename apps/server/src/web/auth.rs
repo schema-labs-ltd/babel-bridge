@@ -326,10 +326,13 @@ async fn verify_auth_token(state: &Arc<AppState>, token: &str) -> bool {
 /// Logout - clear all data and session
 pub(super) async fn logout(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     info!("Logout requested - clearing all data");
-    state.voice_epoch.fetch_add(1, Ordering::SeqCst);
-
-    // 1. Clear the message store (contacts, messages, usage)
-    if let Err(e) = state.store.clear_all() {
+    // 1. Invalidate old translations and clear the store as one account change.
+    let cleared = {
+        let _guard = state.translation_account.lock().unwrap();
+        state.voice_epoch.fetch_add(1, Ordering::SeqCst);
+        state.store.clear_all()
+    };
+    if let Err(e) = cleared {
         error!("Failed to clear message store: {}", e);
         return (
             StatusCode::INTERNAL_SERVER_ERROR,

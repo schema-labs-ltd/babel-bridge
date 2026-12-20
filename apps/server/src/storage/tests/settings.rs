@@ -118,14 +118,17 @@ fn disabling_translation_cancels_queued_work_releases_alerts_and_discards_in_fli
         .add_message_with_notification(&test_message("first", 1), Some(true))
         .unwrap();
     assert!(store.ready_notification_ids().unwrap().is_empty());
-    assert_eq!(store.claim_translation().unwrap().as_deref(), Some("first"));
+    assert_eq!(
+        store.claim_translation().unwrap().unwrap().message_id,
+        "first"
+    );
     settings.translation_enabled = false;
     store
         .update_conversation_settings("chat@example.test", &settings)
         .unwrap();
     store
         .finish_translation(
-            "first",
+            TranslationTarget::Manual("first"),
             Some("Late translation"),
             "Hungarian",
             true,
@@ -156,8 +159,8 @@ fn disabling_translation_cancels_queued_work_releases_alerts_and_discards_in_fli
         .unwrap();
     store.enqueue_translation("second").unwrap();
     assert_eq!(
-        store.claim_translation().unwrap().as_deref(),
-        Some("second")
+        store.claim_translation().unwrap().unwrap().message_id,
+        "second"
     );
     drop(store);
     std::fs::remove_dir_all(dir).unwrap();

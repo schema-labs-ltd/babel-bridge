@@ -287,10 +287,15 @@ impl MessageStore {
 
     /// Get conversation settings for a contact
     pub fn get_conversation_settings(&self, contact_id: &str) -> Result<ConversationSettings> {
+        Self::conversation_settings(&self.conn.lock().unwrap(), contact_id)
+    }
+
+    pub(super) fn conversation_settings(
+        conn: &Connection,
+        contact_id: &str,
+    ) -> Result<ConversationSettings> {
         let contact_id = canonical_chat_id(contact_id);
         let contact_id = contact_id.as_ref();
-        let conn = self.conn.lock().unwrap();
-
         let result = conn.query_row(
             "SELECT language_override, translation_style, send_original_follow_up, translation_enabled, reply_only FROM contacts WHERE id = ?",
             params![contact_id],
