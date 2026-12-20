@@ -30,6 +30,8 @@ mod oauth;
 mod push_devices;
 pub use push_devices::QueuedPush;
 mod schema;
+mod search;
+pub(crate) use search::MessageSearch;
 mod style;
 mod unread_ledger;
 mod usage;
@@ -192,6 +194,7 @@ impl StyleProfile {
 /// Thread-safe message store backed by SQLite
 pub struct MessageStore {
     conn: Arc<Mutex<Connection>>,
+    search_slots: Arc<tokio::sync::Semaphore>,
 }
 
 impl MessageStore {
@@ -275,6 +278,7 @@ impl MessageStore {
 
         let store = Self {
             conn: Arc::new(Mutex::new(conn)),
+            search_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         };
 
         store.init_schema()?;
@@ -348,6 +352,7 @@ impl Clone for MessageStore {
     fn clone(&self) -> Self {
         Self {
             conn: Arc::clone(&self.conn),
+            search_slots: Arc::clone(&self.search_slots),
         }
     }
 }

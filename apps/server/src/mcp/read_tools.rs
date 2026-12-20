@@ -358,56 +358,30 @@ impl WhatsAppMcpServer {
             .and_then(Value::as_str)
             .unwrap_or("all");
         let limit = argument_limit(&args);
-        let contacts = if let Some(contact_id) = contact_filter {
-            vec![self
-                .state
-                .store
-                .get_contact(contact_id)
-                .mcp()?
-                .ok_or_else(|| McpError::invalid_params("Unknown contact_id", None))?]
-        } else {
-            self.state.store.get_contacts().mcp()?
-        };
-
-        let mut matches = Vec::new();
-        for contact in contacts {
-            for message in self.state.store.get_messages(&contact.id).mcp()? {
-                if after.is_some_and(|value| message.timestamp < value)
-                    || before.is_some_and(|value| message.timestamp >= value)
-                    || (direction == "incoming" && message.is_from_me)
-                    || (direction == "outgoing" && !message.is_from_me)
-                {
-                    continue;
-                }
-                let searchable = format!(
-                    "{} {} {} {}",
-                    message.original_text.as_deref().unwrap_or_default(),
-                    message.translated_text.as_deref().unwrap_or_default(),
-                    message
-                        .content
-                        .as_ref()
-                        .and_then(|content| content.get("body"))
-                        .and_then(Value::as_str)
-                        .unwrap_or_default(),
-                    message.sender_name.as_deref().unwrap_or_default()
-                )
-                .to_lowercase();
-                if searchable.contains(&query) {
-                    matches.push(message);
-                }
-            }
-        }
-        matches.sort_by(|left, right| {
-            right
-                .timestamp
-                .cmp(&left.timestamp)
-                .then_with(|| right.id.cmp(&left.id))
-        });
         let cursor = args.get("cursor").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let total_matched = matches.len();
+        let search = crate::storage::MessageSearch {
+            contact: contact_filter.map(str::to_owned),
+            query: query.clone(),
+            after,
+            before,
+            outgoing: match direction {
+                "incoming" => Some(false),
+                "outgoing" => Some(true),
+                _ => None,
+            },
+            offset: cursor,
+            limit,
+        };
+        let page = self
+            .state
+            .store
+            .search_messages(search)
+            .await
+            .mcp()?
+            .ok_or_else(|| McpError::invalid_params("Unknown contact_id", None))?;
+        let total_matched = page.total;
         let truncated = total_matched.saturating_sub(cursor) > limit;
-        let matches = matches.into_iter().skip(cursor).take(limit);
-        let messages: Vec<MessageInfo> = matches.into_iter().map(MessageInfo::from).collect();
+        let messages: Vec<MessageInfo> = page.messages.into_iter().map(MessageInfo::from).collect();
         Ok(CallToolResult::structured(json!({
             "query": query,
             "messages": messages,
