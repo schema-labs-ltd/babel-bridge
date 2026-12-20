@@ -25,7 +25,7 @@ final class WatchReplyUITests: XCTestCase {
         app.launch()
         let latest = app.buttons["watch-reply-latest"]
         XCTAssertTrue(latest.waitForExistence(timeout: 15))
-        XCTAssertTrue(positionForInteraction(latest, in: app))
+        XCTAssertNotNil(interactionFrame(latest, in: app))
         let feed = XCTAttachment(screenshot: app.screenshot())
         feed.name = "Watch unified Messages"
         feed.lifetime = .keepAlways
@@ -36,9 +36,19 @@ final class WatchReplyUITests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(heading.wait(for: \.exists, toEqual: false, timeout: 10))
         let older = app.buttons["watch-message-one"]
-        XCTAssertTrue(positionForInteraction(older, in: app, swipe: true))
-        older.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: older.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)))
+        guard let visible = interactionFrame(older, in: app, swipe: true) else {
+            return XCTFail("No stable, visible swipe area on the older Watch message")
+        }
+        // Use the visible part of a tall row. Asking for a coordinate on
+        // the offscreen portion can cause XCTest to scroll it again.
+        let screen = app.frame
+        func point(_ fraction: CGFloat) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: CGVector(
+                dx: (visible.minX + visible.width * fraction - screen.minX) / screen.width,
+                dy: (visible.midY - screen.minY) / screen.height
+            ))
+        }
+        point(0.8).press(forDuration: 0.1, thenDragTo: point(0.25))
         let reply = app.buttons["Reply"]
         XCTAssertTrue(reply.waitForExistence(timeout: 10))
         reply.tap()
@@ -46,7 +56,7 @@ final class WatchReplyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Shall we meet by the café at six?"].exists)
         let field = app.textFields["watch-reply-text"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
-        XCTAssertTrue(positionForInteraction(field, in: app))
+        XCTAssertNotNil(interactionFrame(field, in: app))
         let selected = XCTAttachment(screenshot: app.screenshot())
         selected.name = "Watch selected message reply"
         selected.lifetime = .keepAlways
@@ -75,46 +85,53 @@ final class WatchReplyUITests: XCTestCase {
         XCTAssertFalse(app.textFields["watch-reply-text"].exists)
     }
 
-    // The reply sheet can expose its controls before their frames settle.
-    // Asking watchOS for a hit point on an offscreen control fails the test
-    // immediately. Move its centre into view first. A tall message need
-    // not fit in its entirety for the horizontal swipe to work.
+    // A watchOS List can snap straight from one row to the next.
+    // Check a stable, usable part of the row before scrolling further.
     @MainActor
-    private func positionForInteraction(_ element: XCUIElement, in app: XCUIApplication, swipe: Bool = false) -> Bool {
+    private func interactionFrame(_ element: XCUIElement, in app: XCUIApplication, swipe: Bool = false) -> CGRect? {
         let bounds = app.frame
-        // Keep the swipe's exact midpoint below the navigation bar. A tap
-        // can also use a visible edge control's own activation point.
-        let target = bounds.insetBy(dx: 8, dy: bounds.height * 0.21).offsetBy(dx: 0, dy: bounds.height * 0.05)
+        let target = bounds.insetBy(dx: 0, dy: bounds.height * 0.21).offsetBy(dx: 0, dy: bounds.height * 0.05)
         var previous: CGRect?
         var drags = 0
+        var lastDown: Bool?
+        var distance: CGFloat = 0.36
         let deadline = Date().addingTimeInterval(60)
-        while Date() < deadline {
+        while Date() < deadline && app.state == .runningForeground {
             let frame = element.exists ? element.frame : nil
             if let frame, !frame.isEmpty {
+                let visible = frame.intersection(target)
                 let centered = target.contains(CGPoint(x: frame.midX, y: frame.midY))
-                if centered || (!swipe && bounds.contains(frame)) {
-                    guard let last = previous, abs(last.midY - frame.midY) < 1 else {
+                let canSwipe = visible.width >= bounds.width * 0.5 && visible.height >= 20
+                if swipe ? canSwipe : (centered || bounds.contains(frame)) {
+                    guard let last = previous, abs(last.minY - frame.minY) < 1, abs(last.maxY - frame.maxY) < 1 else {
                         previous = frame
                         RunLoop.current.run(until: Date().addingTimeInterval(0.25))
                         continue
                     }
+                    // A coordinate swipe acts directly on the visible strip.
+                    // A tap uses XCTest's activation point and must be hittable.
+                    if swipe { return visible }
                     if centered {
-                        return element.wait(for: \.isHittable, toEqual: true, timeout: 10)
+                        return element.wait(for: \.isHittable, toEqual: true, timeout: 10) ? frame : nil
                     }
-                    if element.isHittable { return true }
+                    if element.isHittable { return frame }
                 }
             }
-            guard drags < 12 else { return false }
+            guard drags < 12 else { return nil }
             drags += 1
             previous = nil
             let down = frame.map { !$0.isEmpty && $0.midY < target.minY } ?? false
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.38 : 0.78))
-            // Lifting while moving can fling a whole screen past the row in
-            // either direction. Move less than the target region's height
-            // and stop before releasing so the next probe sees that scroll.
-            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.74 : 0.42))
-            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.5)
+            if let lastDown, down != lastDown { distance = max(0.12, distance * 0.5) }
+            lastDown = down
+            if swipe {
+                // Only geometry from the synthetic fixture, never message text.
+                print("Watch swipe probe \(drags): screen \(bounds), row \(frame ?? .zero), down \(down)")
+            }
+            let y: CGFloat = down ? 0.38 : 0.78
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y + (down ? distance : -distance)))
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
         }
-        return false
+        return nil
     }
 }
