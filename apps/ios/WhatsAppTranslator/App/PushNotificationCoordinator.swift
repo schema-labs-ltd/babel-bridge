@@ -128,6 +128,7 @@ final class DeviceNotificationTester {
 
     func run(
         prepare: @MainActor () async -> (UNAuthorizationStatus, PushDeviceRegistration?)?,
+        registering: () -> Bool = { false },
         refresh: () -> Void,
         send: @MainActor (PushDeviceRegistration) async throws -> Bool
     ) async -> DeviceNotificationTest {
@@ -139,7 +140,7 @@ final class DeviceNotificationTester {
             return .permission
         }
         guard let registration else {
-            refresh()
+            if !registering() { refresh() }
             return .registering
         }
         do {
@@ -178,7 +179,6 @@ final class PushNotificationCoordinator {
     static let shared = PushNotificationCoordinator()
 
     private weak var session: AppSession?
-    private var deviceToken: String?
     private var pendingContactID: String?
     private let installationIDKey = "push-notification-installation-id"
     private let tester = DeviceNotificationTester()
@@ -187,6 +187,8 @@ final class PushNotificationCoordinator {
 
     func activate(for session: AppSession) async {
         self.session = session
+        let registration = PushRegistrationRecovery()
+        session.pushRegistration = registration
         registerMessagingCategory()
         requestSiriAuthorizationIfNeeded()
 
@@ -203,9 +205,11 @@ final class PushNotificationCoordinator {
             try await center.requestAuthorization(options: options)
         }
 
-        guard authorized else { return }
-        UIApplication.shared.registerForRemoteNotifications()
-        await registerCurrentTokenIfPossible()
+        await registration.resume(
+            eligible: { session.canRegisterPush(registration) },
+            permission: { authorized },
+            requestToken: { PushTokenRequests.shared.request(for: registration) }
+        )
     }
 
     func registerMessagingCategory() {
@@ -220,34 +224,43 @@ final class PushNotificationCoordinator {
     }
 
     func received(deviceToken data: Data) {
-        deviceToken = data.map { String(format: "%02x", $0) }.joined()
-        Task { await registerCurrentTokenIfPossible() }
+        guard PushTokenRequests.shared.finish(session: session, failed: false),
+              let registration = session?.pushRegistration else { return }
+        let token = data.map { String(format: "%02x", $0) }.joined()
+        Task { await registerToken(token, for: registration) }
     }
 
     func failedToRegister(error: Error) {
-        AppLog.push.error("APNs registration failed: \(AppLog.kind(of: error), privacy: .public) \(error.localizedDescription)")
+        PushTokenRequests.shared.finish(session: session, failed: true)
+        AppLog.push.error("APNs registration failed: \(AppLog.kind(of: error), privacy: .public)")
     }
 
     func testNotifications(for session: AppSession) async -> DeviceNotificationTest {
-        guard !session.demoMode, let configuration = session.configuration else {
+        guard let owner = session.pushRegistration, session.canRegisterPush(owner) else {
             return .unavailable
         }
         return await tester.run(
             prepare: {
                 let settings = await UNUserNotificationCenter.current().notificationSettings()
-                guard session.phase == .ready, self.session === session,
-                      session.configuration == configuration else { return nil }
-                let registration = self.deviceToken.map {
+                guard self.session === session, session.canRegisterPush(owner) else { return nil }
+                let token = UIApplication.shared.isRegisteredForRemoteNotifications ? owner.savedToken : nil
+                let registration = token.map {
                     PushDeviceRegistration(installationId: self.installationID, token: $0, environment: Self.environment)
                 }
                 return (settings.authorizationStatus, registration)
             },
+            registering: { owner.isUploading && UIApplication.shared.isRegisteredForRemoteNotifications },
             refresh: {
-                if self.session === session, session.configuration == configuration {
-                    UIApplication.shared.registerForRemoteNotifications()
+                guard self.session === session, session.ownsPushRegistration(owner) else { return }
+                owner.retry(permissionConfirmed: true)
+                if session.canRegisterPush(owner) {
+                    PushTokenRequests.shared.request(for: owner)
                 }
             },
-            send: { try await session.api.testPushOnDevice($0) }
+            send: { device in
+                let client = try await session.pushClient(for: owner)
+                return try await client.testPushOnDevice(device)
+            }
         )
     }
 
@@ -310,13 +323,17 @@ final class PushNotificationCoordinator {
         }
     }
 
-    private func registerCurrentTokenIfPossible() async {
-        guard let deviceToken, let session else { return }
-        await session.registerPushDevice(
-            token: deviceToken,
-            installationID: installationID,
-            environment: Self.environment
-        )
+    private func registerToken(_ token: String, for registration: PushRegistrationRecovery) async {
+        guard let session else { return }
+        await registration.received(
+            token,
+            eligible: { session.canRegisterPush(registration) },
+            permission: AppSession.notificationsAllowed
+        ) { token in
+            await session.registerPushDevice(
+                token: token, installationID: self.installationID, environment: Self.environment
+            )
+        }
     }
 
     private var installationID: String {

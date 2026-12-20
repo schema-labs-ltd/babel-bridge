@@ -256,6 +256,7 @@ targets:
         excludes:
           - WhatsAppTranslatorApp.swift
           - App/PushNotificationCoordinator.swift
+          - App/PushRegistrationRecovery.swift
           - App/MessagingIntentDonor.swift
           - App/CarPlaySceneDelegate.swift
           - App/WatchPhoneCoordinator.swift
