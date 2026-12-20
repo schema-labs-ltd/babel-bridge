@@ -6,9 +6,12 @@ use serde_json::{json, Value};
 
 use crate::storage::{PushDevice, StoredMessage};
 
+mod payload;
+
 const SANDBOX_APNS_HOST: &str = "https://api.sandbox.push.apple.com";
 const PRODUCTION_APNS_HOST: &str = "https://api.push.apple.com";
 const MESSAGE_CATEGORY: &str = "MESSAGE_CATEGORY";
+const DISPLAY_NAME_LIMIT: usize = 100;
 const PROVIDER_TOKEN_REFRESH_SECONDS: i64 = 50 * 60;
 
 pub struct ApnsClient {
@@ -185,7 +188,8 @@ impl ApnsClient {
             .header("apns-priority", "10")
             .header("apns-expiration", "0")
             .header("apns-id", uuid::Uuid::new_v4().to_string())
-            .json(&notification.payload)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(notification.apns_body()?)
             .send()
             .await
             .map_err(|error| {
@@ -333,10 +337,10 @@ impl PushNotification {
             } else {
                 conversation_name
             },
-            100,
+            DISPLAY_NAME_LIMIT,
         );
         let subtitle = if is_group {
-            Some(truncate(conversation_name, 100))
+            Some(truncate(conversation_name, DISPLAY_NAME_LIMIT))
         } else {
             None
         };
