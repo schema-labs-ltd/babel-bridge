@@ -5,6 +5,7 @@ use axum::http::Request as HttpRequest;
 use std::path::PathBuf;
 use tower::ServiceExt;
 
+mod ai_reply;
 mod auth;
 mod avatars;
 mod feed;
