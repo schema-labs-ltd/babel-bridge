@@ -39,6 +39,40 @@ fn settle_unread_count(
         .unwrap_or(0))
 }
 
+/// Callers resolve named IDs against this chat in this transaction. A
+/// reaction can have a pending alert even though it never had a badge.
+fn clear_read_span(
+    tx: &rusqlite::Transaction,
+    chat: &str,
+    before_ms: i64,
+    named: &[&String],
+) -> Result<Vec<String>> {
+    let mut before = tx.prepare(unread_ledger::BEFORE_READ)?;
+    let mut cleared = before
+        .query_map(params![chat, before_ms], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut remove =
+        tx.prepare("DELETE FROM unread_messages WHERE message_id=? AND contact_id=?")?;
+    for id in &cleared {
+        remove.execute(params![id, chat])?;
+    }
+    for id in named {
+        if remove.execute(params![id, chat])? != 0 {
+            cleared.push((*id).clone());
+        }
+        tx.execute("DELETE FROM pending_notifications WHERE message_id=?", [id])?;
+    }
+    // Work from pending alerts. A chat can have years of history but no
+    // queued notifications at all.
+    tx.execute(
+        "DELETE FROM pending_notifications WHERE EXISTS(
+            SELECT 1 FROM messages m WHERE m.id=pending_notifications.message_id
+            AND m.contact_id=?1 AND m.timestamp<?2)",
+        params![chat, before_ms],
+    )?;
+    Ok(cleared)
+}
+
 impl MessageStore {
     pub(super) fn init_read_receipts(&self) -> Result<()> {
         let mut conn = self.conn.lock().unwrap();
@@ -176,32 +210,7 @@ impl MessageStore {
         }
         let mut changed = Vec::new();
         for (chat_id, (timestamp, read_ids)) in newest {
-            let mut statement = tx.prepare(unread_ledger::BEFORE_READ)?;
-            let mut message_ids = statement
-                .query_map(params![chat_id, timestamp], |r| r.get::<_, String>(0))?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            drop(statement);
-            for id in read_ids {
-                let unread = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM unread_messages WHERE message_id=?)",
-                    [id],
-                    |r| r.get::<_, bool>(0),
-                )?;
-                if unread && !message_ids.contains(id) {
-                    message_ids.push(id.clone());
-                }
-            }
-            for id in &message_ids {
-                tx.execute("DELETE FROM unread_messages WHERE message_id=?", [id])?;
-                tx.execute("DELETE FROM pending_notifications WHERE message_id=?", [id])?;
-            }
-            // Reactions are notified but never counted as unread: drop their
-            // pending notifications for the same read span.
-            tx.execute(
-                "DELETE FROM pending_notifications WHERE message_id IN
-                    (SELECT id FROM messages WHERE contact_id=?1 AND timestamp<?2)",
-                params![chat_id, timestamp],
-            )?;
+            let message_ids = clear_read_span(&tx, &chat_id, timestamp, &read_ids)?;
             let before: Option<i32> = tx
                 .query_row(
                     "SELECT unread_count FROM contacts WHERE id=?",
@@ -220,6 +229,75 @@ impl MessageStore {
         }
         tx.commit()?;
         Ok(changed)
+    }
+
+    /// Apply one boundary to a chat and its WhatsApp-confirmed phone/LID
+    /// mapping. With second precision, only listed keys are safe to clear
+    /// within the boundary second. Never infer an alias from a message ID.
+    pub fn record_chat_read(
+        &self,
+        chat: &str,
+        alternate: Option<&str>,
+        last_second: Option<i64>,
+        ids: &[String],
+    ) -> Result<Vec<ReadElsewhere>> {
+        let chat = canonical_chat_id(chat);
+        let alternate = alternate.map(canonical_chat_id).filter(|alt| {
+            let phone = |s: &str| s.ends_with("@s.whatsapp.net") || s.ends_with("@c.us");
+            (phone(&chat) && alt.ends_with("@lid")) || (chat.ends_with("@lid") && phone(alt))
+        });
+        let mut chats = vec![(chat, Vec::new())];
+        if let Some(other) = alternate {
+            chats.push((other, Vec::new()));
+        }
+        let now = chrono::Utc::now().timestamp();
+        let valid_time = |t: &i64| *t > 0 && *t <= now;
+        let end = last_second.filter(valid_time);
+        let mut latest = end;
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        {
+            let mut lookup =
+                tx.prepare("SELECT timestamp FROM messages WHERE id=?1 AND contact_id=?2")?;
+            for (address, matched) in &mut chats {
+                for id in ids {
+                    let ms: Option<i64> = lookup
+                        .query_row(params![id, address.as_ref()], |row| row.get(0))
+                        .optional()?;
+                    if let Some(ms) = ms {
+                        let second = ms.div_euclid(1000);
+                        if end.is_some_and(|t| second > t) {
+                            continue;
+                        }
+                        matched.push(id);
+                        // A missing clock can be inferred from local keys. An
+                        // explicit invalid clock (skew or wrong units) means
+                        // only exact keys are safe, even if one is known.
+                        if last_second.is_none() && valid_time(&second) {
+                            latest = Some(latest.map_or(second, |t| t.max(second)));
+                        }
+                    }
+                }
+            }
+        }
+        let before = latest.and_then(|s| s.checked_mul(1000)).unwrap_or(i64::MIN);
+        let mut changes = Vec::new();
+        for (address, matched) in chats {
+            if latest.is_none() && matched.is_empty() {
+                continue;
+            }
+            let message_ids = clear_read_span(&tx, &address, before, &matched)?;
+            if !message_ids.is_empty() {
+                let unread_count = settle_unread_count(&tx, &address, message_ids.len())?;
+                changes.push(ReadElsewhere {
+                    chat_id: address.into_owned(),
+                    message_ids,
+                    unread_count,
+                });
+            }
+        }
+        tx.commit()?;
+        Ok(changes)
     }
 
     /// The user sent message `id` from any device: as in WhatsApp, that reads

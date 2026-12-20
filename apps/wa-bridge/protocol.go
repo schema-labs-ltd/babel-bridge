@@ -377,6 +377,11 @@ func NewMessagesReadEvent(receipt *events.Receipt) (MessagesReadEvent, bool) {
 type MarkAsReadEvent struct {
 	Type   string `json:"type"`
 	ChatID string `json:"chat_id"`
+	// Unix seconds, like Message.Timestamp. A key can disambiguate a
+	// message when more than one arrived during the last second.
+	AlternateChatID      string            `json:"alternate_chat_id,omitempty"`
+	LastMessageTimestamp *int64            `json:"last_message_timestamp,omitempty"`
+	MessageIDs           []types.MessageID `json:"message_ids,omitempty"`
 }
 
 func NewMarkAsReadEvent(chatID string) MarkAsReadEvent {

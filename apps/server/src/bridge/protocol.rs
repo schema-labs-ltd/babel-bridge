@@ -84,7 +84,13 @@ pub enum BridgeEvent {
     },
 
     /// Chat marked as read from another device
-    MarkAsRead { chat_id: String },
+    MarkAsRead {
+        chat_id: String,
+        alternate_chat_id: Option<String>,
+        // WhatsApp supplies Unix seconds, while stored messages use milliseconds.
+        last_message_timestamp: Option<i64>,
+        message_ids: Option<Vec<String>>,
+    },
 
     /// Incoming messages the user read on another of their own devices.
     MessagesRead {
