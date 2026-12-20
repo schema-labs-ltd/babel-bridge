@@ -169,7 +169,7 @@ struct ChatListView: View {
             filterBar
                 .fixedSize(horizontal: false, vertical: true)
                 .zIndex(1)
-            contactList(selection: selection)
+            listBelowFilters(selection: selection)
                 .refreshable { await session.refresh(reportTransientFailures: true) }
                 .clipped()
                 .contentShape(Rectangle())
@@ -177,6 +177,21 @@ struct ChatListView: View {
         .searchable(text: searchText, prompt: "Search chats")
         #endif
     }
+
+    #if os(iOS)
+    @ViewBuilder
+    private func listBelowFilters(selection: Binding<String?>) -> some View {
+        // Nothing scrolls underneath this header. On iOS 26 the navigation
+        // bar's top scroll effect can extend across the entire filter row
+        // after a drag, blocking taps even when the List itself is clipped.
+        if #available(iOS 26.0, *) {
+            contactList(selection: selection)
+                .scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            contactList(selection: selection)
+        }
+    }
+    #endif
 
     private var filterBar: some View {
         ViewThatFits(in: .horizontal) {
