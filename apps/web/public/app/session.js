@@ -87,6 +87,7 @@ export const sessionMethods = {
   },
 
   showPasswordOverlay() {
+    this.cancelConversationLoad?.();
     this.authExpired = true;
     this.viewedMessageTracker?.setPaused(true);
     document.getElementById('password-overlay')?.classList.remove('hidden');

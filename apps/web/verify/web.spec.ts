@@ -191,6 +191,110 @@ test("a photo selection cannot move to a different conversation", async ({
   await expect(page.locator("#attach-button")).toBeEnabled();
 });
 
+test("a slow chat cannot keep the last draft or change a later visit", async ({
+  page,
+  guard,
+}) => {
+  await openApp(page);
+  await openChat(page, FAKE.lucia);
+  const input = page.locator("#message-input");
+  const back = page.locator("#back-button");
+  const family = "120363000000000001@g.us";
+  await input.fill("Draft for Lucía");
+  if (await back.isVisible()) await back.click();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const path = "/api/messages/" + encodeURIComponent(family);
+  await page.route(
+    (url) => url.pathname === path,
+    async (route) => {
+      await held;
+      await route.fulfill({
+        json: {
+          messages: [
+            {
+              id: "held",
+              contactId: family,
+              timestamp: 1,
+              content: { type: "text", body: "Delayed family message" },
+            },
+          ],
+          hasMore: false,
+        },
+      });
+    },
+  );
+  try {
+    const requested = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === path,
+    );
+    await page.locator(`.contact-item[data-contact-id="${family}"]`).click();
+    await requested;
+    await expect(input).toHaveValue("");
+    await input.fill("Draft for family");
+    if (await back.isVisible()) await back.click();
+    await openChat(page, FAKE.lucia);
+    await expect(input).toHaveValue("Draft for Lucía");
+    await input.fill("Updated draft");
+    await page.locator("#chat-menu-button").click();
+    await page.locator("#chat-search-toggle").click();
+    await page.locator("#chat-search-input").fill("hola");
+  } finally {
+    release();
+  }
+  await guard.waitForApiIdle();
+  await expect(page.locator("#chat-search-input")).toHaveValue("hola");
+  await expect(page.locator("#chat-search-bar")).toBeVisible();
+  await expect(input).toHaveValue("Updated draft");
+  await expect(
+    page.locator('#messages-list [data-message-id="held"]'),
+  ).toHaveCount(0);
+});
+
+test("chat history offers a safe retry for an unrelated page", async ({
+  page,
+}) => {
+  await openApp(page);
+  const path = "/api/messages/" + encodeURIComponent(FAKE.lucia);
+  await page.route(
+    (url) => url.pathname === path,
+    (route) =>
+      route.fulfill({
+        json: {
+          messages: [
+            {
+              id: "wrong-chat",
+              contactId: "other",
+              timestamp: 1,
+              content: { type: "text", body: "Unrelated" },
+            },
+          ],
+          hasMore: false,
+        },
+      }),
+    { times: 1 },
+  );
+  await page.locator(`.contact-item[data-contact-id="${FAKE.lucia}"]`).click();
+  const retry = page.getByRole("button", {
+    name: "Couldn’t load messages. Try again",
+  });
+  await expect(retry).toBeInViewport({ ratio: 0.95 });
+  await expect(page.locator("#messages-list .message")).toHaveCount(0);
+  // Only the generic retry control is included in the evidence.
+  await retry.screenshot({
+    path: test.info().outputPath("history-retry.png"),
+    animations: "disabled",
+  });
+  await retry.click();
+  await expect(page.locator("#messages-list .message").first()).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(
+    page.locator('#messages-list [data-message-id="wrong-chat"]'),
+  ).toHaveCount(0);
+});
+
 test("after a server restart the app reconnects and keeps the draft", async ({
   page,
   guard,

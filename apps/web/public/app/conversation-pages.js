@@ -1,0 +1,275 @@
+// One owner for the ordinary history pane. Topic pages manage their own cursor.
+function compare(a, b) {
+  return a.timestamp - b.timestamp || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+function current(app, load) {
+  return (
+    app.conversationLoad === load &&
+    app.currentContactId === load.contactId &&
+    app.chatVisit === load.visit &&
+    app.messages === load.cache &&
+    !app.authExpired &&
+    !app.demoMode
+  );
+}
+
+async function page(app, load, limit, before) {
+  const query = new URLSearchParams({ limit });
+  if (before) {
+    query.set('before', before.timestamp);
+    query.set('beforeId', before.id);
+  }
+  const response = await app.apiFetch(
+    `/api/messages/${encodeURIComponent(load.contactId)}?${query}`,
+    { signal: load.controller.signal },
+  );
+  if (!response.ok) throw new Error('History unavailable');
+  const data = await response.json();
+  const { messages, hasMore } = Array.isArray(data)
+    ? { messages: data, hasMore: false }
+    : data;
+  if (
+    !Array.isArray(messages) ||
+    typeof hasMore !== 'boolean' ||
+    messages.some(
+      (m) =>
+        !m ||
+        (m.contactId ?? m.contact_id) !== load.contactId ||
+        typeof m.id !== 'string' ||
+        !m.id ||
+        !Number.isSafeInteger(m.timestamp),
+    )
+  )
+    throw new Error('Invalid history');
+  messages.sort(compare);
+  const first = messages[0];
+  if (hasMore && (!first || (before && compare(first, before) >= 0) || !limit))
+    throw new Error('Invalid history cursor');
+  return {
+    messages,
+    hasMore,
+    cursor: first && { timestamp: first.timestamp, id: first.id },
+  };
+}
+
+function saveCursor(app, id, { cursor, hasMore }) {
+  (app.historyCursors ??= new Map()).set(id, cursor);
+  app.messagesHasMore.set(id, hasMore);
+  if (hasMore) app.fullyLoadedContacts.delete(id);
+  else app.fullyLoadedContacts.add(id);
+}
+
+function showRetry(app, load) {
+  if (app.topics?.selectedId) return;
+  const pane = document.getElementById('messages-list');
+  if (!pane) return;
+  pane.querySelector('.messages-loading-state')?.remove();
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'history-retry modal-button secondary';
+  button.textContent = 'Couldn’t load messages. Try again';
+  button.addEventListener('click', () => {
+    if (
+      app.chatVisit !== load.visit ||
+      app.currentContactId !== load.contactId ||
+      app.topics?.selectedId ||
+      app.messages !== load.cache
+    )
+      return;
+    if (load.kind === 'older') void app.loadOlderMessages(load.contactId);
+    else void app.loadMessages(load.contactId);
+  });
+  pane.prepend(button);
+}
+
+function runLoad(app, contactId, kind, work) {
+  const previous = app.conversationLoad;
+  if (
+    !contactId ||
+    contactId !== app.currentContactId ||
+    app.authExpired ||
+    app.demoMode
+  )
+    return;
+  if (
+    previous &&
+    current(app, previous) &&
+    (kind === 'older' || (kind === 'all' && previous.kind === kind))
+  )
+    return previous.done;
+  const reactions =
+    previous && current(app, previous) ? previous.reactions : [];
+  app.cancelConversationLoad();
+  document.querySelector('#messages-list .history-retry')?.remove();
+  const load = {
+    contactId,
+    kind,
+    visit: app.chatVisit,
+    cache: app.messages,
+    controller: new AbortController(),
+    reactions,
+    indicator: kind === 'older' ? app.showLoadingIndicator() : null,
+  };
+  app.conversationLoad = load;
+  load.done = work(load)
+    .catch(() => {
+      if (current(app, load)) showRetry(app, load);
+    })
+    .finally(() => {
+      load.indicator?.remove();
+      if (app.conversationLoad === load) app.conversationLoad = null;
+    });
+  return load.done;
+}
+
+// Prefer a live edit or translation made after the request started. Reaction
+// clocks are independent of the text revision and include removed reactions.
+function reconcile(app, row, latest, before) {
+  if (!latest || latest === row) return row;
+  const newer =
+    (row.content?.edited_at_ms || 0) > (latest.content?.edited_at_ms || 0);
+  const changed =
+    latest !== before?.message ||
+    (latest.translatedText ?? latest.translated_text) !== before?.translation;
+  const result = changed && !newer ? latest : row;
+  const other = result === latest ? row : latest;
+  if (other.reactionStates) app.mergeReactionClocks(result, other);
+  return result;
+}
+
+function replay(app, load, rows) {
+  for (const event of load.reactions) app.applyReactionToMessages(rows, event);
+}
+
+export const conversationPageMethods = {
+  cancelConversationLoad() {
+    const load = this.conversationLoad;
+    this.conversationLoad = null;
+    load?.controller.abort();
+    load?.indicator?.remove();
+  },
+
+  loadMessages(contactId, full = this.messageSearchQuery || this.starredOnly) {
+    return runLoad(this, contactId, full ? 'all' : 'recent', async (load) => {
+      const snapshot = new Map(
+        (this.messages.get(contactId) || []).map((message) => [
+          message.id,
+          {
+            message,
+            translation: message.translatedText ?? message.translated_text,
+          },
+        ]),
+      );
+      let before;
+      let result;
+      let pageRows;
+      do {
+        result = await page(
+          this,
+          load,
+          before ? 50 : full ? 0 : this.initialMessageLimit,
+          before,
+        );
+        if (!current(this, load)) return;
+        const { messages } = result;
+        pageRows = this.normalizeLoadedMessages(contactId, messages);
+        before = result.cursor;
+      } while (!pageRows.length && result.hasMore);
+
+      const cached = this.messages.get(contactId) || [];
+      const latest = new Map(cached.map((m) => [m.id, m]));
+      const merged = new Map();
+      for (const row of pageRows)
+        merged.set(
+          row.id,
+          reconcile(this, row, latest.get(row.id), snapshot.get(row.id)),
+        );
+      for (const row of cached) {
+        if (
+          !merged.has(row.id) &&
+          (full ||
+            snapshot.get(row.id)?.message !== row ||
+            !this.messagesHasMore.has(contactId) ||
+            !result.cursor ||
+            compare(row, result.cursor) >= 0)
+        )
+          merged.set(row.id, row);
+      }
+      const rows = [...merged.values()].sort(compare);
+      replay(this, load, rows);
+      this.messages.set(contactId, rows);
+      saveCursor(this, contactId, result);
+      if (!this.topics?.selectedId) {
+        this.refreshCurrentConversationView();
+        this.setupScrollHandler();
+      }
+    });
+  },
+
+  ensureFullConversationLoaded(contactId = this.currentContactId) {
+    if (!this.fullyLoadedContacts.has(contactId) && !this.topics?.selectedId)
+      return this.loadMessages(contactId, true);
+  },
+
+  loadOlderMessages(contactId) {
+    if (contactId !== this.currentContactId) return;
+    if (this.topics?.selectedId) return this.topics.loadOlder();
+    if (!this.messagesHasMore.get(contactId)) return;
+    let before =
+      this.historyCursors?.get(contactId) || this.messages.get(contactId)?.[0];
+    if (!before) return;
+    return runLoad(this, contactId, 'older', async (load) => {
+      // Move by the raw cursor even when the entire page is hidden.
+      while (current(this, load)) {
+        const result = await page(this, load, 50, before);
+        if (!current(this, load)) return;
+        const olderMessages = result.messages;
+        const existingMessages = this.messages.get(contactId) || [];
+        const rows = this.normalizeLoadedMessages(
+          contactId,
+          olderMessages,
+          existingMessages,
+        );
+        const existing = new Map(existingMessages.map((m) => [m.id, m]));
+        const added = new Map();
+        let refreshed = false;
+        for (const row of rows) {
+          const latest = existing.get(row.id);
+          if (!latest) {
+            added.set(row.id, row);
+            continue;
+          }
+          // A live or topic update can already sit behind our raw cursor.
+          const merged = reconcile(this, row, latest);
+          existing.set(row.id, merged);
+          if (merged !== latest || Object.keys(row.reactionStates || {}).length)
+            refreshed = true;
+        }
+        const inserted = [...added.values()];
+        replay(this, load, inserted);
+        saveCursor(this, contactId, result);
+        if (inserted.length || refreshed) {
+          this.messages.set(
+            contactId,
+            [...existing.values(), ...inserted].sort(compare),
+          );
+          if (!this.topics?.selectedId) {
+            if (
+              refreshed ||
+              !existingMessages.length ||
+              this.messageSearchQuery ||
+              this.starredOnly ||
+              compare(inserted.at(-1), existingMessages[0]) >= 0
+            )
+              this.refreshCurrentConversationView();
+            else this.prependMessages(inserted);
+          }
+          if (inserted.length) return;
+        }
+        if (!result.hasMore) return;
+        before = result.cursor;
+      }
+    });
+  },
+};
