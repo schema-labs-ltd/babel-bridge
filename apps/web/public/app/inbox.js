@@ -225,6 +225,7 @@ export const inboxMethods = {
   },
 
   startDemoWorkspace() {
+    this.cancelAiDraft?.();
     this.cancelConversationLoad?.();
     this.messagesHasMore?.clear();
     this.historyCursors?.clear();

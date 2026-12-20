@@ -295,6 +295,69 @@ test("chat history offers a safe retry for an unrelated page", async ({
   ).toHaveCount(0);
 });
 
+test("a late AI reply cannot replace a different chat's draft or quote", async ({
+  page,
+  guard,
+}) => {
+  await openApp(page);
+  await openChat(page, FAKE.lucia);
+  const input = page.locator("#message-input");
+  const back = page.locator("#back-button");
+  const preview = page.locator("#reply-preview");
+  const source = page.locator(
+    `#messages-list .message[data-message-id="${FAKE.translatable}"]`,
+  );
+  const button = source.locator(".ai-reply-btn");
+  const requests: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/ai-reply", async (route) => {
+    const first = requests.length === 0;
+    requests.push(route.request().postDataJSON().contactId);
+    if (first) await held;
+    await route.fulfill({
+      json: {
+        success: true,
+        replyText: first ? "Earlier reply" : "Draft for review",
+      },
+    });
+  });
+  const sends: string[] = [];
+  await page.route("**/api/send", async (route) => {
+    sends.push("send");
+    await route.fulfill({ json: { messageId: "unexpected" } });
+  });
+  await input.fill("Original draft");
+  try {
+    await source.hover();
+    const requested = page.waitForRequest("**/api/ai-reply");
+    await button.click();
+    await requested;
+    if (await back.isVisible()) await back.click();
+    await openChat(page, "120363000000000001@g.us");
+    await input.fill("Family draft");
+  } finally {
+    release();
+  }
+  await guard.waitForApiIdle();
+  await expect(input).toHaveValue("Family draft");
+  await expect(preview).toBeHidden();
+  if (await back.isVisible()) await back.click();
+  await openChat(page, FAKE.lucia);
+  await expect(input).toHaveValue("Original draft");
+  await expect(preview).toBeHidden();
+  await source.hover();
+  await button.click();
+  await expect(input).toHaveValue("Draft for review");
+  await expect(input).toBeEditable();
+  await expect(preview).toBeVisible();
+  await guard.waitForApiIdle();
+  expect(requests).toEqual([FAKE.lucia, FAKE.lucia]);
+  expect(sends).toEqual([]);
+});
+
 test("after a server restart the app reconnects and keeps the draft", async ({
   page,
   guard,

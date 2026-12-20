@@ -2,9 +2,60 @@
 
 import { suggestDemoReply } from '../app-state.js?v=20261103-web-conversation';
 
+// Each generation owns one input, quote, visit and session. Cancelling a
+// request stops its UI work even if the server has already produced a reply.
+function startDraft(app, kind, input, button) {
+  app.cancelAiDraft();
+  const request = {
+    kind,
+    input,
+    button,
+    original: input.value,
+    target: app.composerTarget(),
+    controller: new AbortController(),
+  };
+  app.aiDraft = request;
+  if (kind === 'compose') app.showAIComposing(true);
+  if (button) {
+    button.classList.add('loading');
+    button.disabled = true;
+  }
+  return request;
+}
+
+function ownsDraft(app, request) {
+  return (
+    app.aiDraft === request &&
+    !app.authExpired &&
+    app.ownsComposerTarget(request.target) &&
+    request.input === document.getElementById('message-input') &&
+    request.input.value === request.original
+  );
+}
+
+function finishDraft(app, request) {
+  if (app.aiDraft !== request) return;
+  app.aiDraft = null;
+  if (request.button) {
+    request.button.classList.remove('loading');
+    request.button.disabled = false;
+  }
+  if (request.kind === 'compose') app.showAIComposing(false);
+}
+
+function demoDraft(app, message) {
+  const contactId = app.currentContactId;
+  return suggestDemoReply({
+    message,
+    contact: app.contacts.find((entry) => entry.id === contactId) || {},
+    metadata: app.getContactMetadata(contactId),
+  });
+}
+
 export const repliesAiMethods = {
   // Set reply state for a message
   setReplyTo(message) {
+    this.cancelAiDraft?.();
     const content = message.content;
     const isFromMe = Boolean(message.isFromMe || message.is_from_me);
 
@@ -82,6 +133,7 @@ export const repliesAiMethods = {
 
   // Clear reply state
   clearReply() {
+    this.cancelAiDraft?.();
     this.replyVisit = Symbol();
     this.replyingTo = null;
     this.updateReplyPreview();
@@ -133,157 +185,133 @@ export const repliesAiMethods = {
     const hasContent =
       input.value.trim() && this.currentContactId && this.connected;
 
-    sendButton.disabled = !hasContent || this.replyOnlyBlocked();
-    if (dropdownToggle) {
-      dropdownToggle.disabled = !hasContent;
-    }
+    const disabled =
+      !hasContent ||
+      this.authExpired ||
+      this.replyOnlyBlocked() ||
+      this.aiDraft?.kind === 'compose';
+    sendButton.disabled = Boolean(disabled);
+    if (dropdownToggle) dropdownToggle.disabled = Boolean(disabled);
   },
 
-  // Send message composed by AI
+  cancelAiDraft() {
+    const request = this.aiDraft;
+    if (!request) return;
+    request.controller.abort();
+    finishDraft(this, request);
+  },
+
   async sendWithAI() {
     const input = document.getElementById('message-input');
     const prompt = input.value.trim();
-
-    if (!prompt || !this.currentContactId) return;
-
-    // Show AI composing indicator
-    this.showAIComposing(true);
-
+    if (
+      !prompt ||
+      !this.currentContactId ||
+      this.authExpired ||
+      this.replyOnlyBlocked()
+    )
+      return;
+    const request = startDraft(this, 'compose', input);
+    const { reply, demo } = request.target;
+    const eligible = () => ownsDraft(this, request) && !this.replyOnlyBlocked();
     try {
-      // Build request with optional reply context
-      const requestBody = { prompt };
-
-      if (this.replyingTo) {
-        requestBody.replyToText = this.replyingTo.text;
-        requestBody.replyToSender = this.replyingTo.senderName;
-
-        // Include image data if replying to an image
-        if (this.replyingTo.imageData) {
-          requestBody.replyToImage = this.replyingTo.imageData;
-          requestBody.replyToImageType = this.replyingTo.imageType;
+      let aiMessage;
+      if (demo) {
+        aiMessage = demoDraft(this, {
+          content: { type: 'text', body: prompt },
+        });
+      } else {
+        const requestBody = { prompt };
+        if (reply) {
+          requestBody.replyToText = reply.text;
+          requestBody.replyToSender = reply.senderName;
+          if (reply.imageData) {
+            requestBody.replyToImage = reply.imageData;
+            requestBody.replyToImageType = reply.imageType;
+          }
         }
+        const response = await this.apiFetch('/api/ai-compose', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody),
+          signal: request.controller.signal,
+        });
+        const result = await response.json();
+        if (
+          !response.ok ||
+          !result.success ||
+          typeof result.message !== 'string' ||
+          !result.message.trim()
+        )
+          throw new Error('AI draft unavailable');
+        aiMessage = result.message.trim();
       }
-
-      const response = await this.apiFetch('/api/ai-compose', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody),
-      });
-
-      const result = await response.json();
-
-      if (!result.success) {
-        throw new Error(result.error || 'AI compose failed');
-      }
-
-      const aiMessage = String(result.message || '').trim();
-      if (!aiMessage) {
-        throw new Error('AI compose returned an empty draft');
-      }
-
+      if (!eligible()) return;
+      finishDraft(this, request);
       input.value = aiMessage;
       this.autoResizeTextarea(input);
       this.updateSendButton();
       this.handleDraftInput();
       input.focus();
-
-      // Log cost if available
-      if (result.costUsd) {
-        console.log(`AI compose cost: $${result.costUsd.toFixed(6)}`);
-      }
-    } catch (err) {
-      console.error('Failed to compose with AI:', err);
-      alert('Failed to compose message with AI: ' + err.message);
+    } catch {
+      if (eligible()) alert('Couldn’t compose the draft. Please try again.');
     } finally {
-      this.showAIComposing(false);
+      finishDraft(this, request);
     }
   },
 
-  // Generate AI reply for a received message (styled to sound like the user)
   async generateAIReply(messageId) {
-    if (!this.currentContactId) return;
-
-    // Find the message in cache
-    const messages = this.messages.get(this.currentContactId);
-    const message = messages?.find((m) => m.id === messageId);
-    if (!message) {
-      console.error('Message not found:', messageId);
-      return;
-    }
-
-    // Show loading state on the button
-    const msgEl = document.querySelector(`[data-message-id="${messageId}"]`);
-    const btn = msgEl?.querySelector('.ai-reply-btn');
-    if (btn) {
-      btn.classList.add('loading');
-      btn.disabled = true;
-    }
-
+    const contactId = this.currentContactId;
+    if (!contactId || this.authExpired) return;
+    const source = () =>
+      this.messages.get(contactId)?.find((m) => m.id === messageId);
+    const message = source();
+    if (!message) return;
+    const edit = message.content?.edited_at_ms;
+    const input = document.getElementById('message-input');
+    const button = Array.from(
+      document.querySelectorAll('#messages-list .ai-reply-btn'),
+    ).find((b) => b.dataset.messageId === messageId);
+    const request = startDraft(this, 'reply', input, button);
+    const currentSource = () => {
+      if (!ownsDraft(this, request)) return null;
+      const current = source();
+      return current?.content?.edited_at_ms === edit ? current : null;
+    };
     try {
-      if (this.demoMode) {
-        const contact =
-          this.contacts.find((entry) => entry.id === this.currentContactId) ||
-          {};
-        const replyText = suggestDemoReply({
-          message,
-          metadata: this.getContactMetadata(this.currentContactId),
-          contact,
+      let text;
+      if (request.target.demo) {
+        text = demoDraft(this, message);
+      } else {
+        const response = await this.apiFetch('/api/ai-reply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contactId, messageId }),
+          signal: request.controller.signal,
         });
-
-        this.setReplyTo(message);
-        const input = document.getElementById('message-input');
-        input.value = replyText;
-        this.autoResizeTextarea(input);
-        this.updateSendButton();
-        this.handleDraftInput();
-        input.focus();
-        return;
+        const result = await response.json();
+        if (
+          !response.ok ||
+          !result.success ||
+          typeof result.replyText !== 'string' ||
+          !result.replyText.trim()
+        )
+          throw new Error('AI reply unavailable');
+        text = result.replyText;
       }
-
-      const response = await this.apiFetch('/api/ai-reply', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...this.getAuthHeaders(),
-        },
-        body: JSON.stringify({
-          contactId: this.currentContactId,
-          messageId: messageId,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (!result.success) {
-        throw new Error(result.error || 'AI reply generation failed');
-      }
-      if (!result.replyText || !result.replyText.trim()) {
-        throw new Error('AI reply was empty');
-      }
-
-      // Set reply context to this message (reuses existing setReplyTo)
-      this.setReplyTo(message);
-
-      // Populate input with AI-generated reply (user can edit before sending)
-      const input = document.getElementById('message-input');
-      input.value = result.replyText;
+      const current = currentSource();
+      if (!current) return;
+      finishDraft(this, request);
+      this.setReplyTo(current);
+      input.value = text;
       this.autoResizeTextarea(input);
       this.updateSendButton();
       this.handleDraftInput();
       input.focus();
-
-      // Log cost for debugging
-      if (result.costUsd) {
-        console.log(`AI reply generated, cost: $${result.costUsd.toFixed(6)}`);
-      }
-    } catch (err) {
-      console.error('Failed to generate AI reply:', err);
-      alert('Failed to generate AI reply: ' + err.message);
+    } catch {
+      if (currentSource()) alert('Couldn’t draft a reply. Please try again.');
     } finally {
-      if (btn) {
-        btn.classList.remove('loading');
-        btn.disabled = false;
-      }
+      finishDraft(this, request);
     }
   },
 
@@ -308,19 +336,10 @@ export const repliesAiMethods = {
         }
       }
       indicator.style.display = 'flex';
-
-      // Disable input while composing
-      document.getElementById('message-input').disabled = true;
-      document.getElementById('send-button').disabled = true;
-      document.getElementById('send-dropdown-toggle').disabled = true;
-    } else {
-      if (indicator) {
-        indicator.style.display = 'none';
-      }
-      // Re-enable input
-      document.getElementById('message-input').disabled = false;
-      this.updateSendButton();
+    } else if (indicator) {
+      indicator.style.display = 'none';
     }
+    this.updateReplyOnlyControls();
   },
 
   // Auto-resize textarea (expands up to max-height)

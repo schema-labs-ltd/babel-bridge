@@ -65,6 +65,7 @@ export const connectionMethods = {
     );
 
     if (!confirmed) return;
+    this.cancelAiDraft?.();
 
     try {
       const response = await this.apiFetch('/api/logout', {
@@ -87,6 +88,7 @@ export const connectionMethods = {
         // Clear local data
         this.contacts = [];
         this.cancelConversationLoad?.();
+        this.cancelAiDraft?.();
         this.messagesHasMore?.clear();
         this.historyCursors?.clear();
         this.fullyLoadedContacts?.clear();
@@ -94,7 +96,7 @@ export const connectionMethods = {
         this.topics?.reset();
         this.avatarCache.clear();
         this.currentContactId = null;
-        this.photoSession = Symbol();
+        this.composerSession = Symbol();
         this.photoUpload = null;
         this.qrData = null;
 

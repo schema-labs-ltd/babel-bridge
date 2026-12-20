@@ -365,6 +365,7 @@ export const messageContentMethods = {
   },
 
   restoreDraftForCurrentContact() {
+    this.cancelAiDraft?.();
     const input = document.getElementById('message-input');
     if (!input || !this.currentContactId) return;
 
@@ -373,6 +374,7 @@ export const messageContentMethods = {
   },
 
   handleDraftInput() {
+    this.cancelAiDraft?.();
     if (!this.currentContactId) return;
 
     const input = document.getElementById('message-input');

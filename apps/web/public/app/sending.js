@@ -13,6 +13,8 @@ export const sendingMethods = {
 
     if (!text || !this.currentContactId || this.replyOnlyBlocked()) return;
 
+    if (this.aiDraft?.kind === 'compose' || this.authExpired) return;
+    this.cancelAiDraft?.();
     const contactId = this.currentContactId;
     const capturedReply = this.replyingTo ? { ...this.replyingTo } : null;
     const sendButton = document.getElementById('send-button');
@@ -203,38 +205,38 @@ export const sendingMethods = {
     }
   },
 
-  photoTarget() {
+  composerTarget() {
     return {
       contactId: this.currentContactId,
       visit: this.chatVisit,
-      session: this.photoSession,
+      session: this.composerSession,
       demo: this.demoMode,
       reply: this.replyingTo,
       replyVisit: this.replyVisit,
     };
   },
 
-  ownsPhotoTarget(target) {
+  ownsComposerTarget(target) {
     return Boolean(
       target &&
       this.currentContactId === target.contactId &&
       this.chatVisit === target.visit &&
       this.replyVisit === target.replyVisit &&
       this.replyingTo === target.reply &&
-      this.photoSession === target.session &&
+      this.composerSession === target.session &&
       this.demoMode === target.demo,
     );
   },
 
-  async sendImage(file, target = this.photoTarget()) {
+  async sendImage(file, target = this.composerTarget()) {
     if (!file || !target.contactId) return;
     const { contactId, reply, session, demo } = target;
     const signedIn = () =>
       !this.authExpired &&
-      session === this.photoSession &&
+      session === this.composerSession &&
       demo === this.demoMode;
     const sameSelection = () =>
-      signedIn() && this.ownsPhotoTarget(target) && !this.replyOnlyBlocked();
+      signedIn() && this.ownsComposerTarget(target) && !this.replyOnlyBlocked();
     const selectionChanged = new Error('Photo selection changed');
     const cancelled = () => {
       if (signedIn())
@@ -243,7 +245,7 @@ export const sendingMethods = {
         );
     };
     if (!sameSelection()) return cancelled();
-    if (this.ownsPhotoTarget(this.photoUpload)) return;
+    if (this.ownsComposerTarget(this.photoUpload)) return;
 
     // Check file size (limit to 16MB)
     if (file.size > 16 * 1024 * 1024) {
@@ -294,7 +296,7 @@ export const sendingMethods = {
           throw new Error('Unconfirmed photo');
       }
       if (!signedIn()) return;
-      if (reply && this.ownsPhotoTarget(target)) this.clearReply();
+      if (reply && this.ownsComposerTarget(target)) this.clearReply();
 
       const localMessage = {
         id: result.messageId || 'temp-img-' + Date.now(),
@@ -328,7 +330,7 @@ export const sendingMethods = {
     } finally {
       if (this.photoUpload === target) {
         this.photoUpload = null;
-        if (signedIn() && this.ownsPhotoTarget(target))
+        if (signedIn() && this.ownsComposerTarget(target))
           this.updateReplyOnlyControls();
       }
     }
