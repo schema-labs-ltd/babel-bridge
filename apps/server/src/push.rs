@@ -6,7 +6,10 @@ use serde_json::{json, Value};
 
 use crate::storage::{PushDevice, StoredMessage};
 
+mod evidence;
 mod payload;
+pub(crate) use evidence::LivePushEvidence;
+use evidence::PushFailure;
 
 const SANDBOX_APNS_HOST: &str = "https://api.sandbox.push.apple.com";
 const PRODUCTION_APNS_HOST: &str = "https://api.push.apple.com";
@@ -27,30 +30,49 @@ pub struct ApnsClient {
 pub enum ApnsSendOutcome {
     Delivered,
     RemoveDevice,
+    RemoveDeviceForTopic,
 }
 
 #[derive(Debug)]
 enum ApnsRequestOutcome {
-    Delivered,
-    RemoveDevice,
-    RefreshProviderToken {
-        status: reqwest::StatusCode,
-        reason: String,
-    },
-    Rejected {
-        status: reqwest::StatusCode,
-        reason: String,
-    },
+    Complete(ApnsSendOutcome),
+    RefreshProviderToken,
+    Rejected(PushFailure),
 }
 
 impl ApnsRequestOutcome {
+    // Keep provider response text out of errors, including nested causes.
+    fn rejection(status: reqwest::StatusCode, reason: Option<&str>) -> Self {
+        match reason {
+            Some("DeviceTokenNotForTopic") => Self::Complete(ApnsSendOutcome::RemoveDeviceForTopic),
+            _ if status == reqwest::StatusCode::GONE => {
+                Self::Complete(ApnsSendOutcome::RemoveDevice)
+            }
+            Some("BadDeviceToken" | "Unregistered") => {
+                Self::Complete(ApnsSendOutcome::RemoveDevice)
+            }
+            Some("ExpiredProviderToken" | "InvalidProviderToken") => Self::RefreshProviderToken,
+            Some("BadTopic" | "MissingTopic" | "TopicDisallowed") => {
+                Self::Rejected(PushFailure::Topic)
+            }
+            Some(
+                "MissingProviderToken"
+                | "Forbidden"
+                | "BadCertificate"
+                | "BadCertificateEnvironment",
+            ) => Self::Rejected(PushFailure::Authorization),
+            _ if status == reqwest::StatusCode::FORBIDDEN => {
+                Self::Rejected(PushFailure::Authorization)
+            }
+            _ => Self::Rejected(PushFailure::Rejected),
+        }
+    }
+
     fn into_send_result(self) -> Result<ApnsSendOutcome> {
         match self {
-            Self::Delivered => Ok(ApnsSendOutcome::Delivered),
-            Self::RemoveDevice => Ok(ApnsSendOutcome::RemoveDevice),
-            Self::RefreshProviderToken { status, reason } | Self::Rejected { status, reason } => {
-                bail!("APNs returned {status}: {reason}")
-            }
+            Self::Complete(outcome) => Ok(outcome),
+            Self::RefreshProviderToken => Err(PushFailure::Authorization.into()),
+            Self::Rejected(failure) => Err(failure.into()),
         }
     }
 }
@@ -170,6 +192,7 @@ impl ApnsClient {
                 self.sign_provider_token(issued_at)
             })
             .await
+            .map_err(|_| PushFailure::Authorization.into())
     }
 
     async fn send_with_provider_token(
@@ -192,43 +215,16 @@ impl ApnsClient {
             .body(notification.apns_body()?)
             .send()
             .await
-            .map_err(|error| {
-                let is_connect = error.is_connect();
-                let is_timeout = error.is_timeout();
-                let is_request = error.is_request();
-                anyhow!(
-                    "APNs request failed (connect={is_connect}, timeout={is_timeout}, request={is_request}): {}",
-                    error.without_url()
-                )
-            })?;
+            .map_err(PushFailure::from_request)?;
 
         if response.status().is_success() {
-            return Ok(ApnsRequestOutcome::Delivered);
+            return Ok(ApnsRequestOutcome::Complete(ApnsSendOutcome::Delivered));
         }
 
         let status = response.status();
-        let reason = response
-            .json::<Value>()
-            .await
-            .ok()
-            .and_then(|body| {
-                body.get("reason")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            })
-            .unwrap_or_else(|| "Unknown APNs error".to_string());
-        if status == reqwest::StatusCode::GONE
-            || reason == "BadDeviceToken"
-            || reason == "DeviceTokenNotForTopic"
-            || reason == "Unregistered"
-        {
-            return Ok(ApnsRequestOutcome::RemoveDevice);
-        }
-        if reason == "ExpiredProviderToken" || reason == "InvalidProviderToken" {
-            return Ok(ApnsRequestOutcome::RefreshProviderToken { status, reason });
-        }
-
-        Ok(ApnsRequestOutcome::Rejected { status, reason })
+        let body = response.json::<Value>().await.ok();
+        let reason = body.as_ref().and_then(|v| v["reason"].as_str());
+        Ok(ApnsRequestOutcome::rejection(status, reason))
     }
 }
 
@@ -251,7 +247,7 @@ impl PushSender for ApnsClient {
         let host = match device.environment.as_str() {
             "sandbox" => SANDBOX_APNS_HOST,
             "production" => PRODUCTION_APNS_HOST,
-            other => bail!("Unsupported APNs environment: {other}"),
+            _ => bail!("Unsupported APNs environment"),
         };
         let provider_token = self.provider_token().await?;
 
@@ -259,7 +255,7 @@ impl PushSender for ApnsClient {
             .send_with_provider_token(host, device, notification, &provider_token)
             .await?
         {
-            ApnsRequestOutcome::RefreshProviderToken { .. } => {
+            ApnsRequestOutcome::RefreshProviderToken => {
                 self.provider_tokens
                     .invalidate_if_matches(&provider_token)
                     .await;

@@ -51,12 +51,13 @@ impl AppState {
         }
         let devices = match self.store.list_push_registrations() {
             Ok(devices) => devices,
-            Err(error) => {
-                error!("Failed to load APNs devices: {}", error);
+            Err(_) => {
+                self.live_push_evidence.registration_error();
                 return;
             }
         };
         if devices.is_empty() {
+            self.live_push_evidence.no_registrations();
             return;
         }
 
@@ -107,15 +108,18 @@ impl AppState {
                 }),
         );
         for registration in devices {
-            match client.send(&registration.device, &notification).await {
-                Ok(ApnsSendOutcome::Delivered) => {}
-                Ok(ApnsSendOutcome::RemoveDevice) => {
-                    if let Err(error) = self.store.remove_rejected_registration(&registration) {
-                        warn!("Failed to remove stale APNs token: {}", error);
-                    }
-                }
-                // Provider errors can contain tokens, URLs or arbitrary text.
-                Err(_) => warn!("Failed to send APNs notification"),
+            let result = client.send(&registration.device, &notification).await;
+            self.live_push_evidence
+                .record(&registration.device.environment, &result);
+            if matches!(
+                result,
+                Ok(ApnsSendOutcome::RemoveDevice | ApnsSendOutcome::RemoveDeviceForTopic)
+            ) && self
+                .store
+                .remove_rejected_registration(&registration)
+                .is_err()
+            {
+                self.live_push_evidence.registration_error();
             }
         }
     }

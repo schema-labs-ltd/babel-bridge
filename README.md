@@ -222,9 +222,9 @@ One-time setup:
    The restart step reports whether the container has the four push settings
    and whether the topic matches the shipped app. A healthy server can run
    without push. Presence alone does not prove that Apple accepted a message
-   or that a phone displayed it. If delivery fails, check for APNs errors in
-   the CloudWatch log group `/babel-bridge/production/server`. Avoid the test
-   endpoint unless you intend to notify every registered phone.
+   or that a phone displayed it. Check the [live APNs indicators](apps/server/PUSH.md)
+   in the CloudWatch log group `/babel-bridge/production/server`. The broadcast
+   test endpoint alerts every registered device.
 5. Open the `public_url`, sign in with `WA_PASSWORD` and scan the QR code, or move the existing data first as below.
 
 The production values are in [`apps/aws/terraform/production.tfvars`](apps/aws/terraform/production.tfvars), which the Terraform workflow passes to every plan and apply; change them in a pull request. Production serves on `ch.vult.uk`. For a custom domain in Route 53, set `domain_name` and `route53_zone_id`, and Terraform writes the records. For a domain whose DNS is elsewhere (vult.uk is in Cloudflare), set only `domain_name`: the apply creates the certificate and lists the records to add in its `custom_domain_dns_records` output (DNS only, not proxied). Once they are in, set `domain_dns_ready = true` so the certificate validates and CloudFront serves the domain.

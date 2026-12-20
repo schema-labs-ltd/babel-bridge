@@ -175,9 +175,7 @@ fn check_remaining_registrations(state: &AppState) {
     );
 }
 
-#[tokio::test]
-async fn push_failures_never_log_provider_text_or_device_identifiers() {
-    let (state, data_dir) = state_with_refresh_during_push();
+fn capture_push_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
     let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
     let subscriber = tracing_subscriber::fmt()
         .with_ansi(false)
@@ -188,17 +186,66 @@ async fn push_failures_never_log_provider_text_or_device_identifiers() {
             move || LogCapture(buf.clone())
         })
         .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    (buf, tracing::subscriber::set_default(subscriber))
+}
+
+#[tokio::test]
+async fn push_failures_never_log_provider_text_or_device_identifiers() {
+    let (state, data_dir) = state_with_refresh_during_push();
+    let (buf, _guard) = capture_push_logs();
     let message = feed_test_message("incoming", "group@example.test", 1);
+    state.send_push_notification(&message).await;
+    state.send_push_notification(&message).await;
+    state
+        .store
+        .register_push_device("healthy", &"a1".repeat(32), "production")
+        .unwrap();
     state.send_push_notification(&message).await;
     let response = send_test_push_notification(State(state)).await;
     assert_eq!(response.status(), StatusCode::OK);
     let logs = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
-    assert!(logs.contains("Failed to send APNs notification"));
+    for marker in [
+        "APNs live sandbox accepted",
+        "APNs live production accepted",
+        "APNs live sandbox device-rejected",
+        "APNs live production device-rejected",
+        "APNs live sandbox failed",
+    ] {
+        assert_eq!(logs.matches(marker).count(), 1, "expected one {marker}");
+    }
     assert!(logs.contains("Failed to send APNs test notification"));
     assert!(!logs.contains("private provider detail"));
     assert!(!logs.contains("unavailable"));
     assert!(!logs.contains(&"e5".repeat(32)));
+    assert!(!logs.contains("group@example.test"));
+    assert!(!logs.contains("incoming"));
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[tokio::test]
+async fn push_evidence_only_counts_eligible_live_notifications() {
+    let (mut state, data_dir) = test_state(None);
+    let (buf, _guard) = capture_push_logs();
+    let mut message = feed_test_message("example", "group@example.test", 1);
+    state.send_push_notification(&message).await;
+    Arc::get_mut(&mut state).unwrap().push_notifications =
+        Some(Arc::new(RecordingProvider::default()));
+    message.content_type = "reaction".into();
+    state.send_push_notification(&message).await;
+    let logs = || String::from_utf8(buf.lock().unwrap().clone()).unwrap();
+    assert!(!logs().contains("APNs live"));
+
+    message.content_type = "text".into();
+    state.send_push_notification(&message).await;
+    state.send_push_notification(&message).await;
+    assert_eq!(logs().matches("APNs live no-registrations").count(), 1);
+    state
+        .store
+        .register_push_device("test", &"aa".repeat(32), "production")
+        .unwrap();
+    let response = send_test_push_notification(State(state)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(logs().matches("APNs live").count(), 1);
     let _ = std::fs::remove_dir_all(data_dir);
 }
 
@@ -235,6 +282,7 @@ async fn broadcast_push_preserves_reregistered_devices_and_counts_actual_deletio
 #[tokio::test]
 async fn a_device_test_only_sends_the_fixed_alert_to_the_selected_registration() {
     let (mut state, data_dir) = test_state(Some("secret"));
+    let (logs, _guard) = capture_push_logs();
     let provider = Arc::new(RecordingProvider::default());
     Arc::get_mut(&mut state).unwrap().push_notifications = Some(provider.clone());
     state
@@ -293,5 +341,8 @@ async fn a_device_test_only_sends_the_fixed_alert_to_the_selected_registration()
         assert_eq!(sent, std::slice::from_ref(target));
         assert_eq!(state.store.list_push_registrations().unwrap(), before);
     }
+    assert!(!String::from_utf8(logs.lock().unwrap().clone())
+        .unwrap()
+        .contains("APNs live"));
     let _ = std::fs::remove_dir_all(data_dir);
 }
