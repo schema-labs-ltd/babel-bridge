@@ -46,15 +46,43 @@ test("a broken health endpoint names the failing step and hides the body", async
   assert.doesNotMatch(log.join("\n"), /private-details/);
 });
 
-test("a renamed status field fails live fixture verification", async () => {
+test("status keeps every field across connected and linking states", async () => {
   const client = new Client("http://localhost");
-  client.seen.set("status", [
-    { isConnected: true, connection_state: "connected" },
-  ]);
-  await assert.rejects(
-    shapesJourney(client, () => {}),
-    /status.json .*connected: missing/,
-  );
+  const connected = {
+    connected: true,
+    connection_state: "connected",
+    name: "Test",
+    phone: "fake",
+    qr: null,
+  };
+  const linking = {
+    connected: false,
+    connection_state: "linking_required",
+    name: null,
+    phone: null,
+    qr: "sample",
+  };
+  client.seen.set("status", [connected, linking]);
+  await shapesJourney(client, () => {});
+  for (const status of [connected, linking]) {
+    for (const [field, value] of Object.entries(status)) {
+      const renamed: Record<string, unknown> = { ...status, other: value };
+      delete renamed[field];
+      client.seen.set("status", [renamed]);
+      await assert.rejects(
+        shapesJourney(client, () => {}),
+        new RegExp(`status.json .*\\.${field}: missing`),
+      );
+    }
+  }
+  for (const field of Object.keys(connected)) {
+    const value = ["connected", "connection_state"].includes(field) ? null : 1;
+    client.seen.set("status", [{ ...connected, [field]: value }]);
+    await assert.rejects(
+      shapesJourney(client, () => {}),
+      new RegExp(`status.json .*\\.${field}: expected`),
+    );
+  }
 });
 
 test("an upgrade that loses the earlier sent message fails verification", async () => {

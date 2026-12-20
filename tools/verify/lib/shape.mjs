@@ -15,6 +15,21 @@ export const OPEN_KEYS = new Set(["content"]);
 const kind = (value) =>
   value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
 
+// Rust's StatusResponse always serializes all five keys. The fixture
+// captures the linking state, so phone and name are null there, while
+// a connected session has a null qr. A missing key is still a regression.
+export function statusShapeProblems(fixture, live) {
+  const required = Object.fromEntries(
+    Object.entries(fixture).map(([key, sample]) => [key, sample ?? ""]),
+  );
+  const problems = shapeProblems(required, live);
+  for (const key of ["connected", "connection_state"]) {
+    if (live?.[key] === null)
+      problems.push(`$.${key}: expected ${kind(required[key])}, got null`);
+  }
+  return problems;
+}
+
 export function shapeProblems(fixture, live, path = "$", open = false) {
   if (fixture === null) return [];
   const want = kind(fixture);
