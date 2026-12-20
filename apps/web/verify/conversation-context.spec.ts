@@ -186,11 +186,10 @@ test("Show in chat and return to the same filtered message", async ({
   await test.step("combined search and stars, including a lost match", async () => {
     await box.fill("Reading message 2");
     for (const n of [23, 24, 25]) {
-      // Center the whole result before hover so revealing the star doesn't
-      // scroll the button away from the pointer on a partially visible row.
-      await message(n).evaluate((el) => el.scrollIntoView({ block: "center" }));
-      await message(n).locator(".message-actions").hover();
-      await message(n).locator('[data-message-action="star"]').click();
+      await activate(
+        message(n).locator('[data-message-action="star"]'),
+        "Enter",
+      );
     }
     await menu("#chat-starred-toggle");
     await expect(rows).toHaveCount(3);
