@@ -1,16 +1,19 @@
 import type { Page, WebSocketRoute } from "@playwright/test";
-import { atLatest, expect, FAKE, openApp, openChat, test } from "./support.ts";
+import { atLatest, expect, openApp, openChat, test } from "./support.ts";
+
+// The connected bridge also injects a live message into Lucía's chat at
+// ten seconds. Use Sam for the controlled timeline, leaving that stream live.
+const readingChat = "447700900003@s.whatsapp.net";
 
 async function setupReading(
   page: Page,
   earlier?: Promise<void>,
   preview = false,
 ) {
-  const chat = FAKE.lucia;
   const row = (index: number) => ({
     id: `reading-${index}`,
     timestamp: 1797638400000 + index * 1000,
-    contactId: chat,
+    contactId: readingChat,
     isFromMe: false,
     content: { type: "text", body: `Reading message ${index}` },
   });
@@ -32,7 +35,8 @@ async function setupReading(
     return route.fulfill({ json: { success: true, unreadCount: 0 } });
   });
   await page.route(
-    (url) => url.pathname === "/api/messages/" + encodeURIComponent(chat),
+    (url) =>
+      url.pathname === "/api/messages/" + encodeURIComponent(readingChat),
     async (route) => {
       const query = new URL(route.request().url()).searchParams;
       const older = query.has("beforeId");
@@ -47,7 +51,7 @@ async function setupReading(
     },
   );
   await openApp(page);
-  await openChat(page, chat);
+  await openChat(page, readingChat);
   const list = page.locator("#messages-list");
   const control = page.locator("#jump-latest");
   const message = (n: number) =>
@@ -95,6 +99,15 @@ test("read history through arrivals and edits, then jump to latest", async ({
   };
   emit(edited, "message_updated");
   await expect(message(2)).toContainText("Longer edit");
+  await expect
+    .poll(async () => Math.abs((await top()) - baseline))
+    .toBeLessThanOrEqual(1);
+  await expect(control).toHaveAccessibleName("Jump to latest, 2 new messages");
+  // A delayed message interleaved above the reader takes the full
+  // reconciliation path. Only rows below the reader belong on the badge.
+  emit({ ...row(98), timestamp: row(1).timestamp + 500 });
+  await expect(message(98)).toHaveCount(1);
+  await expect(message(98)).not.toBeInViewport();
   await expect
     .poll(async () => Math.abs((await top()) - baseline))
     .toBeLessThanOrEqual(1);
@@ -281,7 +294,7 @@ test("history and filters keep arrivals with the right view", async ({
   await openChat(page, "120363000000000001@g.us");
   await expect(control).toBeHidden();
   if (await back.isVisible()) await back.click();
-  await openChat(page, FAKE.lucia);
+  await openChat(page, readingChat);
   await expect.poll(() => atLatest(page)).toBe(true);
   await expect(control).toBeHidden();
 });
