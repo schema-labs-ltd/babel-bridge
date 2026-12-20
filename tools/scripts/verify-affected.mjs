@@ -111,19 +111,30 @@ export function checkResults(tasks, needs) {
     problems.push(`changes: expected success, got ${changes ?? "nothing"}`);
     return problems;
   }
-  for (const task of tasks) {
+  // Apple keeps its original Debug builds and unit tests alongside the
+  // Release archives and UI tests. Both matrices must run when ios runs.
+  const required = new Set(tasks);
+  if (required.has("ios")) required.add("build");
+  for (const task of required) {
     const result = needs[task]?.result;
     if (result === undefined) {
-      problems.push(`${task}: affected, but verify.yml has no job for it`);
+      problems.push(`${task}: affected, but the workflow has no job for it`);
     } else if (result !== "success") {
       problems.push(`${task}: expected success, got ${result}`);
     }
   }
-  // Other jobs are helpers that verify jobs share, such as one image build.
-  // They may run or be skipped, but must not fail.
+  // An unaffected Apple matrix must be skipped. Ordinary shared helpers
+  // (such as one image build) may run or skip, but must never fail.
   for (const [job, { result }] of Object.entries(needs)) {
-    if (job === "changes" || tasks.includes(job)) continue;
-    if (result !== "success" && result !== "skipped") {
+    if (job === "changes" || required.has(job)) continue;
+    if (
+      job === "ios" ||
+      job === "ios-live" ||
+      (job === "build" && "ios" in needs)
+    ) {
+      if (result !== "skipped")
+        problems.push(`${job}: expected skipped, got ${result}`);
+    } else if (result !== "success" && result !== "skipped") {
       problems.push(`${job}: expected success or skipped, got ${result}`);
     }
   }

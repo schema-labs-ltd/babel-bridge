@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: apple-${{ github.event.pull_request.number || github.ref }}
+  group: apple-${{ github.event.pull_request.number || github.run_id }}
   # Each push to main keeps its own run, which runs every Apple job; a new
   # push to a PR replaces the last.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -391,7 +391,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [archive-ios, archive-mac, ui-iphone, ui-ipad, ui-watch]
+        part: [archive-ios, archive-mac, archive-watch, ui-iphone, ui-ipad, ui-watch]
     env:
       VERIFY_IOS_PART: ${{ matrix.part }}
     steps:
@@ -440,14 +440,10 @@ jobs:
       - name: Install Nx
         run: npm ci
 
-      # No DerivedData cache: four more caches of Release intermediates would
+      # No DerivedData cache: more caches of Release intermediates would
       # push the build job's caches out of the repository's 10 GB, and the
       # project has no Swift packages to cache.
       - name: Run ios:verify
-        env:
-          # As the build job: tests that need real audio output skip on CI's
-          # cold simulators.
-          TEST_RUNNER_SKIP_AUDIO_PLAYBACK: "1"
         run: npx nx run ios:verify --outputStyle=stream
 
       - name: Upload evidence
@@ -474,10 +470,10 @@ jobs:
           sparse-checkout: tools/scripts
           sparse-checkout-cone-mode: true
 
-      # Every affected Apple task's job must pass and every other job must be
-      # skipped. `build` runs with `ios`, so it must succeed or be skipped.
+      # Selecting ios requires both the archive/UI matrix and the existing
+      # Debug builds and unit tests. Missing task output is an error.
       - name: Report Apple check
         env:
-          TASKS: ${{ needs.changes.outputs.tasks || '[]' }}
+          TASKS: ${{ needs.changes.outputs.tasks }}
           NEEDS: ${{ toJSON(needs) }}
         run: node tools/scripts/verify-affected.mjs report

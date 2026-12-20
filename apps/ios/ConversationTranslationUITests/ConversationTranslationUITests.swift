@@ -58,11 +58,13 @@ final class ConversationTranslationUITests: XCTestCase {
         add(grid)
         photo.tap()
         XCTAssertTrue(app.images["Full-screen photo"].waitForExistence(timeout: 5))
-        // An iPhone shows the first page ("1 of 60+"); an iPad's taller grid
-        // has already loaded the older page ("1 of 75"). Item 074 below checks
-        // that older media loads either way.
-        let expected = UIDevice.current.userInterfaceIdiom == .pad ? "1 of 75" : "1 of 60+"
-        XCTAssertEqual(app.staticTexts["gallery-position"].label, expected)
+        // A tall grid can prefetch the older page before the first tap.
+        // Require an exact caption for a real page boundary. Opening item
+        // 074 below still exercises loading and displaying the last item.
+        let position = app.staticTexts["gallery-position"]
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        let expected = UIDevice.current.userInterfaceIdiom == .pad ? ["1 of 60+", "1 of 75"] : ["1 of 60+"]
+        XCTAssertTrue(expected.contains(position.label), "Unexpected gallery position: \(position.label)")
         let fullPhoto = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         fullPhoto.name = "Full screen gallery photo with navigation"
         fullPhoto.lifetime = .keepAlways
@@ -117,17 +119,25 @@ final class ConversationTranslationUITests: XCTestCase {
         // Tapping the bubble opens the shared player full screen and plays it.
         let video = app.named("Play video full screen")
         XCTAssertTrue(video.waitForExistence(timeout: 10))
-        video.tap()
         let caption = app.staticTexts["A sample video to try full screen and picture in picture."].firstMatch
-        XCTAssertTrue(caption.waitForNonExistence(timeout: 5) || !caption.isHittable, "The player must cover the conversation")
+        XCTAssertTrue(caption.waitForExistence(timeout: 5))
+        video.tap()
+        let player = app.descendants(matching: .any)["message-video-player"].firstMatch
+        XCTAssertTrue(player.waitForExistence(timeout: 5), app.debugDescription)
+        player.waitUntilStill()
+        XCTAssertGreaterThan(player.frame.width, app.frame.width * 0.95, app.debugDescription)
+        XCTAssertGreaterThan(player.frame.height, app.frame.height * 0.95, app.debugDescription)
+        XCTAssertFalse(caption.exists && caption.isHittable, "The player must cover the conversation")
         defer { XCUIDevice.shared.orientation = .portrait }
         if UIDevice.current.userInterfaceIdiom == .phone {
             XCUIDevice.shared.orientation = .landscapeLeft
             XCTAssertGreaterThan(app.frame.width, app.frame.height)
         }
         // Reveal controls if their normal auto-hide has already elapsed.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close", "Exit Full Screen"])).firstMatch
+        if !done.exists || !done.isHittable {
+            player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Video full screen"
@@ -137,13 +147,17 @@ final class ConversationTranslationUITests: XCTestCase {
         XCTAssertTrue(caption.waitForExistence(timeout: 5) && caption.isHittable, "Closing the player must return to the same message")
     }
 
-    // A bubble has no inline player any more: tapping it opens the full-screen
-    // player, so picture in picture starts from there.
-    func testFullScreenVideoStartsPictureInPictureWhenLeavingApp() throws {
-        try checkAutomaticPictureInPicture()
+    // Playback now always starts in the full-screen player. Test both
+    // immediate backgrounding and leaving after resuming playback.
+    func testPlayingVideoStartsPictureInPictureWhenLeavingApp() throws {
+        try checkAutomaticPictureInPicture(resumeFirst: true)
     }
 
-    private func checkAutomaticPictureInPicture() throws {
+    func testFullScreenVideoStartsPictureInPictureWhenLeavingApp() throws {
+        try checkAutomaticPictureInPicture(resumeFirst: false)
+    }
+
+    private func checkAutomaticPictureInPicture(resumeFirst: Bool) throws {
         try XCTSkipUnless(AVPictureInPictureController.isPictureInPictureSupported(),
                           "AVKit reports that picture in picture is unavailable on this simulator/device")
         let app = XCUIApplication()
@@ -153,7 +167,15 @@ final class ConversationTranslationUITests: XCTestCase {
         XCTAssertTrue(video.waitForExistence(timeout: 10))
         // The bubble opens the player full screen and starts playback.
         video.tap()
-        XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        let pause = app.buttons["Pause"].firstMatch
+        XCTAssertTrue(pause.waitForExistence(timeout: 5), app.debugDescription)
+        if resumeFirst {
+            pause.tap()
+            let play = app.buttons["Play"].firstMatch
+            XCTAssertTrue(play.waitForExistence(timeout: 5), app.debugDescription)
+            play.tap()
+            XCTAssertTrue(pause.waitForExistence(timeout: 5), app.debugDescription)
+        }
         let appWidth = app.frame.width
         XCUIDevice.shared.press(.home)
         XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()

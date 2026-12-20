@@ -126,6 +126,7 @@ final class MessageVideoPlayback: NSObject {
         while let presented = presenter.presentedViewController { presenter = presented }
         setFullScreen(true)
         controller.modalPresentationStyle = .fullScreen
+        controller.view.accessibilityIdentifier = "message-video-player"
         presenter.present(controller, animated: animated) { [weak self] in
             if animated { self?.player.play() }
             completion?(true)

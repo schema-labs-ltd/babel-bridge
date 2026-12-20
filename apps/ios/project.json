@@ -22,7 +22,6 @@
       "command": "apps/ios/verify/verify.sh",
       "inputs": [
         "{projectRoot}/**/*",
-        "!{projectRoot}/**/*.md",
         "{workspaceRoot}/apps/web/public/sounds/**/*",
         "{workspaceRoot}/.github/workflows/apple.yml",
         "{workspaceRoot}/tools/scripts/verify-affected.mjs"

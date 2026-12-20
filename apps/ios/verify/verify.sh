@@ -5,6 +5,7 @@
 #                 embedded watch app, its complications and the three
 #                 extensions (Notification Service, Send Activity, Intents)
 #   archive-mac   Release archive of BabelBridgeMac, unsigned
+#   archive-watch Release archive of the BabelBridgeWatch scheme, unsigned
 #   ui-iphone     ConversationTranslationUITests on an iPhone 17
 #   ui-ipad       ConversationTranslationUITests on an iPad
 #   ui-watch      BabelBridgeWatchUITests on an Apple Watch
@@ -97,13 +98,20 @@ expect_bundles() {
   done
 }
 
-# Fails when the tests ran none, so a filter that matches nothing can't pass.
+# Executed counts include skipped tests. Require a real pass in the bundle
+# xcodebuild just created, even if its log reports a positive test count.
 expect_tests() {
   local name=$1
-  local count
-  count=$(grep -Eo "Executed [0-9]+ tests?" "${out}/${name}.log" | tail -n 1 | grep -Eo "[0-9]+" || true)
-  [ -n "$count" ] && [ "$count" -gt 0 ] || fail "${name} ran no tests"
-  echo "  ${count} tests"
+  xcrun xcresulttool get test-results summary --path "${out}/${name}.xcresult" --compact |
+    python3 -c '
+import json, sys
+summary = json.load(sys.stdin)
+passed = summary.get("passedTests", 0)
+skipped = summary.get("skippedTests", 0)
+print(f"  {passed} passed, {skipped} skipped")
+if passed < 1 or summary.get("failedTests", 0):
+    sys.exit("Expected passing tests and no failures")
+' || fail "${name} did not return a passing test summary"
 }
 
 archive_ios() {
@@ -121,6 +129,20 @@ archive_ios() {
     PlugIns/WhatsAppTranslatorIntents.appex \
     Watch/BabelBridgeWatch.app
   expect_bundles "${app}/Watch/BabelBridgeWatch.app" \
+    PlugIns/BabelBridgeWatchComplications.appex
+}
+
+# The companion normally belongs inside the iOS archive, which we also
+# inspect. Install it into this separate archive for the scheme check only.
+archive_watch() {
+  step "Release archive of BabelBridgeWatch for watchOS"
+  local archive="${out}/BabelBridgeWatch.xcarchive"
+  rm -rf "$archive"
+  xcb archive-watch archive \
+    -project "$project" -scheme BabelBridgeWatch -configuration Release \
+    -destination "generic/platform=watchOS" -archivePath "$archive" \
+    -derivedDataPath "${derived}/archive-watch" "${unsigned[@]}" SKIP_INSTALL=NO
+  expect_bundles "${archive}/Products/Applications/BabelBridgeWatch.app" \
     PlugIns/BabelBridgeWatchComplications.appex
 }
 
@@ -214,12 +236,14 @@ part="${VERIFY_IOS_PART:-all}"
 case "$part" in
   archive-ios) archive_ios ;;
   archive-mac) archive_mac ;;
+  archive-watch) archive_watch ;;
   ui-iphone) ui_ios "iPhone 17" ;;
   ui-ipad) ui_ios iPad prefix ;;
   ui-watch) ui_watch ;;
   all)
     archive_ios
     archive_mac
+    archive_watch
     ui_ios "iPhone 17"
     ui_ios iPad prefix
     ui_watch

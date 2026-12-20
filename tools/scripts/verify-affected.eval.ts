@@ -15,7 +15,13 @@ const ALL = ["website", "server", "wa-bridge", "web", "web-extension"]
 
 // Keep this list independent of Nx discovery. Removing or renaming a target
 // must fail the check, even if Nx reports an empty affected set.
-const IMPLEMENTED: string[] = ["server", "wa-bridge", "web", "web-extension"];
+const IMPLEMENTED: string[] = [
+  "ios",
+  "server",
+  "wa-bridge",
+  "web",
+  "web-extension",
+];
 
 const CASES = [
   {
@@ -49,6 +55,7 @@ const CASES = [
     skips: ["website", "ios"],
   },
   // The cases apple.yml checked before Nx chose its jobs.
+  { files: ["apps/ios/README.md"], runs: ["ios"] },
   { files: ["apps/ios/project.yml"], runs: ["ios", "ios-live"] },
   {
     files: ["apps/ios/WhatsAppTranslator/App/AppSession.swift"],
@@ -75,6 +82,7 @@ const CASES = [
     runs: ["web"],
     skips: ["server", "wa-bridge", "website", "ios", "ios-live"],
   },
+  { files: ["apps/web/src/App.tsx"], skips: ["ios", "ios-live"] },
   { files: ["AGENTS.md"], runs: [], skips: ALL },
   { files: [".github/workflows/ci.yml"], skips: ["ios"] },
   {
