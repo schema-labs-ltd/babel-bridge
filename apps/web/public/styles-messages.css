@@ -489,69 +489,54 @@
 
 /* Location messages */
 .message-location {
-  margin: -4px -8px;
-  margin-bottom: 4px;
-}
-
-.location-link {
-  display: block;
-  text-decoration: none;
-  color: inherit;
-  border-radius: 8px;
-  overflow: hidden;
-  background: rgba(0, 0, 0, 0.15);
-  transition: background 0.15s;
-}
-
-.location-link:hover {
-  background: rgba(0, 0, 0, 0.25);
-}
-
-.location-preview {
-  width: 100%;
-  height: 120px;
-  background: var(--bg-tertiary);
-  overflow: hidden;
-}
-
-.location-preview img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.location-placeholder {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent-color);
-  background: var(--bg-tertiary);
-}
-
-.location-info {
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  gap: 5px;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .location-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.location-address {
-  font-size: 13px;
-  color: var(--text-secondary);
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 15px;
 }
 
 .location-coords {
-  font-size: 11px;
-  color: var(--text-secondary);
-  font-family: "SF Mono", "Menlo", monospace;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.location-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  color: var(--text-primary);
+  background: rgba(var(--accent-rgb), 0.1);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.location-link span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.location-link:hover {
+  background: rgba(var(--accent-rgb), 0.18);
+}
+
+.location-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 /* Fullscreen image view */
