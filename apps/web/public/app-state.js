@@ -31,7 +31,7 @@ export {
   getContactActionSnapshot,
   getVisibleContacts,
   tidyServerPreview,
-} from './app-state-contacts.js?v=20261103-web-conversation';
+} from './app-state-contacts.js?v=20261220-inbox';
 export { createDemoWorkspace, suggestDemoReply } from './app-state-demo.js';
 export {
   countMatchingMessages,

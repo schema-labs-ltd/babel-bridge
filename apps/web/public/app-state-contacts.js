@@ -18,18 +18,17 @@ function getMetadata(metadataByContact, contactId) {
   return metadataByContact?.[contactId] || {};
 }
 
-function contactMatchesSearch(
+function contactMatchesSearch({
   contact,
   draftPreview,
   messagePreview,
   metadata,
-  normalizedQuery,
-) {
-  if (!normalizedQuery) return true;
-
-  const priority = getPriorityInfo(metadata);
-  const checklistSummary = getChecklistSummary(metadata);
-  const timezoneInfo = getTimezoneInfo(metadata);
+  priority,
+  checklistSummary,
+  tokens,
+  now,
+}) {
+  const timezoneInfo = getTimezoneInfo(metadata, now);
   const checklistSearchText = getChecklistItems(metadata)
     .map((item) => item?.text)
     .filter(Boolean)
@@ -57,8 +56,31 @@ function contactMatchesSearch(
     .join(' ')
     .toLowerCase();
 
-  const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
   return tokens.every((token) => haystack.includes(token));
+}
+
+const reminderRanks = { due: 0, upcoming: 1, none: 2 };
+const replyRanks = {
+  drafting: 0,
+  'needs-reply': 1,
+  waiting: 2,
+  idle: 3,
+  snoozed: 4,
+};
+
+function compareInboxRows(a, b) {
+  // Pinned chats are ordered solely by pin time, including equal or zero pins.
+  if (a.pinnedAt != null)
+    return b.pinnedAt == null ? -1 : a.pinnedAt - b.pinnedAt;
+  if (b.pinnedAt != null) return 1;
+  return (
+    a.priority - b.priority ||
+    b.hasTasks - a.hasTasks ||
+    a.reminder - b.reminder ||
+    a.reply - b.reply ||
+    b.hasDraft - a.hasDraft ||
+    b.lastMessageTime - a.lastMessageTime
+  );
 }
 
 export function getVisibleContacts({
@@ -70,24 +92,17 @@ export function getVisibleContacts({
   metadataByContact = {},
   messagesByContact = {},
   now = Date.now(),
+  inboxOrder = false,
 }) {
-  const normalizedQuery = normalizeText(searchQuery);
+  const tokens = normalizeText(searchQuery).split(/\s+/).filter(Boolean);
   const mergedFilters = { ...DEFAULT_FILTERS, ...(filters || {}) };
+  const visible = [];
 
-  return (contacts || []).filter((contact) => {
-    const draftPreview = getDraftPreview(drafts, contact.id);
-    const hasDraft = Boolean(draftPreview);
+  for (const contact of contacts || []) {
     const metadata = getMetadata(metadataByContact, contact.id);
     const priority = getPriorityInfo(metadata);
     const checklistSummary = getChecklistSummary(metadata);
-    const isPinned = metadata?.pinnedAt != null || contact?.pinnedAt != null;
-    const hasNotes = Boolean(
-      normalizeText(metadata?.notes || metadata?.notePreview),
-    );
-    const labels = getContactLabels(metadata);
-    const hasLabels = labels.length > 0;
     const reminderStatus = getReminderStatus(metadata, now);
-    const isSnoozed = isContactSnoozed(metadata, now);
     const replyState = getReplyState({
       contact,
       messages: messagesByContact?.[contact.id] || [],
@@ -96,77 +111,71 @@ export function getVisibleContacts({
       contactId: contact.id,
       now,
     });
+    const draft = tokens.length
+      ? getDraftPreview(drafts, contact.id)
+      : getDraftText(drafts, contact.id);
 
     // A typed search is global: inbox filters and snoozing must not hide a matching chat.
-    if (normalizedQuery) {
-      return contactMatchesSearch(
+    if (tokens.length) {
+      if (
+        !contactMatchesSearch({
+          contact,
+          draftPreview: draft,
+          messagePreview: messagePreviewByContact?.[contact.id],
+          metadata,
+          priority,
+          checklistSummary,
+          tokens,
+          now,
+        })
+      )
+        continue;
+    } else {
+      if (Boolean(mergedFilters.snoozedOnly) !== (replyState === 'snoozed'))
+        continue;
+      if (mergedFilters.unreadOnly && !(contact.unreadCount > 0)) continue;
+      if (mergedFilters.groupsOnly && contact.type !== 'group') continue;
+      if (mergedFilters.draftsOnly && !draft) continue;
+      if (
+        mergedFilters.pinnedOnly &&
+        metadata.pinnedAt == null &&
+        contact.pinnedAt == null
+      )
+        continue;
+      if (
+        mergedFilters.notesOnly &&
+        !normalizeText(metadata.notes || metadata.notePreview)
+      )
+        continue;
+      if (mergedFilters.dueRemindersOnly && reminderStatus !== 'due') continue;
+      if (mergedFilters.labelsOnly && !getContactLabels(metadata).length)
+        continue;
+      if (
+        mergedFilters.needsReplyOnly &&
+        !['needs-reply', 'drafting'].includes(replyState)
+      )
+        continue;
+      if (mergedFilters.importantOnly && !priority.isImportant) continue;
+      if (mergedFilters.tasksOnly && checklistSummary.open === 0) continue;
+    }
+
+    // Use this view's filter values directly. No contact lookup during the sort.
+    if (inboxOrder) {
+      visible.push({
         contact,
-        draftPreview,
-        messagePreviewByContact?.[contact.id] || '',
-        metadata,
-        normalizedQuery,
-      );
-    }
-
-    if (isSnoozed && !mergedFilters.snoozedOnly) {
-      return false;
-    }
-
-    if (mergedFilters.unreadOnly && !(contact.unreadCount > 0)) {
-      return false;
-    }
-
-    if (mergedFilters.groupsOnly && contact.type !== 'group') {
-      return false;
-    }
-
-    if (mergedFilters.draftsOnly && !hasDraft) {
-      return false;
-    }
-
-    if (mergedFilters.pinnedOnly && !isPinned) {
-      return false;
-    }
-
-    if (mergedFilters.notesOnly && !hasNotes) {
-      return false;
-    }
-
-    if (mergedFilters.dueRemindersOnly && reminderStatus !== 'due') {
-      return false;
-    }
-
-    if (mergedFilters.labelsOnly && !hasLabels) {
-      return false;
-    }
-
-    if (mergedFilters.snoozedOnly && !isSnoozed) {
-      return false;
-    }
-
-    if (
-      mergedFilters.needsReplyOnly &&
-      !['needs-reply', 'drafting'].includes(replyState)
-    ) {
-      return false;
-    }
-
-    if (mergedFilters.importantOnly && !priority.isImportant) {
-      return false;
-    }
-
-    if (mergedFilters.tasksOnly && checklistSummary.open === 0) {
-      return false;
-    }
-
-    return contactMatchesSearch(
-      contact,
-      draftPreview,
-      messagePreviewByContact?.[contact.id] || '',
-      metadata,
-      normalizedQuery,
-    );
-  });
+        pinnedAt: contact.pinnedAt,
+        priority: priority.rank,
+        hasTasks: checklistSummary.open > 0,
+        reminder: reminderRanks[reminderStatus],
+        reply: replyRanks[replyState] ?? 99,
+        hasDraft: Boolean(draft),
+        lastMessageTime: contact.lastMessageTime || 0,
+      });
+    } else visible.push(contact);
+  }
+  return inboxOrder
+    ? visible.sort(compareInboxRows).map((row) => row.contact)
+    : visible;
 }
 
 export function getContactActionSnapshot({
