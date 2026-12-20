@@ -101,6 +101,18 @@ export const menuEventsMethods = {
       });
 
     document
+      .getElementById('back-to-results')
+      ?.addEventListener('click', () => {
+        this.backToResults();
+      });
+    document
+      .getElementById('chat-context-dismiss')
+      ?.addEventListener('click', () => {
+        this.clearConversationContext();
+        document.getElementById('messages-list').focus({ preventScroll: true });
+      });
+
+    document
       .getElementById('chat-search-clear')
       ?.addEventListener('click', () => {
         this.clearChatSearch();

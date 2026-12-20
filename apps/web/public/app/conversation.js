@@ -1,5 +1,9 @@
 // Opening a conversation and loading, paginating and rendering its messages.
 
+import {
+  conversationContextMethods,
+  placeResult,
+} from './conversation-context.js';
 import { conversationPageMethods } from './conversation-pages.js';
 import {
   captureReading,
@@ -9,7 +13,9 @@ import {
 } from './conversation-scroll.js';
 export const conversationMethods = {
   ...conversationPageMethods,
+  ...conversationContextMethods,
   resetReading() {
+    this.clearConversationContext();
     resetReading(this);
   },
   // Select a contact
@@ -113,7 +119,7 @@ export const conversationMethods = {
   },
 
   showMessagesLoading() {
-    resetReading(this);
+    this.resetReading();
     const container = document.getElementById('messages-list');
     if (!container) return;
 
@@ -291,7 +297,7 @@ export const conversationMethods = {
   },
 
   // Render messages
-  renderMessages(messages, arrival) {
+  renderMessages(messages, arrival, target) {
     const container = document.getElementById('messages-list');
     if (this.topics?.selectedId)
       messages = this.getVisibleMessagesForCurrentConversation();
@@ -299,6 +305,10 @@ export const conversationMethods = {
       this.isDisplayableMessage(message),
     );
 
+    // A cached result can still be useful after a history load failed.
+    // Preserve the existing retry control and its visit-scoped handler.
+    const retry =
+      (target || this.chatContext) && container.querySelector('.history-retry');
     if (displayMessages.length === 0) {
       resetReading(this);
       const emptyMessage = this.messageSearchQuery
@@ -307,6 +317,7 @@ export const conversationMethods = {
           ? 'No starred messages in this conversation yet'
           : 'No messages yet';
       container.innerHTML = `<div class="empty-state"><p>${this.escapeHtml(emptyMessage)}</p></div>`;
+      if (retry) container.prepend(retry);
       this.updateChatSearchUI();
       this.renderComposerAssist();
       return;
@@ -328,7 +339,11 @@ export const conversationMethods = {
     }
 
     container.innerHTML = html;
-    restoreReading(this, container, position, arrival);
+    if (retry) container.prepend(retry);
+    if (target) {
+      placeResult(container, target);
+      updateReading(this, container);
+    } else restoreReading(this, container, position, arrival);
 
     // Defer previews until after the first paint.
     this.scheduleLinkPreviewLoad(container);

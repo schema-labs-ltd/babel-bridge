@@ -73,7 +73,7 @@ export const messageRenderMethods = {
     const contactId =
       message.contactId || message.contact_id || this.currentContactId;
     const starred = isMessageStarred(this.starredMessages, messageId);
-    const messageIdAttr = this.escapeHtml(messageId);
+    const messageIdAttr = this.escapeHtml(messageId).replaceAll('"', '&quot;');
     const senderJidAttr = this.escapeHtml(senderJid);
     const contactIdAttr = this.escapeHtml(contactId);
 
@@ -163,13 +163,21 @@ export const messageRenderMethods = {
       ? '<span class="message-starred-badge" title="Starred">★</span>'
       : '';
 
+    const showInChat =
+      this.messageSearchQuery?.trim() || this.starredOnly
+        ? '<button type="button" class="show-in-chat" data-message-action="show-in-chat">Show in chat</button>'
+        : '';
+    const highlight =
+      this.chatContext?.id === messageId ? ' context-match' : '';
+
     return `
-      <div class="message ${isOutgoing ? 'outgoing' : 'incoming'}" data-message-id="${messageIdAttr}">
+      <div class="message ${isOutgoing ? 'outgoing' : 'incoming'}${highlight}" data-message-id="${messageIdAttr}">
         ${forwarded}
         ${sender}
         ${quotedMessage}
         ${content}
         ${reactionsHtml}
+        ${showInChat}
         <div class="message-footer">
           <span class="message-time">${time}</span>
           ${isOutgoing && message.deliveryStatus === 'uncertain' ? '<span class="delivery-uncertain">Delivery uncertain</span>' : ''}

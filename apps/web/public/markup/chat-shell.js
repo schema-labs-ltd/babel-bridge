@@ -21,6 +21,14 @@ export default `
                   </button>
                 </div>
 
+                <div id="chat-context" hidden>
+                  <button id="back-to-results" type="button" aria-controls="messages-list">
+                    <span aria-hidden="true">←</span> Back to results
+                  </button>
+                  <span id="chat-context-status" role="status"></span>
+                  <button id="chat-context-dismiss" type="button">Stay in chat</button>
+                </div>
+
                 <div id="messages-list" class="messages-list" role="region" aria-label="Messages" tabindex="0">
                   <!-- Messages will be inserted here -->
                 </div>

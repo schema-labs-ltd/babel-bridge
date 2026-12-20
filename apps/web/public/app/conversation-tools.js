@@ -183,6 +183,7 @@ export const conversationToolsMethods = {
   },
 
   toggleChatSearch() {
+    this.clearConversationContext?.();
     const searchBar = document.getElementById('chat-search-bar');
     const input = document.getElementById('chat-search-input');
     if (!searchBar || !input) return;
@@ -213,6 +214,7 @@ export const conversationToolsMethods = {
   },
 
   refreshChatFilters() {
+    this.clearConversationContext?.();
     if (this.topics?.selectedId || this.demoMode) {
       this.refreshCurrentConversationView();
       return;
