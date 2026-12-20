@@ -53,16 +53,8 @@ async fn notifications(state: Arc<AppState>) {
                     if *state.shutdown.borrow() {
                         return;
                     }
-                    match state.store.get_message_by_id(&id) {
-                        Ok(Some(message)) => state.send_push_notification(&message).await,
-                        Ok(None) => {}
-                        Err(error) => {
-                            tracing::warn!("Unable to load queued notification: {error}");
-                            continue;
-                        }
-                    }
-                    if let Err(error) = state.store.finish_notification(&id) {
-                        tracing::warn!("Unable to complete queued notification: {error}");
+                    if let Err(error) = deliver_notification(&state, &id).await {
+                        tracing::warn!("Unable to process queued notification: {error}");
                     }
                 }
             }
@@ -72,6 +64,20 @@ async fn notifications(state: Arc<AppState>) {
             break;
         }
     }
+}
+
+pub(crate) enum NotificationDispatch {
+    Complete,
+    Reload,
+}
+
+pub(crate) async fn deliver_notification(state: &AppState, id: &str) -> anyhow::Result<()> {
+    if let Some(message) = state.store.get_message_by_id(id)? {
+        if let NotificationDispatch::Reload = state.send_push_notification(&message).await {
+            return Ok(());
+        }
+    }
+    state.store.finish_notification(id)
 }
 
 async fn translate(state: &AppState, id: &str) -> anyhow::Result<()> {

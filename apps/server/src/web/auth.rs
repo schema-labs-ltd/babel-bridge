@@ -146,7 +146,7 @@ pub(super) async fn test_push_device(
         Ok(device) => device,
         Err(reason) => return push_error(StatusCode::BAD_REQUEST, reason),
     };
-    match state.store.can_send_push(&device, None) {
+    match state.store.is_push_device_registered(&device) {
         Ok(true) => {}
         Ok(false) => return push_error(StatusCode::CONFLICT, "push_not_registered"),
         Err(_) => return push_error(StatusCode::INTERNAL_SERVER_ERROR, "push_lookup_failed"),
@@ -199,7 +199,7 @@ pub(super) async fn send_test_push_notification(State(state): State<Arc<AppState
     let mut removed = 0;
     let mut failed = 0;
     for registration in devices {
-        match state.store.can_send_push(&registration.device, None) {
+        match state.store.is_push_device_registered(&registration.device) {
             Ok(true) => {}
             Ok(false) => continue,
             Err(_) => {
