@@ -170,6 +170,15 @@ export const eventsMethods = {
     });
 
     document
+      .getElementById('dismiss-send-notice')
+      ?.addEventListener('click', () => {
+        if (!this.textSendFor(this.currentContactId)?.notice) return;
+        this.textSends.delete(this.currentContactId);
+        this.updateSendButton();
+        input.focus();
+      });
+
+    document
       .getElementById('composer-use-suggestion')
       ?.addEventListener('click', () => {
         this.useComposerSuggestedReply();

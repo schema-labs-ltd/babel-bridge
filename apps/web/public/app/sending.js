@@ -6,17 +6,35 @@ import {
 } from '../app-state.js?v=20261103-web-conversation';
 
 export const sendingMethods = {
+  textSendFor(contactId) {
+    const send = this.textSends?.get(contactId);
+    if (
+      send &&
+      !this.authExpired &&
+      send.session === this.composerSession &&
+      send.demo === this.demoMode
+    )
+      return send;
+  },
+
   // Send a message
   async sendMessage() {
     const input = document.getElementById('message-input');
-    const text = input.value.trim();
+    const original = input.value;
+    const text = original.trim();
 
     if (!text || !this.currentContactId || this.replyOnlyBlocked()) return;
 
-    if (this.aiDraft?.kind === 'compose' || this.authExpired) return;
+    if (
+      this.aiDraft?.kind === 'compose' ||
+      this.authExpired ||
+      this.textSendFor(this.currentContactId)?.pending
+    )
+      return;
     this.cancelAiDraft?.();
-    const contactId = this.currentContactId;
-    const visit = this.chatVisit;
+    const target = this.composerTarget();
+    const { contactId, visit, session, demo } = target;
+    const revision = this.draftRevision;
     const view = this.reading;
     const capturedReply = this.replyingTo ? { ...this.replyingTo } : null;
     const sendButton = document.getElementById('send-button');
@@ -89,6 +107,15 @@ export const sendingMethods = {
       return;
     }
 
+    // Only the small status object lives in the map, never draft or quote text.
+    const operation = { session, demo, pending: true };
+    this.textSends ??= new Map();
+    this.textSends.set(contactId, operation);
+    const active = () => this.textSendFor(contactId) === operation;
+    const uncertain =
+      'Couldn’t confirm delivery. Check this chat before retrying.';
+    let confirmed = false;
+    this.updateSendButton();
     try {
       const requestBody = {
         contactId: contactId,
@@ -109,19 +136,38 @@ export const sendingMethods = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
+        beforeSend() {
+          if (!active()) throw new Error('Session changed');
+        },
       });
 
       const result = await response.json();
+      if (!active()) return;
 
-      if (!response.ok) {
-        throw new Error(result.error || 'Failed to send message');
+      if (
+        !response.ok ||
+        result?.success === false ||
+        typeof result?.messageId !== 'string' ||
+        !result.messageId.trim()
+      ) {
+        if (response.headers?.get('X-Delivery-State') === 'failed')
+          operation.notice =
+            'Message not sent. Check your draft and try again.';
+        else operation.notice = uncertain;
+        return;
       }
+      confirmed = true;
 
       // Save reply context before clearing (for local message display)
       const replyContext = capturedReply ? { ...capturedReply } : null;
 
-      // Only clear the draft that was actually sent; a different chat or newly typed draft stays intact.
-      if (this.currentContactId === contactId && input.value.trim() === text) {
+      if (
+        this.ownsComposerTarget(target) &&
+        !this.aiDraft &&
+        this.draftRevision === revision &&
+        document.getElementById('message-input') === input &&
+        input.value === original
+      ) {
         input.value = '';
         this.drafts = upsertDraft(this.drafts, contactId, '');
         this.persistDrafts();
@@ -131,12 +177,10 @@ export const sendingMethods = {
         this.autoResizeTextarea(input);
       }
       this.scheduleRenderContacts();
-      this.updateChatHeaderNote();
-      this.renderConversationWorkspace();
 
       // Create a local message representation with translation info from response
       const localMessage = {
-        id: result.messageId || 'temp-' + Date.now(),
+        id: result.messageId,
         timestamp: result.timestamp || Date.now(),
         contactId: contactId,
         isFromMe: true,
@@ -164,24 +208,38 @@ export const sendingMethods = {
       }
 
       const messages = this.messages.get(contactId);
-      const added = !messages.some((m) => m.id === localMessage.id);
-      if (added) {
-        messages.push(localMessage);
-        if (result.originalFollowUpSent && result.originalMessageId) {
-          messages.push({
-            id: result.originalMessageId,
-            timestamp: result.originalTimestamp || Date.now(),
-            contactId: contactId,
-            isFromMe: true,
-            isForwarded: false,
-            senderJid: this.getMessageSenderJid({ isFromMe: true }),
-            content: { type: 'text', body: text },
-            isTranslated: false,
-          });
-        }
+      // Either echo can precede the response, independently of the other.
+      const added = [];
+      const originalId =
+        result.originalFollowUpSent && result.originalMessageId;
+      if (!messages.some((m) => m.id === localMessage.id)) {
+        const next = originalId
+          ? messages.findIndex((m) => m.id === originalId)
+          : -1;
+        if (next < 0) messages.push(localMessage);
+        else messages.splice(next, 0, localMessage);
+        added.push(localMessage);
       }
+      if (originalId && !messages.some((m) => m.id === originalId)) {
+        const followUp = {
+          id: originalId,
+          timestamp: result.originalTimestamp || localMessage.timestamp,
+          contactId,
+          isFromMe: true,
+          isForwarded: false,
+          senderJid: localMessage.senderJid,
+          content: { type: 'text', body: text },
+          isTranslated: false,
+        };
+        messages.push(followUp);
+        added.push(followUp);
+      }
+      if (added.length) messages.sort((a, b) => a.timestamp - b.timestamp);
       if (this.currentContactId === contactId) {
-        if (added) this.refreshCurrentConversationView(localMessage);
+        if (added.length)
+          this.refreshCurrentConversationView(
+            added.length === 1 ? added[0] : undefined,
+          );
         // The live echo can precede the acknowledgement. Only this visit
         // follows the send, including when the echo already added the row.
         if (this.chatVisit === visit && this.reading === view)
@@ -191,7 +249,7 @@ export const sendingMethods = {
       }
 
       // Update contact list
-      this.updateContactInList(localMessage);
+      for (const message of added) this.updateContactInList(message);
 
       // Refresh usage stats if translation occurred
       if (result.isTranslated) {
@@ -199,17 +257,19 @@ export const sendingMethods = {
         this.fetchConversationUsage(contactId);
       }
 
-      if (result.originalFollowUpError) {
-        alert(
-          `The translation was sent, but the original follow-up failed: ${result.originalFollowUpError}`,
-        );
-      }
-    } catch (err) {
-      console.error('Failed to send message:', err);
-      alert('Failed to send message: ' + err.message);
+      if (result.originalFollowUpError)
+        operation.notice =
+          'Translation sent. Check the chat for the original before sending it again.';
+    } catch {
+      operation.notice = confirmed
+        ? 'Message sent. Refresh to see the latest messages.'
+        : uncertain;
     } finally {
-      sendButton.disabled = this.replyOnlyBlocked();
-      this.updateSendButton();
+      if (active()) {
+        operation.pending = false;
+        if (!operation.notice) this.textSends.delete(contactId);
+        if (this.currentContactId === contactId) this.updateSendButton();
+      }
     }
   },
 

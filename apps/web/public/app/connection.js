@@ -98,6 +98,7 @@ export const connectionMethods = {
         this.avatarCache.clear();
         this.currentContactId = null;
         this.composerSession = Symbol();
+        this.textSends?.clear();
         this.photoUpload = null;
         this.qrData = null;
 

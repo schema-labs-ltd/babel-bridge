@@ -199,6 +199,25 @@
   position: relative;
 }
 
+#text-send-notice:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  color: var(--text-primary);
+}
+
+#dismiss-send-notice {
+  padding: 8px 10px;
+  color: inherit;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
 .jump-latest:not([hidden]) {
   position: absolute;
   bottom: calc(100% + 12px);

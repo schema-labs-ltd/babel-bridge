@@ -41,6 +41,10 @@ export default `
                       <path d="m6 6 6 6 6-6m-12 6 6 6 6-6" />
                     </svg>
                   </button>
+                  <div id="text-send-notice" class="form-hint" hidden>
+                    <span role="status"></span>
+                    <button id="dismiss-send-notice" type="button">Dismiss</button>
+                  </div>
                   <p
                     id="reply-only-hint"
                     class="form-hint"
