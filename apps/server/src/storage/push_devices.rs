@@ -33,12 +33,23 @@ impl MessageStore {
         Ok(())
     }
 
-    pub fn has_push_device(&self, device: &PushDevice) -> Result<bool> {
+    /// Recheck the destination and any queued message in one SQLite snapshot.
+    /// Fixed test alerts have no queue row. A registration refresh for the
+    /// same destination only changes the version used for rejection cleanup.
+    pub fn can_send_push(&self, device: &PushDevice, message_id: Option<&str>) -> Result<bool> {
         let conn = self.conn.lock().unwrap();
         Ok(conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM push_devices
-             WHERE installation_id = ?1 AND token = ?2 AND environment = ?3)",
-            params![device.installation_id, device.token, device.environment],
+             WHERE installation_id = ?1 AND token = ?2 AND environment = ?3)
+             AND (?4 IS NULL OR EXISTS(
+                 SELECT 1 FROM pending_notifications n JOIN messages m ON m.id = n.message_id
+                 WHERE n.message_id = ?4))",
+            params![
+                device.installation_id,
+                device.token,
+                device.environment,
+                message_id
+            ],
             |row| row.get(0),
         )?)
     }
