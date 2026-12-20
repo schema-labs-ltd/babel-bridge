@@ -230,6 +230,11 @@ impl MessageStore {
                 attempts INTEGER NOT NULL DEFAULT 0,
                 retry_at INTEGER NOT NULL DEFAULT 0
             );
+            -- Scanning this index backwards gives attempts ASC, rowid DESC.
+            CREATE INDEX IF NOT EXISTS idx_translation_priority
+                ON translation_jobs(attempts DESC) WHERE status='pending' AND retry_at=0;
+            CREATE INDEX IF NOT EXISTS idx_translation_due
+                ON translation_jobs(retry_at) WHERE status='pending' AND retry_at<>0;
             CREATE TABLE IF NOT EXISTS message_edits (
                 message_id TEXT PRIMARY KEY,
                 contact_id TEXT NOT NULL,
