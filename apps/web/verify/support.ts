@@ -5,6 +5,8 @@ import {
   type Request,
 } from "@playwright/test";
 
+import { errorGuard } from "./error-guard.ts";
+
 export { expect };
 
 // The canned chats apps/wa-bridge/fake.go serves.
@@ -27,12 +29,7 @@ type Guard = {
 export const test = base.extend<{ guard: Guard }>({
   guard: [
     async ({ page, baseURL }, use) => {
-      const problems: string[] = [];
-      let allowed: RegExp[] = [];
-      const report = (problem: string) => {
-        if (!allowed.some((pattern) => pattern.test(problem)))
-          problems.push(problem);
-      };
+      const { problems, report, allow } = errorGuard();
       const origin = new URL(baseURL ?? "").origin;
       // The app defers usage and avatar requests until after it paints.
       // Drain them before intentionally taking the server down so a slow
@@ -85,9 +82,7 @@ export const test = base.extend<{ guard: Guard }>({
             )
             .toBe(true);
         },
-        allow: (...patterns) => {
-          allowed = patterns;
-        },
+        allow,
       });
       expect(problems, "unexpected page, console or HTTP errors").toEqual([]);
     },

@@ -17,12 +17,6 @@
   <meta property="og:type" content="website">
   <meta property="og:image" content="assets/screenshots/active-conversation.png">
   <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
-    rel="stylesheet"
-  >
   <link rel="stylesheet" href="styles.css">
   <script defer src="script.js"></script>
 </head>
@@ -48,7 +42,7 @@
       <div class="header-actions">
         <a
           class="button button-ghost"
-          href="https://github.com/vultuk/whatsapp-translator"
+          href="https://github.com/schema-labs-ltd/babel-bridge"
           target="_blank"
           rel="noreferrer"
         >
@@ -62,10 +56,12 @@
       <section class="section section-setup" id="setup">
         <div class="section-heading" data-reveal>
           <p class="eyebrow">Setup</p>
-          <h2>Run it locally, host it on AWS, or drop it into a container.</h2>
+          <h1>Run it locally, host it on AWS, or drop it into a container.</h1>
           <p>
-            The docs below follow the current repository setup: `WA_WEB=true` enables the web UI,
-            `OPENAI_API_KEY` turns on AI features, and persistent storage keeps your session alive.
+            Run the commands from the
+            <a href="https://github.com/schema-labs-ltd/babel-bridge">repository root</a>.
+            For optional AI features, sign in with ChatGPT in Settings or supply
+            <code>OPENAI_API_KEY</code> through the environment.
           </p>
         </div>
 
@@ -117,8 +113,8 @@
               <div class="tab-copy">
                 <h3>Run locally with Rust and Go installed</h3>
                 <p>
-                  This path is ideal for development. If `go` is available, Cargo will try to build
-                  `wa-bridge` automatically.
+                  Install Rust 1.88, Go 1.26 or newer and FFmpeg. Cargo builds the WhatsApp bridge
+                  automatically. Go downloads the pinned toolchain on first use.
                 </p>
               </div>
               <div class="command-block">
@@ -133,13 +129,12 @@
                     Copy
                   </button>
                 </div>
-                <pre><code id="local-command">export WA_WEB=true
-export OPENAI_API_KEY=your_key_here
-cargo run --release</code></pre>
+                <pre><code id="local-command">WA_WEB=true WA_HOST=127.0.0.1 \
+  WA_ALLOW_LOCAL_NO_AUTH=true cargo run --release</code></pre>
               </div>
               <p class="tab-note">
-                If Go is not installed, build `wa-bridge` manually and set `WA_BRIDGE_PATH` before
-                starting the app.
+                Open <code>http://127.0.0.1:3000</code> and scan the QR code. This example allows
+                password-free access on your computer. Use <code>WA_PASSWORD</code> on a shared host.
               </p>
             </section>
 
@@ -171,17 +166,18 @@ cargo run --release</code></pre>
                     Copy
                   </button>
                 </div>
-                <pre><code id="aws-command">terraform -chdir=apps/aws/bootstrap init
-terraform -chdir=apps/aws/bootstrap apply
-cd apps/aws/terraform
-terraform init -backend-config="bucket=babel-bridge-tfstate-&lt;account-id&gt;"
-terraform apply
-aws ssm put-parameter --type SecureString \
-  --name /babel-bridge/production/env/WA_PASSWORD --value '...'</code></pre>
+                <pre><code id="aws-command"># Review the account, repository and domain settings first.
+terraform -chdir=apps/aws/bootstrap init &amp;&amp;
+  terraform -chdir=apps/aws/bootstrap apply
+# Run the Terraform workflow on main in GitHub Actions.
+# Set WA_PASSWORD in AWS Systems Manager → Parameter Store
+# under /babel-bridge/production/env/ before running Deploy.</code></pre>
               </div>
               <p class="tab-note">
-                CI deploys each commit on main once its checks pass, through a GitHub OIDC role; the
-                README lists the repository variable it needs and the optional push and model settings.
+                Read the
+                <a href="https://github.com/schema-labs-ltd/babel-bridge#deploy-on-aws">AWS guide</a>
+                for permissions, costs, DNS and optional iPhone push settings. After changing a
+                parameter, run the Deploy workflow to load it.
               </p>
             </section>
 
@@ -196,8 +192,8 @@ aws ssm put-parameter --type SecureString \
               <div class="tab-copy">
                 <h3>Use Docker when you want a single container path</h3>
                 <p>
-                  The repo includes a Dockerfile, so you can build the app image and keep state in a
-                  named volume.
+                  Export a strong <code>WA_PASSWORD</code> in your shell first. Docker passes it
+                  from your environment. A named volume keeps your session and messages between runs.
                 </p>
               </div>
               <div class="command-block">
@@ -212,17 +208,16 @@ aws ssm put-parameter --type SecureString \
                     Copy
                   </button>
                 </div>
-                <pre><code id="docker-command">docker build -t whatsapp-translator .
-
-docker run --rm -it \
-  -p 3000:3000 \
+                <pre><code id="docker-command">: "${WA_PASSWORD:?Export WA_PASSWORD first}" &amp;&amp;
+docker build -t whatsapp-translator . &amp;&amp;
+docker run --rm --init -it \
+  -p 127.0.0.1:3000:3000 \
   -v whatsapp-translator-data:/data \
-  -e WA_WEB=true \
-  -e OPENAI_API_KEY=your_key_here \
+  -e WA_WEB=true -e WA_PASSWORD \
   whatsapp-translator</code></pre>
               </div>
               <p class="tab-note">
-                After startup, open `http://localhost:3000` in your browser.
+                Open <code>http://127.0.0.1:3000</code> and sign in with your password.
               </p>
             </section>
           </div>
@@ -249,7 +244,7 @@ docker run --rm -it \
                 </tr>
                 <tr>
                   <td><code>WA_PASSWORD</code></td>
-                  <td>Adds a password gate for hosted deployments.</td>
+                  <td>Required for Docker and any host listening beyond loopback.</td>
                 </tr>
                 <tr>
                   <td><code>WA_DATA_DIR</code></td>
@@ -263,9 +258,8 @@ docker run --rm -it \
             <p class="panel-label">UI workflow</p>
             <h3>Iterate against Storybook before touching a live account</h3>
             <p>
-              The frontend ships with stories and fixtures so component work can be reviewed in
-              isolation. That keeps the contribution loop fast when you are tuning layout, icons, or
-              interaction details.
+              With Node.js 22 and npm installed, use the sample chats to review layout, icons
+              and interactions at <code>http://127.0.0.1:6006</code>.
             </p>
             <div class="command-block command-block-compact">
               <div class="command-heading">
@@ -279,8 +273,8 @@ docker run --rm -it \
                   Copy
                 </button>
               </div>
-              <pre><code id="storybook-command">npm --prefix web install
-npm --prefix web run storybook -- --host 0.0.0.0 --port 6006</code></pre>
+              <pre><code id="storybook-command">npm ci &amp;&amp;
+npx nx run web:storybook --host 127.0.0.1 --port 6006</code></pre>
             </div>
           </article>
         </div>

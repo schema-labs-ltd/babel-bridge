@@ -53,8 +53,7 @@ extension UnifiedMessagesView {
                                 }
                             }
                             Color.clear.frame(height: 1).id("feed-bottom")
-                                .onAppear { atBottom = true }
-                                .onDisappear { atBottom = false }
+                                .onScrollVisibilityChange(threshold: 0.01) { atBottom = $0 }
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 14)
@@ -67,14 +66,28 @@ extension UnifiedMessagesView {
                     #endif
                     .platformDismissesKeyboard()
                     .platformSwipeDownDismissesKeyboard()
-                    .defaultScrollAnchor(.bottom)
+                    // Edge positioning works before a lazy stack has built its last row.
+                    // Only initial placement and short content are bottom-aligned. An
+                    // update to the content size must respect a reader further up.
+                    .defaultScrollAnchor(.bottom, for: .initialOffset)
+                    .defaultScrollAnchor(.bottom, for: .alignment)
+                    .scrollPosition($feedPosition)
                     .refreshable {
                         await session.loadTopics()
                         if let selectedTopicID { await session.loadTopicMessages(selectedTopicID) }
                         else { await session.loadFeed() }
                     }
-                    .onChange(of: renderedMessages.last?.id) { _, _ in
-                        if atBottom { withAnimation { proxy.scrollTo("feed-bottom", anchor: .bottom) } }
+                    .onChange(of: renderedMessages.last?.id, initial: true) { previous, latest in
+                        guard latest != nil else { return }
+                        if previous == nil || previous == latest {
+                            // The feed can open with cached messages or fill after layout.
+                            // Do not reset a position the reader chose before switching tabs.
+                            if previous == nil || !feedPosition.isPositionedByUser {
+                                feedPosition.scrollTo(edge: .bottom)
+                            }
+                        } else if atBottom {
+                            withAnimation { feedPosition.scrollTo(edge: .bottom) }
+                        }
                     }
                 }
                 .environment(\.chatBubbleMaxWidth, arrangement.bubbleMaxWidth)

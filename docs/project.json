@@ -4,5 +4,15 @@
   "projectType": "application",
   "sourceRoot": "docs",
   "tags": ["type:site", "lang:html"],
-  "targets": {}
+  "targets": {
+    "verify": {
+      "command": "node tools/verify/website.mjs",
+      "inputs": [
+        "{projectRoot}/**/*",
+        "{workspaceRoot}/README.md",
+        "verifyGlobals",
+        "sharedGlobals"
+      ]
+    }
+  }
 }

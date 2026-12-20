@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { expiredSession, restartErrors } from "./error-guard.ts";
 import {
   atLatest,
   expect,
@@ -26,15 +27,6 @@ const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64",
 );
-
-// Expected only between losing a session and being prompted to sign in.
-// Other routes (including static assets) and application errors must still fail.
-const expiredSession = [
-  /^HTTP 401 GET \/api\/(?:status|qr|topics|avatar\/[^/]+)$/,
-  /^console\.error: Failed to load resource: .*status of 401/i,
-  /^console\.error: WebSocket connection to .*\/ws\?.*failed:/i,
-  /^console\.error: WebSocket error: (?:Event|\[object Event\]|\{\})/,
-];
 
 test("a wrong password is refused and the right one opens the inbox", async ({
   page,
@@ -156,16 +148,7 @@ test("after a server restart the app reconnects and keeps the draft", async ({
     // Web sessions live in the server's memory, so a restart signs the browser
     // out: the app shows Connecting…, then asks for the password again. The
     // requests cut off by the restart fail on purpose.
-    guard.allow(
-      ...expiredSession,
-      /^HTTP 401 POST \/api\/contacts\/[^/]+\/read$/,
-      /^console\.error: Failed to load resource: (?:net::ERR_(?:EMPTY_RESPONSE|SOCKET_NOT_CONNECTED|CONNECTION_(?:CLOSED|RESET|REFUSED))|Load failed|The network connection was lost)/i,
-      // WebKit reports either the connection closing or the socket side
-      // interrupted by the stop. These only apply until the sign-in prompt.
-      /^console\.error: Failed to load resource: (?:Connection terminated unexpectedly|Error (?:sending|receiving) data: Connection reset by peer)$/,
-      /^console\.error: Failed to fetch avatar: (?:TypeError: )?(?:Failed to fetch|Load failed|The network connection was lost)/i,
-      /^console\.error: Fetch API cannot load .*\/api\/.*due to access control checks/i,
-    );
+    guard.allow(...restartErrors);
     execFileSync("docker", ["restart", "--time", "10", container]);
     await expect(page.locator("#chat-connection-status")).toBeVisible();
     await expect
