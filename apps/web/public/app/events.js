@@ -1,5 +1,6 @@
 // Core DOM event bindings for the inbox, composer, attachments and message list.
 
+import { observeComposer } from './composer-layout.js?v=20261220-composer';
 import { changePreview } from './conversation-scroll.js?v=20261220-history';
 
 export const eventsMethods = {
@@ -146,45 +147,13 @@ export const eventsMethods = {
     const input = document.getElementById('message-input');
     const sendButton = document.getElementById('send-button');
 
-    // Reflow a wrapped draft when the pane width changes. Height changes
-    // come from typing or our own measurement and must not start a loop.
-    let width = 0;
-    let scrollLimit = 0;
-    const rememberRange = () => {
-      scrollLimit = input.scrollHeight - input.clientHeight;
-    };
-    new ResizeObserver(() => {
-      if (!input.offsetWidth) {
-        width = 0;
-        return;
-      }
-      if (width === input.offsetWidth) return rememberRange();
-      const visit = this.chatVisit;
-      requestAnimationFrame(() => {
-        if (!input.offsetWidth || width === input.offsetWidth) return;
-        // A scroll event can still be queued when the new lines wrap. Use
-        // the current offset against the previous layout's scroll range.
-        const scroll = input.scrollTop;
-        const follow =
-          width > 0 &&
-          scroll >= scrollLimit - 1 &&
-          this.chatVisit === visit &&
-          document.activeElement === input &&
-          input.selectionStart === input.value.length;
-        width = input.offsetWidth;
-        this.autoResizeTextarea(input);
-        input.scrollTop = follow ? input.scrollHeight : scroll;
-        rememberRange();
-      });
-    }).observe(input);
-
     // Update send button state on input
     input.addEventListener('input', () => {
       this.updateSendButton();
       this.autoResizeTextarea(input);
-      rememberRange();
       this.handleDraftInput();
     });
+    observeComposer(this, input);
 
     // Send on Cmd+Enter (Mac) or Ctrl+Enter (Windows/Linux)
     // Plain Enter creates newlines (like WhatsApp desktop)

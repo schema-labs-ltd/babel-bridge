@@ -686,3 +686,46 @@
     width: min(320px, 100cqi);
   }
 }
+
+/* Use the actual chat height, including when the on-screen keyboard
+   reduces the visual viewport without changing the screen dimensions. */
+.chat-view {
+  container: chat / size;
+}
+
+@container chat (max-height: 380px) {
+  .chat-header {
+    padding-block: max(3px, env(safe-area-inset-top)) 3px;
+  }
+
+  .chat-view .topic-filter-bar {
+    padding-block: 2px;
+  }
+
+  .messages-list {
+    padding-block: 4px;
+  }
+
+  .message-input-area {
+    padding-block: 3px max(6px, env(safe-area-inset-bottom));
+  }
+
+  .reply-preview {
+    padding-block: 2px;
+    margin-bottom: 4px;
+  }
+
+  .reply-preview-content {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .reply-preview-sender {
+    max-width: 40%;
+    flex-shrink: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}

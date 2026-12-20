@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, FAKE, openApp, openChat, test } from "./support.ts";
 
 const draft = "Can we meet outside the station at half past two?";
@@ -36,6 +36,123 @@ async function fits(input: Locator, empty: boolean) {
       horizontal: true,
       page: true,
     });
+}
+
+async function reflowReply(page: Page, input: Locator) {
+  const line = draft + " See you then.";
+  const text = Array(24).fill(line).join("\n");
+  await page.setViewportSize({ width: 667, height: 320 });
+  await input.fill(text);
+  await expect
+    .poll(() => input.evaluate((el) => el.clientHeight))
+    .toBeLessThan(80);
+
+  // Equal paragraphs give us an independent measure of the selected
+  // line's position before and after the textarea changes width.
+  const start = 15 * (line.length + 1);
+  const selectedLine = (place: boolean) =>
+    input.evaluate(
+      (field: HTMLTextAreaElement, { place, start }) => {
+        const style = getComputedStyle(field);
+        const padding = parseFloat(style.paddingTop);
+        const paragraph =
+          (field.scrollHeight - padding - parseFloat(style.paddingBottom)) / 24;
+        const top = 15 * paragraph + padding;
+        if (place) {
+          field.setSelectionRange(start, start + 6);
+          field.scrollTop = top - padding;
+        }
+        return {
+          selection: [field.selectionStart, field.selectionEnd],
+          visible:
+            top >= field.scrollTop - 1 &&
+            top + parseFloat(style.lineHeight) <=
+              field.scrollTop + field.clientHeight + 1,
+        };
+      },
+      { place, start },
+    );
+  const expected = { selection: [start, start + 6], visible: true };
+  expect(await selectedLine(true)).toEqual(expected);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect
+    .poll(() => input.evaluate((el) => el.clientHeight))
+    .toBeGreaterThan(100);
+  await expect.poll(() => selectedLine(false)).toEqual(expected);
+  await expect(input).toBeFocused();
+  await page.setViewportSize({ width: 667, height: 320 });
+  await expect
+    .poll(() => input.evaluate((el) => el.clientHeight))
+    .toBeLessThan(80);
+  await expect.poll(() => selectedLine(false)).toEqual(expected);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => input.evaluate((el) => el.clientHeight)).toBe(150);
+  await input.evaluate((field: HTMLTextAreaElement) => {
+    field.setSelectionRange(field.value.length, field.value.length);
+    field.scrollTop = field.scrollHeight;
+  });
+  // Simulate the visual viewport value supplied when the keyboard opens.
+  const keyboard = (height: number) =>
+    page.addStyleTag({
+      content: `:root { --viewport-height: ${height}px !important; }`,
+    });
+  const reduced = await keyboard(480);
+  await expect
+    .poll(() => input.evaluate((el) => el.clientHeight))
+    .toBeLessThan(120);
+  await expect
+    .poll(() =>
+      input.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight),
+    )
+    .toBeLessThanOrEqual(1);
+  await input.evaluate((el) => (el.scrollTop = 68));
+  await reduced.evaluate((el) => {
+    el.parentNode?.removeChild(el);
+  });
+  await expect.poll(() => input.evaluate((el) => el.clientHeight)).toBe(150);
+  await page.setViewportSize({ width: 390, height: 390 });
+  await expect
+    .poll(() => input.evaluate((el) => el.clientHeight))
+    .toBeLessThan(100);
+  await expect
+    .poll(() => input.evaluate((el) => el.scrollTop))
+    .toBeCloseTo(68, 0);
+
+  for (const [width, height, available] of [
+    [320, 568, 300],
+    [320, 320, 320],
+    [769, 320, 320],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const override = available < height ? await keyboard(available) : null;
+    for (const value of [draft, text]) {
+      await input.fill(value);
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const box = (id: string) =>
+              document.getElementById(id)!.getBoundingClientRect();
+            return Math.max(
+              box("message-input").bottom,
+              box("send-button").bottom,
+            );
+          }),
+        )
+        .toBeLessThanOrEqual(available);
+      await expect(page.locator("#reply-preview")).toBeInViewport();
+      await expect(page.locator("#send-button")).toBeInViewport({
+        ratio: 0.98,
+      });
+      expect(
+        (await page.locator("#messages-list").boundingBox())!.height,
+      ).toBeGreaterThan(24);
+    }
+    await override?.evaluate((el) => {
+      el.parentNode?.removeChild(el);
+    });
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
 }
 
 test("composer keeps room for a draft and its tools across phone widths", async ({
@@ -126,6 +243,7 @@ test("composer keeps room for a draft and its tools across phone widths", async 
     .press("Enter");
   const reply = page.locator("#reply-preview");
   await expect(reply).toBeVisible();
+  await reflowReply(page, input);
   const wrapped = draft + " I have our tickets and a table booked.";
   await input.fill(wrapped);
   await fits(input, false);
