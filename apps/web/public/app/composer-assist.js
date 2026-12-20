@@ -53,6 +53,7 @@ export const composerAssistMethods = {
 
   updateReplyOnlyControls() {
     const blocked = this.replyOnlyBlocked();
+    const uploading = this.ownsPhotoTarget(this.photoUpload);
     for (const id of [
       'message-input',
       'send-button',
@@ -64,6 +65,7 @@ export const composerAssistMethods = {
       if (control)
         control.disabled =
           blocked ||
+          (uploading && (id === 'attach-button' || id === 'camera-button')) ||
           (id === 'send-button' &&
             !document.getElementById('message-input')?.value.trim());
     }

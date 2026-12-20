@@ -5,6 +5,7 @@ export const conversationMethods = {
   async selectContact(contactId) {
     try {
       this.closeCommandPalette();
+      this.chatVisit = Symbol();
       this.currentContactId = contactId;
       this.topics?.selectChat();
       void this.conversationSettingsClient

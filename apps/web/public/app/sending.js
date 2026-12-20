@@ -203,9 +203,47 @@ export const sendingMethods = {
     }
   },
 
-  // Send an image
-  async sendImage(file) {
-    if (!file || !this.currentContactId || this.replyOnlyBlocked()) return;
+  photoTarget() {
+    return {
+      contactId: this.currentContactId,
+      visit: this.chatVisit,
+      session: this.photoSession,
+      demo: this.demoMode,
+      reply: this.replyingTo,
+      replyVisit: this.replyVisit,
+    };
+  },
+
+  ownsPhotoTarget(target) {
+    return Boolean(
+      target &&
+      this.currentContactId === target.contactId &&
+      this.chatVisit === target.visit &&
+      this.replyVisit === target.replyVisit &&
+      this.replyingTo === target.reply &&
+      this.photoSession === target.session &&
+      this.demoMode === target.demo,
+    );
+  },
+
+  async sendImage(file, target = this.photoTarget()) {
+    if (!file || !target.contactId) return;
+    const { contactId, reply, session, demo } = target;
+    const signedIn = () =>
+      !this.authExpired &&
+      session === this.photoSession &&
+      demo === this.demoMode;
+    const sameSelection = () =>
+      signedIn() && this.ownsPhotoTarget(target) && !this.replyOnlyBlocked();
+    const selectionChanged = new Error('Photo selection changed');
+    const cancelled = () => {
+      if (signedIn())
+        alert(
+          'Photo not sent. Check the chat and reply, then select the photo again.',
+        );
+    };
+    if (!sameSelection()) return cancelled();
+    if (this.ownsPhotoTarget(this.photoUpload)) return;
 
     // Check file size (limit to 16MB)
     if (file.size > 16 * 1024 * 1024) {
@@ -225,91 +263,74 @@ export const sendingMethods = {
       return;
     }
 
-    const attachButton = document.getElementById('attach-button');
-    const cameraButton = document.getElementById('camera-button');
-    attachButton.disabled = true;
-    if (cameraButton) cameraButton.disabled = true;
-
-    // Capture reply state before clearing
-    const replyTo = this.replyingTo ? this.replyingTo.messageId : null;
-    const replyToSender = this.replyingTo ? this.replyingTo.senderJid : null;
-
+    this.photoUpload = target;
+    this.updateReplyOnlyControls();
+    const replyContext = reply ? { ...reply } : null;
     try {
-      // Read file as base64
       const mediaData = await this.fileToBase64(file);
-
-      const requestBody = {
-        contactId: this.currentContactId,
-        mediaData: mediaData,
-        mimeType: file.type,
-        caption: null,
-      };
-
-      // Add reply params if replying
-      if (replyTo) {
-        requestBody.replyTo = replyTo;
-        if (replyToSender) {
-          requestBody.replyToSender = replyToSender;
-        }
-        requestBody.replyToText = this.replyingTo?.text || null;
-        requestBody.replyToSenderName = this.replyingTo?.senderName || null;
+      if (!sameSelection()) return cancelled();
+      const body = { contactId, mediaData, mimeType: file.type, caption: null };
+      if (replyContext?.messageId) {
+        body.replyTo = replyContext.messageId;
+        if (replyContext.senderJid) body.replyToSender = replyContext.senderJid;
+        body.replyToText = replyContext.text || null;
+        body.replyToSenderName = replyContext.senderName || null;
       }
 
-      const response = await this.apiFetch('/api/send-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || 'Failed to send image');
+      let result;
+      if (demo) {
+        result = { messageId: 'demo-img-' + Date.now() };
+      } else {
+        const response = await this.apiFetch('/api/send-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          beforeSend() {
+            if (!sameSelection()) throw selectionChanged;
+          },
+        });
+        result = await response.json();
+        if (!response.ok || result.success === false)
+          throw new Error('Unconfirmed photo');
       }
+      if (!signedIn()) return;
+      if (reply && this.ownsPhotoTarget(target)) this.clearReply();
 
-      // Save reply context before clearing (for local message display)
-      const replyContext = this.replyingTo ? { ...this.replyingTo } : null;
-
-      // Clear reply state on success
-      this.clearReply();
-
-      // Create a local message representation
       const localMessage = {
         id: result.messageId || 'temp-img-' + Date.now(),
         timestamp: result.timestamp || Date.now(),
-        contactId: this.currentContactId,
+        contactId,
         isFromMe: true,
         isForwarded: false,
         senderJid: this.getMessageSenderJid({ isFromMe: true }),
-        content: {
-          type: 'image',
-          mime_type: file.type,
-          media_data: mediaData,
-        },
-        // Include reply context if this was a reply
-        replyContext: replyContext,
+        content: { type: 'image', mime_type: file.type, media_data: mediaData },
+        replyContext,
       };
-
-      // Add to local store and display
-      if (!this.messages.has(this.currentContactId)) {
-        this.messages.set(this.currentContactId, []);
-      }
-
-      const messages = this.messages.get(this.currentContactId);
+      if (!this.messages.has(contactId)) this.messages.set(contactId, []);
+      const messages = this.messages.get(contactId);
       if (!messages.some((m) => m.id === localMessage.id)) {
         messages.push(localMessage);
-        this.refreshCurrentConversationView();
-        this.scrollToBottom();
+        if (
+          this.currentContactId === contactId &&
+          this.chatVisit === target.visit
+        ) {
+          this.refreshCurrentConversationView();
+          this.scrollToBottom();
+        }
       }
-
-      // Update contact list
       this.updateContactInList(localMessage);
-    } catch (err) {
-      console.error('Failed to send image:', err);
-      alert('Failed to send image: ' + err.message);
+    } catch (error) {
+      if (error === selectionChanged) return cancelled();
+      if (signedIn())
+        alert(
+          'Could not confirm photo delivery. Check the original chat before retrying.',
+        );
     } finally {
-      attachButton.disabled = this.replyOnlyBlocked();
-      if (cameraButton) cameraButton.disabled = this.replyOnlyBlocked();
+      if (this.photoUpload === target) {
+        this.photoUpload = null;
+        if (signedIn() && this.ownsPhotoTarget(target))
+          this.updateReplyOnlyControls();
+      }
     }
   },
 

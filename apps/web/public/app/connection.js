@@ -90,6 +90,8 @@ export const connectionMethods = {
         this.topics?.reset();
         this.avatarCache.clear();
         this.currentContactId = null;
+        this.photoSession = Symbol();
+        this.photoUpload = null;
         this.qrData = null;
 
         // Clear the UI
