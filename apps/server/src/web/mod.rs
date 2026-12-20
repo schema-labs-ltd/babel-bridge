@@ -138,8 +138,8 @@ pub struct AppState {
     pub login_budget: tokio::sync::Mutex<crate::access::LoginBudget>,
     /// Cache of profile pictures (JID -> ProfilePicture)
     pub avatar_cache: RwLock<HashMap<String, ProfilePicture>>,
-    /// Pending profile picture requests (request_id -> sender)
-    pub pending_avatar_requests: RwLock<HashMap<i32, oneshot::Sender<Option<String>>>>,
+    /// Map operations only. Cancellation must be able to remove a sender in Drop.
+    pending_avatar_requests: std::sync::Mutex<HashMap<i32, oneshot::Sender<Option<String>>>>,
     /// Pending send requests (request_id -> pending reconciliation metadata)
     pub pending_send_requests: RwLock<HashMap<i32, PendingSendRequest>>,
     pub pending_photo_albums: RwLock<HashMap<String, PendingPhotoAlbum>>,

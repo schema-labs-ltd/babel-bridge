@@ -5,6 +5,19 @@ use super::*;
 mod live_events;
 mod sends;
 
+/// The two-second push deadline or a disconnected HTTP client can drop a lookup
+/// while the command is still queued or while we wait for the bridge's reply.
+struct AvatarLookup<'a> {
+    state: &'a AppState,
+    request_id: i32,
+}
+
+impl Drop for AvatarLookup<'_> {
+    fn drop(&mut self) {
+        self.state.take_avatar_sender(self.request_id);
+    }
+}
+
 impl AppState {
     /// The AI service when it has a usable credential: API key or ChatGPT.
     pub fn translator(&self) -> Option<&Arc<TranslationService>> {
@@ -39,7 +52,7 @@ impl AppState {
             command_tx: RwLock::new(None),
             ai_service: translator,
             avatar_cache: RwLock::new(HashMap::new()),
-            pending_avatar_requests: RwLock::new(HashMap::new()),
+            pending_avatar_requests: std::sync::Mutex::new(HashMap::new()),
             pending_send_requests: RwLock::new(HashMap::new()),
             pending_photo_albums: RwLock::new(HashMap::new()),
             mcp_prepared_messages: RwLock::new(HashMap::new()),
@@ -255,11 +268,14 @@ impl AppState {
         let request_id = self.next_request_id();
         let (tx, rx) = oneshot::channel();
 
-        // Register pending request
-        {
-            let mut pending = self.pending_avatar_requests.write().await;
-            pending.insert(request_id, tx);
-        }
+        self.pending_avatar_requests
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(request_id, tx);
+        let _lookup = AvatarLookup {
+            state: self,
+            request_id,
+        };
 
         // Send command to bridge
         let cmd = BridgeCommand::GetProfilePicture {
@@ -269,39 +285,33 @@ impl AppState {
 
         if let Err(e) = self.send_bridge_command(cmd).await {
             error!("Failed to request profile picture: {}", e);
-            // Clean up pending request
-            let mut pending = self.pending_avatar_requests.write().await;
-            pending.remove(&request_id);
             return None;
         }
 
-        // Wait for response with timeout
-        match tokio::time::timeout(std::time::Duration::from_secs(10), rx).await {
-            Ok(Ok(url)) => {
-                // Cache the result
-                let mut cache = self.avatar_cache.write().await;
-                cache.insert(
-                    jid.to_string(),
-                    ProfilePicture {
-                        url: url.clone(),
-                        fetched_at: now,
-                    },
-                );
-                url
-            }
-            _ => {
-                // Timeout or error, clean up
-                let mut pending = self.pending_avatar_requests.write().await;
-                pending.remove(&request_id);
-                None
-            }
-        }
+        let url = tokio::time::timeout(Duration::from_secs(10), rx)
+            .await
+            .ok()?
+            .ok()?;
+        self.avatar_cache.write().await.insert(
+            jid.to_string(),
+            ProfilePicture {
+                url: url.clone(),
+                fetched_at: now,
+            },
+        );
+        url
+    }
+
+    fn take_avatar_sender(&self, request_id: i32) -> Option<oneshot::Sender<Option<String>>> {
+        self.pending_avatar_requests
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&request_id)
     }
 
     /// Handle profile picture response from bridge
-    pub async fn handle_profile_picture_response(&self, request_id: i32, url: Option<String>) {
-        let mut pending = self.pending_avatar_requests.write().await;
-        if let Some(tx) = pending.remove(&request_id) {
+    pub fn handle_profile_picture_response(&self, request_id: i32, url: Option<String>) {
+        if let Some(tx) = self.take_avatar_sender(request_id) {
             let _ = tx.send(url);
         }
     }
