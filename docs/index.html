@@ -17,12 +17,6 @@
   <meta property="og:type" content="website">
   <meta property="og:image" content="assets/screenshots/active-conversation.png">
   <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
-    rel="stylesheet"
-  >
   <link rel="stylesheet" href="styles.css">
   <script defer src="script.js"></script>
 </head>
@@ -48,7 +42,7 @@
       <div class="header-actions">
         <a
           class="button button-ghost"
-          href="https://github.com/vultuk/whatsapp-translator"
+          href="https://github.com/schema-labs-ltd/babel-bridge"
           target="_blank"
           rel="noreferrer"
         >
@@ -72,7 +66,7 @@
           <div class="hero-actions">
             <a
               class="button button-primary"
-              href="https://github.com/vultuk/whatsapp-translator"
+              href="https://github.com/schema-labs-ltd/babel-bridge"
               target="_blank"
               rel="noreferrer"
             >
@@ -121,11 +115,10 @@
               Copy
             </button>
           </div>
-          <pre><code id="quickstart-command">git clone git@github.com:vultuk/whatsapp-translator.git
-cd whatsapp-translator
-export WA_WEB=true
-export OPENAI_API_KEY=your_key_here
-cargo run --release</code></pre>
+          <pre><code id="quickstart-command">git clone https://github.com/schema-labs-ltd/babel-bridge.git &amp;&amp;
+cd babel-bridge &amp;&amp;
+WA_WEB=true WA_HOST=127.0.0.1 \
+  WA_ALLOW_LOCAL_NO_AUTH=true cargo run --release</code></pre>
         </div>
       </section>
 
@@ -245,7 +238,7 @@ cargo run --release</code></pre>
               </div>
               <div>
                 <dt>Protection</dt>
-                <dd>Set `WA_PASSWORD` when the web UI is reachable on the public internet.</dd>
+                <dd>Set <code>WA_PASSWORD</code> whenever the server listens beyond loopback.</dd>
               </div>
               <div>
                 <dt>Deploy path</dt>
@@ -270,7 +263,7 @@ cargo run --release</code></pre>
         <div class="resource-grid">
           <a
             class="resource-link"
-            href="https://github.com/vultuk/whatsapp-translator"
+            href="https://github.com/schema-labs-ltd/babel-bridge"
             target="_blank"
             rel="noreferrer"
             data-reveal
@@ -280,7 +273,7 @@ cargo run --release</code></pre>
           </a>
           <a
             class="resource-link"
-            href="https://github.com/vultuk/whatsapp-translator/issues"
+            href="https://github.com/schema-labs-ltd/babel-bridge/issues"
             target="_blank"
             rel="noreferrer"
             data-reveal
@@ -290,7 +283,7 @@ cargo run --release</code></pre>
           </a>
           <a
             class="resource-link"
-            href="https://github.com/vultuk/whatsapp-translator/pulls"
+            href="https://github.com/schema-labs-ltd/babel-bridge/pulls"
             target="_blank"
             rel="noreferrer"
             data-reveal
@@ -315,7 +308,7 @@ cargo run --release</code></pre>
         <div class="hero-actions">
           <a
             class="button button-primary"
-            href="https://github.com/vultuk/whatsapp-translator"
+            href="https://github.com/schema-labs-ltd/babel-bridge"
             target="_blank"
             rel="noreferrer"
           >

@@ -18,11 +18,32 @@ function setActiveTab(name) {
   });
 }
 
-tabButtons.forEach((button) => {
+const selectedTab = tabButtons.find((button) => button.getAttribute("aria-selected") === "true");
+if (selectedTab) setActiveTab(selectedTab.dataset.tab);
+
+tabButtons.forEach((button, index) => {
   button.addEventListener("click", () => setActiveTab(button.dataset.tab));
+  button.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const count = tabButtons.length;
+    const next = {
+      ArrowLeft: (index + count - 1) % count,
+      ArrowRight: (index + 1) % count,
+      Home: 0,
+      End: count - 1,
+    }[event.key];
+    if (!Number.isInteger(next)) return;
+    event.preventDefault();
+    const tab = tabButtons[next];
+    setActiveTab(tab.dataset.tab);
+    tab.focus();
+  });
 });
 
 copyButtons.forEach((button) => {
+  const originalLabel = button.textContent;
+  const accessibleName = button.getAttribute("aria-label");
+  let resetTimer;
   button.addEventListener("click", async () => {
     const target = document.getElementById(button.dataset.copyTarget);
 
@@ -30,18 +51,22 @@ copyButtons.forEach((button) => {
       return;
     }
 
-    const originalLabel = button.textContent;
-
+    clearTimeout(resetTimer);
     try {
       await navigator.clipboard.writeText(target.textContent.trim());
       button.textContent = "Copied";
       button.classList.add("is-copied");
     } catch {
+      const selection = window.getSelection();
+      selection?.selectAllChildren(target);
+      button.classList.remove("is-copied");
       button.textContent = "Select manually";
     }
-
-    window.setTimeout(() => {
+    button.setAttribute("aria-label", button.textContent);
+    resetTimer = window.setTimeout(() => {
       button.textContent = originalLabel;
+      if (accessibleName) button.setAttribute("aria-label", accessibleName);
+      else button.removeAttribute("aria-label");
       button.classList.remove("is-copied");
     }, 1800);
   });

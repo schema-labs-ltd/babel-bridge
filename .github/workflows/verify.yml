@@ -333,9 +333,76 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  website:
+    name: website
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.tasks), 'website')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERIFY_EVIDENCE_DIR: output/verify/website
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install Nx
+        run: npm ci
+
+      - name: Install lychee 0.24.2
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o lychee.tar.gz \
+            https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz
+          echo "73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5  lychee.tar.gz" | sha256sum -c -
+          tar xzf lychee.tar.gz lychee-x86_64-unknown-linux-musl/lychee
+          echo "$RUNNER_TEMP/lychee-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+
+      - name: Read Playwright version
+        id: playwright
+        run: echo "version=$(node -p 'require("playwright/package.json").version')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ steps.playwright.outputs.version }}-chromium-${{ runner.os }}-${{ runner.arch }}
+
+      # As in ci.yml: the runner ships Chrome's libraries, so the apt step
+      # runs only when one is missing.
+      - name: Install Chromium
+        run: |
+          set -eu
+          npx playwright install chromium
+          chromium="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')"
+          if ldd "$chromium" | grep -q 'not found'; then
+            sudo -n timeout 900 npx playwright install-deps chromium
+          fi
+
+      - name: Check the public pages, links and assets
+        run: npx nx run website:verify --outputStyle=stream
+
+      - name: Upload website evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-website
+          path: output/verify/website/
+          if-no-files-found: ignore
+          retention-days: 14
+
   verify:
     name: verify
-    needs: [changes, server, wa-bridge, web, web-extension]
+    needs: [changes, server, wa-bridge, web, web-extension, website]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
