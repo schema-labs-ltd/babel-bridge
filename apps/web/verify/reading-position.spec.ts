@@ -195,6 +195,70 @@ test("read history through arrivals and edits, then jump to latest", async ({
     await page.unroute("**/api/send");
   });
 
+  await test.step("pending sends keep newer edits and quotes, with a scoped retry notice", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let sends = 0;
+    await page.route("**/api/send", async (route) => {
+      sends++;
+      if (sends === 1) {
+        await held;
+        await route.fulfill({
+          json: { messageId: "pending-one", timestamp: row(35).timestamp + 1 },
+        });
+      } else {
+        await route.fulfill({
+          status: 409,
+          headers: { "X-Delivery-State": "uncertain" },
+          json: { error: "Synthetic uncertain delivery" },
+        });
+      }
+    });
+    const input = page.locator("#message-input");
+    const send = page.locator("#send-button");
+    const quote = page.locator("#reply-preview");
+    const notice = page.locator("#text-send-notice");
+    await input.fill("Same text");
+    try {
+      const posted = page.waitForRequest("**/api/send");
+      await send.click();
+      await posted;
+      await input.fill("A change");
+      await input.fill("Same text");
+      await message(35).hover();
+      await message(35).locator('[data-message-action="reply"]').click();
+      await expect(quote).toContainText("Reading message 35");
+      await expect(send).toBeDisabled();
+      await input.press("Control+Enter");
+    } finally {
+      release();
+    }
+    await expect(send).toBeEnabled();
+    expect(sends).toBe(1);
+    await expect(input).toHaveValue("Same text");
+    await expect(quote).toContainText("Reading message 35");
+    await expect(
+      list.locator('.message[data-message-id="pending-one"]'),
+    ).toHaveCount(1);
+    guard.allow(
+      /^HTTP 409 POST \/api\/send$/,
+      /^console\.error: Failed to load resource: .*409/i,
+    );
+    await send.click();
+    await expect(notice).toContainText("Couldn’t confirm delivery");
+    await guard.waitForApiIdle();
+    guard.allow();
+    await expect(input).toHaveValue("Same text");
+    await expect(quote).toContainText("Reading message 35");
+    await page.locator("#dismiss-send-notice").click();
+    await expect(notice).toBeHidden();
+    await expect(input).toBeFocused();
+    await page.locator("#reply-preview-close").click();
+    await page.unroute("**/api/send");
+  });
+
   await test.step("a late send acknowledgement leaves a later search in place", async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => {

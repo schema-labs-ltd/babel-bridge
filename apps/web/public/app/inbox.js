@@ -232,6 +232,7 @@ export const inboxMethods = {
     this.fullyLoadedContacts?.clear();
     const demo = createDemoWorkspace();
     this.demoMode = true;
+    this.textSends?.clear();
     this.connected = true;
     this.setLiveReconnectBanner(false);
 

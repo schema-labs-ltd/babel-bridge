@@ -377,6 +377,8 @@ export const messageContentMethods = {
   },
 
   handleDraftInput() {
+    // Even an edit followed by Undo starts a new draft for a pending send.
+    this.draftRevision = Symbol();
     this.cancelAiDraft?.();
     if (!this.currentContactId) return;
 

@@ -185,12 +185,22 @@ export const repliesAiMethods = {
     const hasContent =
       input.value.trim() && this.currentContactId && this.connected;
 
+    const send = this.textSendFor?.(this.currentContactId);
     const disabled =
       !hasContent ||
+      send?.pending ||
       this.authExpired ||
       this.replyOnlyBlocked() ||
       this.aiDraft?.kind === 'compose';
     sendButton.disabled = Boolean(disabled);
+    sendButton.title = send?.pending ? 'Sending message…' : 'Send message';
+    const notice = document.getElementById('text-send-notice');
+    if (notice) {
+      notice.hidden = !send?.notice;
+      const status = notice.querySelector('span');
+      if (status && status.textContent !== (send?.notice || ''))
+        status.textContent = send?.notice || '';
+    }
     if (dropdownToggle) dropdownToggle.disabled = Boolean(disabled);
   },
 
