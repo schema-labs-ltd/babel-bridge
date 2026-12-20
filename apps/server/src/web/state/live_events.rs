@@ -108,6 +108,19 @@ impl AppState {
                 }),
         );
         for registration in devices {
+            // The avatar lookup or another device's send can outlast a
+            // read, a deletion or an unregister. Check again after each wait.
+            match self
+                .store
+                .can_send_push(&registration.device, Some(&message.id))
+            {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(_) => {
+                    self.live_push_evidence.registration_error();
+                    continue;
+                }
+            }
             let result = client.send(&registration.device, &notification).await;
             self.live_push_evidence
                 .record(&registration.device.environment, &result);

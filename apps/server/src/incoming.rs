@@ -5,15 +5,15 @@ use std::{
     time::Duration,
 };
 
-pub fn start(state: Arc<AppState>) -> anyhow::Result<()> {
+pub fn start(state: Arc<AppState>, workers: &mut tokio::task::JoinSet<()>) -> anyhow::Result<()> {
     state.store.recover_translations()?;
-    start_notifications(state.clone());
+    workers.spawn(notifications(state.clone()));
     if state.translator().is_none() {
         return Ok(());
     }
     for _ in 0..2 {
         let state = state.clone();
-        tokio::spawn(async move {
+        workers.spawn(async move {
             loop {
                 if *state.shutdown.borrow() {
                     break;
@@ -43,34 +43,35 @@ pub fn start(state: Arc<AppState>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn start_notifications(state: Arc<AppState>) {
+async fn notifications(state: Arc<AppState>) {
     // One consumer reloads the saved message; never use the original bridge
     // snapshot, which predates the asynchronous translation.
-    tokio::spawn(async move {
-        loop {
-            match state.store.ready_notification_ids() {
-                Ok(ids) => {
-                    for id in ids {
-                        match state.store.get_message_by_id(&id) {
-                            Ok(Some(message)) => state.send_push_notification(&message).await,
-                            Ok(None) => {}
-                            Err(error) => {
-                                tracing::warn!("Unable to load queued notification: {error}");
-                                continue;
-                            }
-                        }
-                        if let Err(error) = state.store.finish_notification(&id) {
-                            tracing::warn!("Unable to complete queued notification: {error}");
+    while !*state.shutdown.borrow() {
+        match state.store.ready_notification_ids() {
+            Ok(ids) => {
+                for id in ids {
+                    if *state.shutdown.borrow() {
+                        return;
+                    }
+                    match state.store.get_message_by_id(&id) {
+                        Ok(Some(message)) => state.send_push_notification(&message).await,
+                        Ok(None) => {}
+                        Err(error) => {
+                            tracing::warn!("Unable to load queued notification: {error}");
+                            continue;
                         }
                     }
+                    if let Err(error) = state.store.finish_notification(&id) {
+                        tracing::warn!("Unable to complete queued notification: {error}");
+                    }
                 }
-                Err(error) => tracing::warn!("Notification queue failed: {error}"),
             }
-            if state.wait_for_shutdown(Duration::from_millis(250)).await {
-                break;
-            }
+            Err(error) => tracing::warn!("Notification queue failed: {error}"),
         }
-    });
+        if state.wait_for_shutdown(Duration::from_millis(250)).await {
+            break;
+        }
+    }
 }
 
 async fn translate(state: &AppState, id: &str) -> anyhow::Result<()> {

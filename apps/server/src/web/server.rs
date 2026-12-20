@@ -165,7 +165,6 @@ pub async fn start_server(
     crate::access::validate(host, state.password.as_deref(), allow_local_no_auth)?;
     let addr = SocketAddr::new(host.parse()?, port);
     cleanup_expired_oauth(&state, "startup");
-    spawn_oauth_cleanup_task(state.clone());
     let router = create_router(state);
 
     info!("Web server running at http://{}", addr);
@@ -187,13 +186,8 @@ fn cleanup_expired_oauth(state: &Arc<AppState>, reason: &str) {
     }
 }
 
-fn spawn_oauth_cleanup_task(state: Arc<AppState>) {
-    tokio::spawn(async move {
-        loop {
-            if state.wait_for_shutdown(OAUTH_CLEANUP_INTERVAL).await {
-                break;
-            }
-            cleanup_expired_oauth(&state, "periodic cleanup");
-        }
-    });
+pub(crate) async fn periodic_oauth_cleanup(state: Arc<AppState>) {
+    while !state.wait_for_shutdown(OAUTH_CLEANUP_INTERVAL).await {
+        cleanup_expired_oauth(&state, "periodic cleanup");
+    }
 }

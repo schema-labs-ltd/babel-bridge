@@ -146,7 +146,7 @@ pub(super) async fn test_push_device(
         Ok(device) => device,
         Err(reason) => return push_error(StatusCode::BAD_REQUEST, reason),
     };
-    match state.store.has_push_device(&device) {
+    match state.store.can_send_push(&device, None) {
         Ok(true) => {}
         Ok(false) => return push_error(StatusCode::CONFLICT, "push_not_registered"),
         Err(_) => return push_error(StatusCode::INTERNAL_SERVER_ERROR, "push_lookup_failed"),
@@ -199,6 +199,15 @@ pub(super) async fn send_test_push_notification(State(state): State<Arc<AppState
     let mut removed = 0;
     let mut failed = 0;
     for registration in devices {
+        match state.store.can_send_push(&registration.device, None) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(_) => {
+                failed += 1;
+                warn!("Failed to recheck APNs test destination");
+                continue;
+            }
+        }
         match client.send(&registration.device, &notification).await {
             Ok(ApnsSendOutcome::Delivered) => delivered += 1,
             Ok(ApnsSendOutcome::RemoveDevice | ApnsSendOutcome::RemoveDeviceForTopic) => {

@@ -2,20 +2,18 @@
 use crate::{bridge::BridgeCommand, web::AppState};
 use std::sync::Arc;
 
-pub fn start(state: Arc<AppState>) {
-    tokio::spawn(async move {
-        loop {
-            if let Err(error) = dispatch(&state).await {
-                tracing::warn!("Read receipt retry: {error}");
-            }
-            if state
-                .wait_for_shutdown(std::time::Duration::from_secs(2))
-                .await
-            {
-                break;
-            }
+pub async fn run(state: Arc<AppState>) {
+    while !*state.shutdown.borrow() {
+        if let Err(error) = dispatch(&state).await {
+            tracing::warn!("Read receipt retry: {error}");
         }
-    });
+        if state
+            .wait_for_shutdown(std::time::Duration::from_secs(2))
+            .await
+        {
+            break;
+        }
+    }
 }
 
 pub async fn dispatch(state: &AppState) -> anyhow::Result<()> {

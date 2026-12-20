@@ -401,6 +401,42 @@ async fn persisted_receipt_recovers_crash_before_message_and_http_commit() {
 }
 
 #[tokio::test]
+async fn shutdown_joins_workers_before_replacing_the_store() {
+    // A worker blocked on an external service must be cancelled. Querying
+    // from its destructor detects closing SQLite before cancellation finishes.
+    struct CheckOnDrop(MessageStore, Arc<AtomicBool>);
+    impl Drop for CheckOnDrop {
+        fn drop(&mut self) {
+            self.1
+                .store(self.0.get_contact("probe").is_ok(), Ordering::SeqCst);
+        }
+    }
+
+    let (state, dir) = test_state(None);
+    let mut workers = crate::web_mode::start_workers(&state).unwrap();
+    let stopped = Arc::new(AtomicBool::new(false));
+    let check = CheckOnDrop(state.store.clone(), stopped.clone());
+    workers.spawn(async move {
+        let _check = check;
+        std::future::pending::<()>().await;
+    });
+    let status = crate::web_mode::shutdown_web(&state, workers, None, None, None).await;
+    assert!(matches!(
+        status,
+        crate::shutdown::ShutdownStatus::Complete { .. }
+    ));
+    assert!(
+        stopped.load(Ordering::SeqCst),
+        "store closed before the worker stopped"
+    );
+    assert!(
+        state.store.get_contact("probe").is_err(),
+        "store still open"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
 async fn incoming_translation_does_not_block_persistence_or_send_confirmations() {
     let entered = Arc::new(tokio::sync::Notify::new());
     let entered_handler = entered.clone();
@@ -442,7 +478,7 @@ async fn incoming_translation_does_not_block_persistence_or_send_confirmations()
             },
         )
         .unwrap();
-    crate::incoming::start(state.clone()).unwrap();
+    let workers = crate::web_mode::start_workers(&state).unwrap();
     let event:crate::bridge::BridgeEvent=serde_json::from_value(serde_json::json!({"type":"message","id":"incoming-one","timestamp":1700000000,"from":{"jid":"123@s.whatsapp.net","phone":"123"},"chat":{"type":"private","jid":"123@s.whatsapp.net"},"content":{"type":"text","body":"Hola"},"is_from_me":false,"is_forwarded":false})).unwrap();
     tokio::time::timeout(
         Duration::from_millis(100),
@@ -498,6 +534,25 @@ async fn incoming_translation_does_not_block_persistence_or_send_confirmations()
             .unread_count,
         1
     );
+    // Shut down while the provider is still busy. A detached worker can
+    // otherwise outlive the real database and use its empty replacement.
+    let status = crate::web_mode::shutdown_web(&state, workers, None, None, None).await;
+    assert!(matches!(
+        status,
+        crate::shutdown::ShutdownStatus::Complete { .. }
+    ));
+    assert_eq!(
+        Arc::strong_count(&state),
+        1,
+        "a worker still owns the store"
+    );
     server.abort();
-    let _ = std::fs::remove_dir_all(dir);
+    let reopened = MessageStore::new(&dir).unwrap();
+    reopened.recover_translations().unwrap();
+    assert_eq!(
+        reopened.claim_translation().unwrap().as_deref(),
+        Some("incoming-one")
+    );
+    reopened.close().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -172,14 +172,14 @@ pub fn revision(message: &StoredMessage) -> i64 {
         .unwrap_or(0)
 }
 
-pub fn start(state: Arc<AppState>) {
+pub fn start(state: Arc<AppState>, workers: &mut tokio::task::JoinSet<()>) {
     if state.store.log_topic_queue_health().is_err() {
         tracing::warn!("Could not read topic queue health");
     }
     if state.translator().is_none() {
         return;
     }
-    tokio::spawn(async move {
+    workers.spawn(async move {
         loop {
             // Also batches bursts of messages into a single request.
             if state.wait_for_shutdown(Duration::from_secs(5)).await {
