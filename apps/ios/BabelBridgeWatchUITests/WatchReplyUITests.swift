@@ -36,7 +36,7 @@ final class WatchReplyUITests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(heading.wait(for: \.exists, toEqual: false, timeout: 10))
         let older = app.buttons["watch-message-one"]
-        XCTAssertTrue(positionForInteraction(older, in: app))
+        XCTAssertTrue(positionForInteraction(older, in: app, swipe: true))
         older.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: older.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)))
         let reply = app.buttons["Reply"]
@@ -80,22 +80,29 @@ final class WatchReplyUITests: XCTestCase {
     // immediately. Move its centre into view first. A tall message need
     // not fit in its entirety for the horizontal swipe to work.
     @MainActor
-    private func positionForInteraction(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+    private func positionForInteraction(_ element: XCUIElement, in app: XCUIApplication, swipe: Bool = false) -> Bool {
         let bounds = app.frame
-        let target = bounds.insetBy(dx: 8, dy: bounds.height * 0.17)
+        // Keep the swipe's exact midpoint below the navigation bar. A tap
+        // can also use a visible edge control's own activation point.
+        let target = bounds.insetBy(dx: 8, dy: bounds.height * 0.21).offsetBy(dx: 0, dy: bounds.height * 0.05)
         var previous: CGRect?
         var drags = 0
         let deadline = Date().addingTimeInterval(60)
         while Date() < deadline {
             let frame = element.exists ? element.frame : nil
-            if let frame, !frame.isEmpty,
-               bounds.contains(frame) || target.contains(CGPoint(x: frame.midX, y: frame.midY)) {
-                if let previous, abs(previous.midY - frame.midY) < 1 {
-                    return element.wait(for: \.isHittable, toEqual: true, timeout: 10)
+            if let frame, !frame.isEmpty {
+                let centered = target.contains(CGPoint(x: frame.midX, y: frame.midY))
+                if centered || (!swipe && bounds.contains(frame)) {
+                    guard let last = previous, abs(last.midY - frame.midY) < 1 else {
+                        previous = frame
+                        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                        continue
+                    }
+                    if centered {
+                        return element.wait(for: \.isHittable, toEqual: true, timeout: 10)
+                    }
+                    if element.isHittable { return true }
                 }
-                previous = frame
-                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-                continue
             }
             guard drags < 12 else { return false }
             drags += 1
