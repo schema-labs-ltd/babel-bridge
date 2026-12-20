@@ -188,7 +188,7 @@ async fn push_failures_never_log_provider_text_or_device_identifiers() {
             move || LogCapture(buf.clone())
         })
         .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::log_privacy::capture_on_this_thread(subscriber);
     let message = feed_test_message("incoming", "group@example.test", 1);
     state.send_push_notification(&message).await;
     let response = send_test_push_notification(State(state)).await;
