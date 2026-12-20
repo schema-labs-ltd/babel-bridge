@@ -21,6 +21,35 @@ export async function verifyTranslationBatch(page: Page) {
     (url) => url.pathname === "/api/messages/" + encoded,
     (route) => route.fulfill({ json: { messages: rows, hasMore: false } }),
   );
+  // These messages exist only in this fixture. Leave every other read
+  // request to the real server and the normal HTTP error guard.
+  const readUrl = new URL("/api/contacts/" + encoded + "/read", page.url());
+  const incoming = new Set(rows.map((row) => row.id));
+  const acknowledged = new Set<string>();
+  await page.route(
+    (url) => url.href === readUrl.href,
+    async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST") return route.fallback();
+      let receipt: { messageIds?: unknown } | null;
+      try {
+        receipt = request.postDataJSON();
+      } catch {
+        return route.fallback();
+      }
+      const ids = receipt?.messageIds;
+      if (
+        !receipt ||
+        Object.keys(receipt).length !== 1 ||
+        !Array.isArray(ids) ||
+        !ids.length ||
+        !ids.every((id) => incoming.has(id))
+      )
+        return route.fallback();
+      await route.fulfill({ json: { success: true, unreadCount: 0 } });
+      for (const id of ids) acknowledged.add(id);
+    },
+  );
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
   const requests: string[] = [];
@@ -46,6 +75,9 @@ export async function verifyTranslationBatch(page: Page) {
   );
   await openChat(page, contactId);
   await settings;
+  await expect
+    .poll(() => [...acknowledged].sort())
+    .toEqual([...incoming].sort());
   const panel = page.locator("#translation-progress");
   const action = page.locator("#translation-action");
   const run = async (n: number) => {
