@@ -5,9 +5,13 @@ import {
   type Request,
 } from "@playwright/test";
 
+import { setTimeout as delay } from "node:timers/promises";
+import { isSignIn, signInSchedule } from "./sign-in-schedule.ts";
 import { errorGuard } from "./error-guard.ts";
 
 export { expect };
+
+const signIns = signInSchedule();
 
 // The canned chats apps/wa-bridge/fake.go serves.
 export const FAKE = {
@@ -65,6 +69,7 @@ export const test = base.extend<{ guard: Guard }>({
         }
       });
       page.on("response", (response) => {
+        if (isSignIn(response, origin)) signIns.record();
         const url = new URL(response.url());
         if (url.origin === origin && response.status() >= 400) {
           const method = response.request().method();
@@ -93,7 +98,15 @@ export const test = base.extend<{ guard: Guard }>({
 export async function signIn(page: Page, password = PASSWORD) {
   await expect(page.locator("#password-overlay")).toBeVisible();
   await page.locator("#password-input").fill(password);
-  await page.locator("#password-submit").click();
+  await signIns.waitForTurn(async (ms) => {
+    test.setTimeout(test.info().timeout + ms);
+    await delay(ms);
+  });
+  const origin = new URL(page.url()).origin;
+  await Promise.all([
+    page.waitForResponse((response) => isSignIn(response, origin)),
+    page.locator("#password-submit").click(),
+  ]);
 }
 
 export async function openApp(page: Page) {
