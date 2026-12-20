@@ -22,20 +22,24 @@ import {
   appendFileSync,
   mkdirSync,
   readFileSync,
-  rmSync,
+  mkdtempSync,
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { step, until } from "./lib/client.mjs";
 import * as container from "./lib/docker.mjs";
-import { checkLogs, redactEvidence, redactText } from "./lib/evidence.mjs";
+import { checkLogs, redactText } from "./lib/evidence.mjs";
 import { FAKE } from "./lib/journeys.mjs";
-import { authorize, McpSession, rpc } from "./lib/mcp.mjs";
+import {
+  authorize,
+  McpSession,
+  rpc,
+  localFetch,
+  readJson,
+} from "./lib/mcp.mjs";
 import { freePort, runPlaywright } from "./lib/playwright.mjs";
 
 const ROOT = new URL("../../", import.meta.url);
-const RESOURCE = "ui://whatsapp-translator/chats";
 // Tools the send scope adds; translate_message needs read and send.
 const SEND_TOOLS = [
   "mark_conversation_read",
@@ -45,24 +49,32 @@ const SEND_TOOLS = [
   "translate_message",
 ];
 
-// Every tool the server dispatches, read from its source, so a tool that
-// stops being listed (or a new one that is never listed) fails the check.
-export function dispatchedTools(source) {
-  return [...source.matchAll(/"([a-z_]+)" => self\.handle_/g)]
-    .map((match) => match[1])
-    .sort();
-}
+// The public contract from tool_definitions.rs. Pin names independently
+// of implementation details like how the Rust handler dispatches each tool.
+const READ_TOOLS = [
+  "get_status",
+  "list_contacts",
+  "open_chat",
+  "open_chats",
+  "prepare_message",
+  "read_messages",
+  "read_unified_messages",
+  "search_contacts",
+  "search_messages",
+];
 
-const evidence = resolve(
+const root = resolve(
   process.env.VERIFY_EVIDENCE_DIR ?? "output/verify/web-extension",
 );
-
+mkdirSync(root, { recursive: true });
+const evidence = mkdtempSync(join(root, "run-"));
 const password = randomBytes(24).toString("base64url");
+const rejectedPassword = randomBytes(24).toString("base64url");
 const tokens = new Set();
-const secrets = () => [password, ...tokens, ...FAKE.phones];
-const redact = (text) => redactText(text, [password, ...tokens]);
+const secrets = () => [password, rejectedPassword, ...tokens];
+const redact = (text) => redactText(text, secrets());
 const log = (line) => {
-  const text = redactText(line, secrets());
+  const text = redact(line);
   console.log(text);
   appendFileSync(join(evidence, "steps.log"), `${text}\n`);
 };
@@ -106,27 +118,27 @@ async function main() {
   );
 
   await step("OAuth discovery points at this server", log, async () => {
-    const server = await fetch(
-      `${base}/.well-known/oauth-authorization-server`,
-    ).then((response) => response.json());
-    const resource = await fetch(
-      `${base}/.well-known/oauth-protected-resource`,
-    ).then((response) => response.json());
-    if (server.issuer !== base) throw new Error(`issuer is ${server.issuer}`);
-    for (const key of [
-      "authorization_endpoint",
-      "token_endpoint",
-      "registration_endpoint",
-    ]) {
-      if (!server[key]?.startsWith(`${base}/`)) {
-        throw new Error(`${key} is ${server[key]}`);
-      }
+    const discover = async (path) => {
+      const response = await localFetch(`${base}/.well-known/${path}`);
+      if (!response.ok) throw new Error(`${path} returned ${response.status}`);
+      return readJson(response);
+    };
+    const server = await discover("oauth-authorization-server");
+    const resource = await discover("oauth-protected-resource");
+    if (server.issuer !== base) throw new Error("wrong issuer");
+    for (const [key, path] of Object.entries({
+      authorization_endpoint: "authorize",
+      token_endpoint: "token",
+      registration_endpoint: "register",
+    })) {
+      if (server[key] !== `${base}/oauth/${path}`)
+        throw new Error(`incorrect ${key}`);
     }
     if (!server.code_challenge_methods_supported?.includes("S256")) {
       throw new Error("PKCE S256 is not offered");
     }
     if (resource.resource !== `${base}/mcp`) {
-      throw new Error(`resource is ${resource.resource}`);
+      throw new Error("unexpected resource URL");
     }
     if (!resource.authorization_servers?.includes(base)) {
       throw new Error("the resource names another authorization server");
@@ -137,19 +149,22 @@ async function main() {
     const reply = await rpc(base, null, "tools/list");
     const challenge = reply.response.headers.get("www-authenticate") ?? "";
     if (reply.status !== 401) throw new Error(`status ${reply.status}`);
-    if (!challenge.includes("/.well-known/oauth-protected-resource")) {
-      throw new Error(`WWW-Authenticate is "${challenge}"`);
+    if (
+      challenge !==
+      `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="whatsapp.read"`
+    ) {
+      throw new Error("unexpected Bearer challenge in WWW-Authenticate");
     }
   });
 
   await step("a wrong password authorises nothing", log, async () => {
     const result = await authorize(base, {
-      password: `wrong-${randomBytes(6).toString("hex")}`,
+      password: rejectedPassword,
       scope: "whatsapp.read",
     });
     if (result.params.get("code")) throw new Error("a code was issued");
     if (result.params.get("error") !== "access_denied") {
-      throw new Error(`error is ${result.params.get("error")}`);
+      throw new Error("the password refusal was not access_denied");
     }
   });
 
@@ -159,7 +174,12 @@ async function main() {
       scope: "whatsapp.read",
       verifier: randomBytes(32).toString("base64url"),
     });
-    if (result.status !== 400 || result.token.access_token) {
+    if (
+      result.status !== 400 ||
+      result.token.error !== "invalid_grant" ||
+      result.token.access_token ||
+      result.token.refresh_token
+    ) {
       throw new Error(`the token endpoint returned ${result.status}`);
     }
   });
@@ -173,26 +193,20 @@ async function main() {
         throw new Error(`the token endpoint returned ${result.status}`);
       }
       if (result.token.scope !== "whatsapp.read whatsapp.send") {
-        throw new Error(`scope is ${result.token.scope}`);
+        throw new Error("incorrect read and send scope");
       }
       if (!result.token.refresh_token) throw new Error("no refresh token");
       return { ...result.token, clientId: result.clientId };
     },
   );
   const mcp = new McpSession(base, full.access_token);
-  let readOnlyToken;
 
   await step(
     "tools/list returns every tool the server handles",
     log,
     async () => {
       await mcp.initialize();
-      const source = readFileSync(
-        new URL("apps/server/src/mcp/server_handler.rs", ROOT),
-        "utf8",
-      );
-      const expected = dispatchedTools(source);
-      if (expected.length < 10) throw new Error("could not read the tool list");
+      const expected = [...READ_TOOLS, ...SEND_TOOLS].sort();
       const { tools } = await mcp.request("tools/list");
       const listed = tools.map((tool) => tool.name).sort();
       if (listed.join() !== expected.join()) {
@@ -202,55 +216,63 @@ async function main() {
     },
   );
 
-  await step("a read-only token lists and runs no send tool", log, async () => {
-    const result = await signIn(base, "whatsapp.read");
-    if (result.status !== 200 || result.token.scope !== "whatsapp.read") {
-      throw new Error(`got ${result.status} with scope ${result.token?.scope}`);
-    }
-    const readOnly = new McpSession(base, result.token.access_token);
-    const { tools } = await readOnly.request("tools/list");
-    const leaked = tools.filter((tool) => SEND_TOOLS.includes(tool.name));
-    if (leaked.length > 0) {
-      throw new Error(`listed ${leaked.map((tool) => tool.name)}`);
-    }
-    // A real preparation, so only the scope check can refuse the send.
-    const prepared = await readOnly.call("prepare_message", {
-      contact_id: FAKE.lucia,
-      text: `verify ${randomBytes(4).toString("hex")}: read-only`,
-    });
-    const attempt = await rpc(base, result.token.access_token, "tools/call", {
-      name: "send_message",
-      arguments: {
-        preparation_token: prepared.preparationToken,
-        idempotency_key: `verify-ro-${randomBytes(8).toString("hex")}`,
-      },
-    });
-    const refusal = attempt.error?.message ?? "";
-    if (!refusal.includes("does not include whatsapp.send")) {
-      throw new Error(
-        `send_message with a read-only token was not refused for its scope: ${refusal || "it ran"}`,
-      );
-    }
-    readOnlyToken = result.token.access_token;
-  });
+  const limited = await step(
+    "a read-only token lists and runs no send tool",
+    log,
+    async () => {
+      const result = await signIn(base, "whatsapp.read");
+      if (
+        result.status !== 200 ||
+        !result.token.access_token ||
+        result.token.scope !== "whatsapp.read"
+      ) {
+        throw new Error(
+          `expected a read-only token, got HTTP ${result.status}`,
+        );
+      }
+      const readOnly = new McpSession(base, result.token.access_token);
+      await readOnly.initialize();
+      const { tools } = await readOnly.request("tools/list");
+      const names = tools.map((tool) => tool.name).sort();
+      if (names.join() !== READ_TOOLS.join())
+        throw new Error("incorrect read-only tool list");
+      // A real preparation, so only the scope check can refuse the send.
+      const prepared = await readOnly.call("prepare_message", {
+        contact_id: FAKE.lucia,
+        text: `verify ${randomBytes(4).toString("hex")}: read-only`,
+      });
+      tokens.add(prepared.preparationToken);
+      const attempt = await rpc(base, result.token.access_token, "tools/call", {
+        name: "send_message",
+        arguments: {
+          preparation_token: prepared.preparationToken,
+          idempotency_key: `verify-ro-${randomBytes(8).toString("hex")}`,
+        },
+      });
+      const refusal = attempt.error?.message ?? "";
+      if (!refusal.includes("does not include whatsapp.send")) {
+        throw new Error(
+          "send_message with a read-only token was not refused for its scope",
+        );
+      }
+      if (!result.token.refresh_token)
+        throw new Error("no read-only refresh token");
+      return { ...result.token, clientId: result.clientId };
+    },
+  );
 
   await step(
     "the UI resource is byte-identical to a fresh build of src/",
     log,
     async () => {
-      const { contents } = await mcp.request("resources/read", {
-        uri: RESOURCE,
-      });
+      const app = await mcp.chatApp();
       const committed = readFileSync(
         new URL("libs/web-extension/dist/chats.html", ROOT),
         "utf8",
       );
-      if (contents.length !== 1 || contents[0].uri !== RESOURCE) {
-        throw new Error("unexpected resource contents");
-      }
-      if (contents[0].text !== committed) {
+      if (app !== committed) {
         throw new Error(
-          `served ${contents[0].text.length} characters, committed ${committed.length}`,
+          `served ${app.length} characters, committed ${committed.length}`,
         );
       }
       // The committed bundle must also be what src/ builds to today, so an
@@ -282,6 +304,7 @@ async function main() {
       contact_id: FAKE.lucia,
       text,
     });
+    tokens.add(prepared.preparationToken);
     const sent = await mcp.call("send_message", {
       preparation_token: prepared.preparationToken,
       idempotency_key: `verify-${randomBytes(8).toString("hex")}`,
@@ -299,77 +322,98 @@ async function main() {
     });
   });
 
-  const output = join(evidence, "playwright");
-  try {
-    await step(
-      "the served app's chats and feed journeys pass on the real /mcp",
-      log,
-      () =>
-        runPlaywright({
-          config: "libs/web-extension/verify/verify.config.ts",
-          env: {
-            VERIFY_MCP_URL: base,
-            VERIFY_MCP_TOKEN: full.access_token,
-            VERIFY_MCP_OUTPUT: output,
-          },
-          log,
-        }),
-    );
-  } finally {
-    await secure(output);
-  }
+  await step(
+    "the served app's chats and feed journeys pass on the real /mcp",
+    log,
+    () =>
+      runPlaywright({
+        config: "libs/web-extension/verify/verify.config.ts",
+        env: {
+          VERIFY_MCP_URL: base,
+          VERIFY_MCP_TOKEN: full.access_token,
+          VERIFY_MCP_READ_TOKEN: limited.access_token,
+        },
+        destination: join(evidence, "playwright"),
+        outputVariable: "VERIFY_MCP_OUTPUT",
+        secrets: secrets(),
+        log,
+      }),
+  );
 
   // A refresh grant, as a host makes when its access token expires.
-  const refresh = (token) =>
-    fetch(`${base}/oauth/token`, {
+  const refresh = (clientId, token) =>
+    localFetch(`${base}/oauth/token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "refresh_token",
         refresh_token: token,
-        client_id: full.clientId,
+        client_id: clientId,
         resource: `${base}/mcp`,
       }),
     });
 
   await step("revoking every OAuth client locks /mcp out", log, async () => {
-    // First show the refresh grant works, so its refusal below means revoked.
-    const renewed = await refresh(full.refresh_token);
-    const fresh = await renewed.json();
-    if (fresh.access_token) tokens.add(fresh.access_token);
-    if (fresh.refresh_token) tokens.add(fresh.refresh_token);
-    if (renewed.status !== 200 || !fresh.access_token) {
-      throw new Error(`the refresh grant returned ${renewed.status}`);
+    // Both clients must have working refresh grants before revocation.
+    const access = new Set();
+    const grants = new Map();
+    for (const grant of [full, limited]) {
+      const renewed = await refresh(grant.clientId, grant.refresh_token);
+      const fresh = await readJson(renewed);
+      if (fresh.access_token) tokens.add(fresh.access_token);
+      if (fresh.refresh_token) tokens.add(fresh.refresh_token);
+      if (
+        renewed.status !== 200 ||
+        !fresh.access_token ||
+        fresh.scope !== grant.scope
+      ) {
+        throw new Error(`bad refresh response (HTTP ${renewed.status})`);
+      }
+      await new McpSession(base, fresh.access_token).initialize();
+      access.add(grant.access_token);
+      access.add(fresh.access_token);
+      grants.set(
+        grant.clientId,
+        new Set([
+          fresh.refresh_token ?? grant.refresh_token,
+          grant.refresh_token,
+        ]),
+      );
     }
-    const session = await fetch(`${base}/api/auth`, {
+    const session = await localFetch(`${base}/api/auth`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ password }),
-    }).then((response) => response.json());
+    }).then(readJson);
     if (!session.token) throw new Error("web sign-in failed");
     tokens.add(session.token);
-    const revoked = await fetch(`${base}/api/oauth/revoke-all`, {
+    const revoked = await localFetch(`${base}/api/oauth/revoke-all`, {
       method: "POST",
       headers: { authorization: `Bearer ${session.token}` },
     });
     if (!revoked.ok) throw new Error(`revoke-all returned ${revoked.status}`);
-    for (const [kind, token] of [
-      ["read and send", full.access_token],
-      ["refreshed", fresh.access_token],
-      ["read-only", readOnlyToken],
-    ]) {
+    for (const token of access) {
       const reply = await rpc(base, token, "tools/list");
       if (reply.status !== 401) {
-        throw new Error(`the revoked ${kind} token got ${reply.status}`);
+        throw new Error(`a revoked token got ${reply.status}`);
       }
     }
-    // A surviving refresh token would mint a new access token.
-    for (const token of [full.refresh_token, fresh.refresh_token]) {
-      if (!token) continue;
-      const again = await refresh(token);
-      const body = await again.json().catch(() => ({}));
-      if (body.access_token) tokens.add(body.access_token);
-      if (again.ok) throw new Error("a revoked refresh token was accepted");
+    // Check each client's current grant and, if rotated, its earlier grant.
+    for (const [clientId, refreshTokens] of grants) {
+      for (const token of refreshTokens) {
+        const again = await refresh(clientId, token);
+        const body = await readJson(again);
+        if (body.access_token) tokens.add(body.access_token);
+        if (body.refresh_token) tokens.add(body.refresh_token);
+        if (
+          again.status !== 400 ||
+          body.error !== "invalid_grant" ||
+          body.access_token ||
+          body.refresh_token
+        ) {
+          throw new Error("expected invalid_grant for a revoked refresh token");
+        }
+      }
     }
   });
 
@@ -384,67 +428,42 @@ async function main() {
   });
 }
 
-// Removes the password, every token and the fake phone numbers from the
-// evidence, inside trace zips too. Anything it cannot clean is deleted and
-// fails the run.
-async function secure(dir) {
-  try {
-    const leaks = await redactEvidence(dir, secrets());
-    if (leaks.length === 0) return;
-    for (const path of leaks) rmSync(path, { force: true });
-    log(`removed evidence that could not be cleaned: ${leaks.join(" ")}`);
-  } catch (error) {
-    rmSync(dir, { recursive: true, force: true });
-    mkdirSync(dir, { recursive: true });
-    log(`removed ${dir}: redaction failed (${error.message})`);
-  }
-  process.exitCode = 1;
-}
-
 let cleaning = false;
 async function cleanUp() {
   if (cleaning) return;
   cleaning = true;
   await container.remove(created).catch(() => {});
-  await secure(evidence);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  rmSync(evidence, { recursive: true, force: true });
-  mkdirSync(evidence, { recursive: true });
-  for (const signal of ["SIGINT", "SIGTERM"]) {
-    process.once(signal, async () => {
-      log(`web-extension:verify interrupted by ${signal}`);
-      try {
-        await cleanUp();
-      } finally {
-        process.exit(130);
-      }
-    });
-  }
-  const startedAt = Date.now();
-  try {
-    await main();
-  } catch (error) {
-    log(
-      `web-extension:verify FAILED at "${error.step ?? "setup"}": ${error.message}`,
-    );
-    for (const name of created.containers) {
-      await container
-        .logs(name)
-        .then((text) =>
-          writeFileSync(join(evidence, "server.log"), redact(text)),
-        )
-        .catch(() => {});
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, async () => {
+    log(`web-extension:verify interrupted by ${signal}`);
+    try {
+      await cleanUp();
+    } finally {
+      process.exit(130);
     }
-    process.exitCode = 1;
-  } finally {
-    await cleanUp();
+  });
+}
+const startedAt = Date.now();
+try {
+  await main();
+} catch (error) {
+  log(
+    `web-extension:verify FAILED at "${error.step ?? "setup"}": ${error.message}`,
+  );
+  for (const name of created.containers) {
+    await container
+      .logs(name)
+      .then((text) => writeFileSync(join(evidence, "server.log"), redact(text)))
+      .catch(() => {});
   }
-  // Only now, since securing the evidence can still fail the run.
-  if (!process.exitCode) {
-    log(
-      `web-extension:verify passed in ${Math.round((Date.now() - startedAt) / 1000)} s`,
-    );
-  }
+  process.exitCode = 1;
+} finally {
+  await cleanUp();
+}
+if (!process.exitCode) {
+  log(
+    `web-extension:verify passed in ${Math.round((Date.now() - startedAt) / 1000)} s`,
+  );
 }

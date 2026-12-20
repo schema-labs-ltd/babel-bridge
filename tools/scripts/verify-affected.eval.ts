@@ -15,7 +15,7 @@ const ALL = ["website", "server", "wa-bridge", "web", "web-extension"]
 
 // Keep this list independent of Nx discovery. Removing or renaming a target
 // must fail the check, even if Nx reports an empty affected set.
-const IMPLEMENTED: string[] = ["server", "wa-bridge", "web"];
+const IMPLEMENTED: string[] = ["server", "wa-bridge", "web", "web-extension"];
 
 const CASES = [
   {

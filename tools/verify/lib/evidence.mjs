@@ -20,7 +20,7 @@ const identifiers = [...FAKE.phones, FAKE.family.split("@")[0]];
 // Session tokens the server hands to a browser, as they appear in the
 // requests, responses and console lines a Playwright trace records.
 const TOKEN_PATTERN =
-  /(Bearer\s+|[?&](?:token|access_token|refresh_token)=|\\?"(?:token|access_token|refresh_token|preparation_token)\\?"\s*:\s*\\?")([A-Za-z0-9_~.%+/=-]{16,})/gi;
+  /(Bearer\s+|[?&](?:token|access_token|refresh_token)=|\\?"(?:token|access_token|refresh_token|preparation_?token)\\?"\s*:\s*\\?")([A-Za-z0-9_~.%+/=-]{16,})/gi;
 
 // Every token TOKEN_PATTERN finds in the text.
 export function tokensIn(text) {
