@@ -1,10 +1,50 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { redactor } from "../verify/lib/client.mjs";
-import { referencedAssets } from "../verify/lib/journeys.mjs";
+import { Client, redactor } from "../verify/lib/client.mjs";
+import {
+  checkAsset,
+  persistedJourney,
+  publicSurface,
+  referencedAssets,
+  shapesJourney,
+} from "../verify/lib/journeys.mjs";
 import { shapeProblems } from "../verify/lib/shape.mjs";
 
 // Unit tests for the helpers tools/verify uses to judge a live server.
+
+test("a broken health endpoint names the failing step and hides the body", async (t) => {
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: "private-details" }, { status: 500 }),
+  );
+  const log = [];
+  await assert.rejects(
+    publicSurface(new Client("http://localhost"), (line) => log.push(line)),
+    /health is ok: GET \/api\/health returned 500/,
+  );
+  assert.match(log.join("\n"), /✗ health is ok/);
+  assert.doesNotMatch(log.join("\n"), /private-details/);
+});
+
+test("a renamed status field fails live fixture verification", async () => {
+  const client = new Client("http://localhost");
+  client.seen.set("status", [
+    { isConnected: true, connection_state: "connected" },
+  ]);
+  await assert.rejects(
+    shapesJourney(client, () => {}),
+    /status.json .*connected: missing/,
+  );
+});
+
+test("an upgrade that loses the earlier sent message fails verification", async () => {
+  const client = {
+    json: async () => ({ json: { messages: [{ id: "other" }] } }),
+  };
+  await assert.rejects(
+    persistedJourney(client, () => {}, { messageId: "before" }),
+    /message before is gone/,
+  );
+});
 
 test("accepts live JSON with the fixture's keys and types", () => {
   const fixture = { ok: true, service: "x", nested: { n: 1 }, maybe: null };
@@ -50,8 +90,20 @@ test("matches each array item against any fixture item", () => {
   ];
   assert.deepEqual(shapeProblems(fixture, [{ type: "b", b: "y" }]), []);
   assert.deepEqual(shapeProblems(fixture, [{ type: "c" }]), [
-    "$[0].a: missing",
+    "$[0].type: missing or unknown",
   ]);
+});
+
+test("a live receipt cannot satisfy the heartbeat fixture", () => {
+  const events = [{ type: "heartbeat" }, { type: "receipt", status: "read" }];
+  assert.deepEqual(shapeProblems(events, [{ type: "receipt" }]), [
+    "$[0].status: missing",
+  ]);
+  assert.deepEqual(shapeProblems(events, [{ type: "heartbeat" }]), []);
+  assert.deepEqual(
+    shapeProblems(events, [{ type: "receipt", status: "sent" }]),
+    [],
+  );
 });
 
 test("lists the local assets index.html references", () => {
@@ -66,11 +118,45 @@ test("lists the local assets index.html references", () => {
   ]);
 });
 
+test("rejects empty scripts and HTML fallbacks even on HTTP 200", () => {
+  const response = (text, type) => ({
+    status: 200,
+    headers: new Headers({ "content-type": type }),
+    text,
+  });
+  checkAsset("/a.js", response("run()", "text/javascript; charset=utf-8"));
+  assert.throws(
+    () => checkAsset("/a.js", response("", "text/javascript")),
+    /empty/,
+  );
+  assert.throws(
+    () => checkAsset("/a.css", response("<html>", "text/html")),
+    /content type/,
+  );
+});
+
+test("redacts rejected sign-in credentials and unexpected tokens", async (t) => {
+  const secrets = new Set();
+  const client = new Client("http://localhost", secrets);
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json(
+      { success: false, token: "unexpected-token" },
+      { status: 401 },
+    ),
+  );
+  await assert.rejects(client.signIn("rejected-password"), /401/);
+  assert.equal(client.token, null);
+  assert.equal(
+    redactor(() => secrets)("rejected-password unexpected-token"),
+    "[verify-secret] [verify-secret]",
+  );
+});
+
 test("redacts every secret from logged text", () => {
   const secrets = ["s3cret-password", "token-123456"];
   const redact = redactor(() => [...secrets, "", "short"]);
   assert.equal(
     redact("pw=s3cret-password t=token-123456 short"),
-    "pw=[verify-secret] t=[verify-secret] short",
+    "pw=[verify-secret] t=[verify-secret] [verify-secret]",
   );
 });
