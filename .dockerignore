@@ -24,6 +24,7 @@ Thumbs.db
 # Local configuration
 .env
 .env.local
+**/*.p8
 
 # Build artifacts
 /dist/

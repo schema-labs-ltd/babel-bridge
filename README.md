@@ -210,6 +210,10 @@ One-time setup:
    values. Set all four before restarting. A partial configuration can prevent
    startup. To leave push off, leave all four as `unset`.
 
+   To initialise push on the existing deployment, use the
+   [local APNs setup command](apps/aws/APNS.md). It checks the AWS account,
+   reads the app identity from XcodeGen and fills only `unset` parameters.
+
 4. **Run the `Deploy` workflow** (it also runs by itself after each Terraform apply). It builds the image and starts the server; the `public_url` is in the Terraform run's log and in SSM at `/babel-bridge/production/deploy/public-url`.
    The restart step reports whether the container has the four push settings
    and whether the topic matches the shipped app. A healthy server can run
