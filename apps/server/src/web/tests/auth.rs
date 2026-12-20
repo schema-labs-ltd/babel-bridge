@@ -91,10 +91,10 @@ async fn authenticated_push_device_registration_is_persisted() {
         .expect("response");
 
     assert_eq!(response.status(), StatusCode::OK);
-    let devices = state.store.list_push_devices().expect("push devices");
+    let devices = state.store.list_push_registrations().expect("push devices");
     assert_eq!(devices.len(), 1);
-    assert_eq!(devices[0].installation_id, "installation-1");
-    assert_eq!(devices[0].environment, "sandbox");
+    assert_eq!(devices[0].device.installation_id, "installation-1");
+    assert_eq!(devices[0].device.environment, "sandbox");
 
     let _ = std::fs::remove_dir_all(data_dir);
 }

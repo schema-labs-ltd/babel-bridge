@@ -46,13 +46,10 @@ impl AppState {
             None
         };
         if !should_send_push_notification(message, reaction_target.as_ref()) {
-            tracing::debug!(
-                "Skipping reaction push because its target was not sent by the user: {}",
-                message.id
-            );
+            tracing::debug!("Skipping reaction push because its target was not sent by the user");
             return;
         }
-        let devices = match self.store.list_push_devices() {
+        let devices = match self.store.list_push_registrations() {
             Ok(devices) => devices,
             Err(error) => {
                 error!("Failed to load APNs devices: {}", error);
@@ -109,18 +106,16 @@ impl AppState {
                     crate::message_tones::MessageTone::Silent
                 }),
         );
-        for device in devices {
-            match client.send(&device, &notification).await {
+        for registration in devices {
+            match client.send(&registration.device, &notification).await {
                 Ok(ApnsSendOutcome::Delivered) => {}
                 Ok(ApnsSendOutcome::RemoveDevice) => {
-                    if let Err(error) = self.store.delete_push_device(&device.token) {
+                    if let Err(error) = self.store.remove_rejected_registration(&registration) {
                         warn!("Failed to remove stale APNs token: {}", error);
                     }
                 }
-                Err(error) => warn!(
-                    "Failed to send APNs notification to installation {}: {}",
-                    device.installation_id, error
-                ),
+                // Provider errors can contain tokens, URLs or arbitrary text.
+                Err(_) => warn!("Failed to send APNs notification"),
             }
         }
     }
