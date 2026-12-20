@@ -1,10 +1,6 @@
-// Viewport, sign-in, WebSocket connection, live status and QR linking.
+// Viewport, WebSocket connection, live status and QR linking.
 
-import {
-  createReliableFetch,
-  reconnectDelay,
-  mergeMessageUpdate,
-} from '../send-recovery.js';
+import { reconnectDelay, mergeMessageUpdate } from '../send-recovery.js';
 import { calculateViewportLayout } from '../viewport.js?v=20260616-reactions-ui';
 
 export const connectionMethods = {
@@ -57,119 +53,6 @@ export const connectionMethods = {
     window.addEventListener('pageshow', updateViewportHeight);
   },
 
-  async checkAuth() {
-    try {
-      const response = await fetch('/api/auth/check');
-      const data = await response.json();
-      return data.required;
-    } catch (err) {
-      console.error('Failed to check auth:', err);
-      return false;
-    }
-  },
-
-  async verifyToken() {
-    try {
-      // Try to make an authenticated request to verify token is valid
-      const response = await this.apiFetch('/api/status', {
-        headers: this.getAuthHeaders(),
-      });
-      return response.ok;
-    } catch (err) {
-      return false;
-    }
-  },
-
-  showPasswordOverlay() {
-    document.getElementById('password-overlay')?.classList.remove('hidden');
-    document.getElementById('connecting-overlay')?.classList.add('hidden');
-    document.getElementById('password-input')?.focus();
-  },
-
-  bindPasswordEvents() {
-    const form = document.getElementById('password-form');
-    const input = document.getElementById('password-input');
-    const error = document.getElementById('password-error');
-
-    form?.addEventListener('submit', (event) => {
-      event.preventDefault();
-      this.handleLogin();
-    });
-
-    input?.addEventListener('input', () => {
-      error?.classList.add('hidden');
-    });
-  },
-
-  async handleLogin() {
-    const input = document.getElementById('password-input');
-    const submit = document.getElementById('password-submit');
-    const error = document.getElementById('password-error');
-
-    const password = input?.value;
-    if (!password) return;
-
-    submit.disabled = true;
-    error?.classList.add('hidden');
-
-    try {
-      const response = await fetch('/api/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        this.authExpired = false;
-        // Store token
-        if (result.token) {
-          this.authToken = result.token;
-          localStorage.setItem('wa_auth_token', result.token);
-        }
-
-        // Clear password input
-        if (input) input.value = '';
-
-        // Start the app
-        this.startApp();
-      } else {
-        if (error) error.textContent = result.error || 'Unable to sign in.';
-        error?.classList.remove('hidden');
-        input?.focus();
-        input?.select();
-      }
-    } catch (err) {
-      console.error('Login failed:', err);
-      error?.classList.remove('hidden');
-    } finally {
-      submit.disabled = false;
-    }
-  },
-
-  // Get auth headers for API requests
-  getAuthHeaders(baseHeaders = {}) {
-    const headers = { ...baseHeaders };
-    if (this.authToken) {
-      headers['Authorization'] = `Bearer ${this.authToken}`;
-    }
-    return headers;
-  },
-
-  async apiFetch(url, options = {}) {
-    this.reliableFetch ||= createReliableFetch();
-    const response = await this.reliableFetch(url, {
-      ...options,
-      headers: this.getAuthHeaders(options.headers || {}),
-    });
-    if (response.status === 401) {
-      this.authExpired = true;
-      this.showPasswordOverlay();
-    }
-    return response;
-  },
-
   // Handle logout
   async handleLogout() {
     const confirmed = confirm(
@@ -192,7 +75,9 @@ export const connectionMethods = {
       const result = await response.json();
 
       if (result.success) {
+        this.viewedMessageTracker?.setPaused(true);
         clearInterval(this.viewedMessagesTimer);
+        this.viewedMessagesTimer = null;
         localStorage.removeItem('wa_pending_viewed_messages_v1');
         this.viewedMessageTracker = null;
         // Clear local storage
@@ -566,6 +451,8 @@ export const connectionMethods = {
   // Handle connected state
   handleConnected(data) {
     this.connectionRevision = (this.connectionRevision || 0) + 1;
+    // A password-free server may relink without a sign-in in between.
+    this.startViewedMessageTracking();
     this.connectionState = 'connected';
     this.connected = true;
     this.qrData = null;

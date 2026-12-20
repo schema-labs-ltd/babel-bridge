@@ -11,9 +11,10 @@ import { composerAssistMethods } from './app/composer-assist.js?v=20261103-camer
 import { inboxMethods } from './app/inbox.js?v=20261103-web-conversation';
 import { commandPaletteMethods } from './app/command-palette.js';
 import { workspacePanelMethods } from './app/workspace-panel.js';
-import { connectionMethods } from './app/connection.js?v=20261103-web-conversation';
+import { sessionMethods } from './app/session.js';
+import { connectionMethods } from './app/connection.js?v=20261220-session';
 import { liveMessagesMethods } from './app/live-messages.js';
-import { contactsMethods } from './app/contacts.js?v=20261103-web-conversation';
+import { contactsMethods } from './app/contacts.js?v=20261220-session';
 import { conversationMethods } from './app/conversation.js';
 import { messageRenderMethods } from './app/message-render.js?v=20261103-web-conversation';
 import { messageContentMethods } from './app/message-content.js';
@@ -21,7 +22,7 @@ import { conversationToolsMethods } from './app/conversation-tools.js';
 import { sendingMethods } from './app/sending.js?v=20261103-camera';
 import { translationMethods } from './app/translation.js';
 import { repliesAiMethods } from './app/replies-ai.js';
-import { eventsMethods } from './app/events.js?v=20261103-web-conversation';
+import { eventsMethods } from './app/events.js?v=20261220-session';
 import { menuEventsMethods } from './app/menu-events.js';
 import { formattingMethods } from './app/formatting.js?v=20261103-web-conversation';
 import { messageMediaMethods } from './app/message-media.js';
@@ -803,50 +804,6 @@ class WhatsAppClient {
     this.applyAppearanceTheme();
     this.init();
   }
-
-  async init() {
-    // Check if authentication is required
-    const authRequired = await this.checkAuth();
-
-    if (authRequired && !this.authToken) {
-      this.showPasswordOverlay();
-      this.bindPasswordEvents();
-      return;
-    }
-
-    // If we have a token, verify it's still valid
-    if (authRequired && this.authToken) {
-      const valid = await this.verifyToken();
-      if (!valid) {
-        this.authToken = null;
-        localStorage.removeItem('wa_auth_token');
-        this.showPasswordOverlay();
-        this.bindPasswordEvents();
-        return;
-      }
-    }
-
-    // Auth passed, continue with normal initialization
-    this.startApp();
-  }
-
-  startApp() {
-    document.getElementById('password-overlay')?.classList.add('hidden');
-    this.connectWebSocket();
-    this.bindEvents();
-    this.updateInputPlaceholder();
-    this.setupVisualViewport();
-    this.updateNotificationPrompt();
-    this.setupNotificationPermissionRequest();
-    this.renderQuickReplies();
-    this.updateConversationMenuUI();
-    this.updateStarredToggleUI();
-    this.updateChatSearchUI();
-    this.syncInboxControls();
-    this.syncAppearanceControls();
-    this.updateWorkspaceUI();
-    this.renderVisitorDashboard();
-  }
 }
 
 // Methods live in ./app/*.js by area. Install them as non-enumerable
@@ -857,6 +814,7 @@ for (const methods of [
   inboxMethods,
   commandPaletteMethods,
   workspacePanelMethods,
+  sessionMethods,
   connectionMethods,
   liveMessagesMethods,
   contactsMethods,

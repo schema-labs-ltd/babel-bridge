@@ -65,12 +65,15 @@ export async function buildImage({ tag, ref, log }) {
 // Use the AWS launcher settings, including --init and WA_PORT, with sign-in,
 // a volume on /data, and the fake bridge and AI at the external boundary.
 // The health check command is the image's own; only its interval is shortened.
+// `port` fixes the host port, so the address survives a `docker restart`;
+// otherwise Docker picks a free one.
 export async function startContainer({
   name,
   image,
   volume,
   password,
   env = {},
+  port: hostPort,
 }) {
   const vars = {
     WA_PORT: "3317",
@@ -85,7 +88,7 @@ export async function startContainer({
     "--volume",
     `${volume}:/data`,
     "--publish",
-    `127.0.0.1::${vars.WA_PORT}`,
+    `127.0.0.1:${hostPort ?? ""}:${vars.WA_PORT}`,
     "--health-interval",
     "2s",
     image,

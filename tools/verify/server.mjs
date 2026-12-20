@@ -19,12 +19,12 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Client, redactor, SECRET_MARK, step, until } from "./lib/client.mjs";
+import { Client, step, until } from "./lib/client.mjs";
+import { checkLogs, redactText } from "./lib/evidence.mjs";
 import * as container from "./lib/docker.mjs";
 import {
   connectedJourney,
   diagnosticsJourney,
-  FAKE,
   persistedJourney,
   publicSurface,
   sendJourney,
@@ -40,8 +40,8 @@ const stepLog = join(evidence, "steps.log");
 writeFileSync(stepLog, "");
 
 const password = randomBytes(24).toString("base64url");
-const secrets = new Set([password, ...FAKE.phones, FAKE.family.split("@")[0]]);
-const redact = redactor(() => secrets);
+const secrets = new Set([password]);
+const redact = (text) => redactText(text, secrets);
 const log = (line) => {
   const text = redact(line);
   console.log(text);
@@ -72,19 +72,6 @@ async function saveLogs(label, name) {
   const text = redact(await container.logs(name));
   writeFileSync(join(evidence, `${label}.log`), text);
   return text;
-}
-
-// Container logs must not report errors or panics, or print a fake phone
-// number in plain text (log_privacy masks them), the password or a token.
-function checkLogs(text) {
-  const problems = [];
-  if (/\bERROR\b/.test(text)) problems.push("an ERROR line");
-  if (/panicked|\bpanic:/.test(text)) problems.push("a panic");
-  if (text.includes(SECRET_MARK))
-    problems.push("a password, token or chat identifier");
-  if (problems.length > 0) {
-    throw new Error(`container logs contain ${problems.join(", ")}`);
-  }
 }
 
 // On SIGTERM the server must drain, stop the
