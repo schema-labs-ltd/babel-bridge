@@ -34,7 +34,7 @@ use crate::oauth::{
     OAuthError, OAuthErrorResponse, PendingAuthorization, RefreshToken, RevokeRequest,
     TokenRequest, TokenResponse,
 };
-use crate::push::{ApnsClient, ApnsSendOutcome, PushNotification};
+use crate::push::{ApnsSendOutcome, PushNotification, PushSender};
 use crate::storage::{MessageStore, OpenAiSettings, StoredMessage};
 use crate::translation::TranslationService;
 use tokio::sync::mpsc;
@@ -152,7 +152,7 @@ pub struct AppState {
     pub auth_tokens: RwLock<HashMap<String, i64>>,
     /// Whether the bridge restart loop should clear WhatsApp session files before respawning.
     pub session_reset_requested: AtomicBool,
-    pub push_notifications: Option<Arc<ApnsClient>>,
+    pub push_notifications: Option<Arc<dyn PushSender>>,
     /// Set to true once, when the process should stop background work and sockets.
     pub shutdown: watch::Sender<bool>,
     /// How many apps are in front of the user. WhatsApp sees the account online while any are.

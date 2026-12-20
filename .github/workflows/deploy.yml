@@ -36,6 +36,10 @@ jobs:
       (github.event.workflow_run.name == 'Terraform' && github.event.workflow_run.event == 'workflow_dispatch'))))
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      restarted: ${{ steps.restart.outcome == 'success' }}
+      sha: ${{ steps.commit.outputs.sha }}
+      url: ${{ steps.settings.outputs.url }}
     steps:
       - name: Pick the commit
         id: commit
@@ -141,6 +145,7 @@ jobs:
       # If the new image does not become healthy, the previous tag goes back
       # and the server restarts on it, so production is not left down.
       - name: Restart the server on the new image
+        id: restart
         if: steps.settings.outputs.deploy == 'true'
         env:
           SHA: ${{ steps.commit.outputs.sha }}
@@ -198,4 +203,19 @@ jobs:
         if: steps.settings.outputs.deploy == 'true'
         env:
           URL: ${{ steps.settings.outputs.url }}
-        run: curl --silent --show-error --fail --retry 6 --retry-all-errors --retry-delay 10 "$URL/api/health"
+        run: |
+          curl --silent --show-error --fail --output /dev/null --proto '=https' \
+            --connect-timeout 5 --max-time 10 --retry 6 --retry-all-errors --retry-delay 10 "$URL/api/health"
+
+  # workflow_run can point at a newer main than the image CI built. Pass the
+  # actual tag. Run even when the final curl fails, so that failure is tracked.
+  smoke:
+    needs: aws
+    if: ${{ !cancelled() && needs.aws.outputs.restarted == 'true' }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/production-smoke.yml
+    with:
+      revision: ${{ needs.aws.outputs.sha }}
+      url: ${{ needs.aws.outputs.url }}

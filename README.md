@@ -82,8 +82,12 @@ Required for native iOS push notifications:
 
 The APNs key is a production secret. Keep the downloaded `.p8` file outside the
 repository and provide it to the deployed service only through secret environment
-variables. The authenticated `POST /api/push/test` endpoint sends a test alert to
-all currently registered iPhones.
+variables. On iPhone or iPad, open **Settings → Notifications → Test notifications
+on this device**. The authenticated `POST /api/push/test-device` route checks the
+installation, environment and device token before sending a fixed alert. Apple
+acceptance does not guarantee a banner. Check Notification Centre and Focus
+settings if needed. The older `POST /api/push/test` endpoint alerts **all**
+registered devices.
 
 Hosted deploy recommendation:
 
@@ -209,6 +213,10 @@ One-time setup:
    `.p8` encoded as a **single line** of base64. The launcher skips multiline
    values. Set all four before restarting. A partial configuration can prevent
    startup. To leave push off, leave all four as `unset`.
+
+   To initialise push on the existing deployment, use the
+   [local APNs setup command](apps/aws/APNS.md). It checks the AWS account,
+   reads the app identity from XcodeGen and fills only `unset` parameters.
 
 4. **Run the `Deploy` workflow** (it also runs by itself after each Terraform apply). It builds the image and starts the server; the `public_url` is in the Terraform run's log and in SSM at `/babel-bridge/production/deploy/public-url`.
    The restart step reports whether the container has the four push settings

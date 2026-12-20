@@ -31,6 +31,16 @@ impl MessageStore {
         Ok(())
     }
 
+    pub fn has_push_device(&self, device: &PushDevice) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM push_devices
+             WHERE installation_id = ?1 AND token = ?2 AND environment = ?3)",
+            params![device.installation_id, device.token, device.environment],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn list_push_devices(&self) -> Result<Vec<PushDevice>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(

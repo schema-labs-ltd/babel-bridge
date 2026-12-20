@@ -22,6 +22,7 @@ const IMPLEMENTED: string[] = [
   "wa-bridge",
   "web",
   "web-extension",
+  "tools-scripts",
 ];
 
 const CASES = [
@@ -75,7 +76,7 @@ const CASES = [
     skips: ["website", "server", "web"],
   },
   { files: ["apps/web/public/sounds/tone.wav"], runs: ["ios"] },
-  { files: [".github/workflows/apple.yml"], runs: ["ios"] },
+  { files: [".github/workflows/apple.yml"], runs: ["ios", "tools-scripts"] },
   {
     files: ["apps/server/src/main.rs"],
     runs: ["server", "web", "web-extension"],
@@ -96,7 +97,19 @@ const CASES = [
   },
   { files: ["apps/web/src/App.tsx"], skips: ["ios", "ios-live"] },
   { files: ["AGENTS.md"], runs: [], skips: ALL },
-  { files: [".github/workflows/ci.yml"], skips: ["ios"] },
+  {
+    files: [".github/workflows/ci.yml"],
+    runs: ["tools-scripts"],
+    skips: ["ios"],
+  },
+  ...[
+    ".github/workflows/deploy.yml",
+    ".github/workflows/new-check.yaml",
+    "tools/scripts/merge-health.mjs",
+    "scripts/check-file-size.sh",
+    ".gitattributes",
+    "lefthook.yml",
+  ].map((file) => ({ files: [file], runs: ["tools-scripts"] })),
   {
     files: [".github/workflows/verify.yml"],
     runs: ALL.filter((task) => !task.startsWith("ios")),

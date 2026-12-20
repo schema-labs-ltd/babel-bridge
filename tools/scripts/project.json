@@ -12,6 +12,17 @@
       "command": "prettier --check \"tools/scripts/**\"",
       "inputs": ["default", "prettier"]
     },
+    "verify": {
+      "command": "node tools/scripts/verify-tooling.mjs",
+      "inputs": [
+        "node",
+        "verifyGlobals",
+        "{workspaceRoot}/.github/workflows/**/*",
+        "{workspaceRoot}/.gitattributes",
+        "{workspaceRoot}/lefthook.yml",
+        "{workspaceRoot}/scripts/check-file-size.sh"
+      ]
+    },
     "format": {
       "command": "prettier --write \"tools/scripts/**\""
     }
