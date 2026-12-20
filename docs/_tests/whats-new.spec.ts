@@ -33,6 +33,7 @@ test("filters select the right notes and heading links survive a reload", async 
     const platform = await filter.getAttribute("data-filter");
     if (platform === "all") continue;
     await filter.press("Space");
+    await expect(page).toHaveURL("/whats-new.html?platform=" + platform);
     await expect(filter).toBeFocused();
     await expect(filters.locator('[aria-pressed="true"]')).toHaveCount(1);
     const matches = await page
@@ -49,6 +50,7 @@ test("filters select the right notes and heading links survive a reload", async 
     await expect(page.getByRole("status")).toContainText(String(matches));
   }
   await all.press("Enter");
+  await expect(page).toHaveURL("/whats-new.html");
   await expect(notes).toHaveCount(total);
   const older = notes.last();
   const id = await older.getAttribute("id");
@@ -74,9 +76,68 @@ test("filters select the right notes and heading links survive a reload", async 
   await all.click();
   await expect(page).toHaveURL(new RegExp("#" + target + "$"));
   await elsewhere.click();
-  await expect(page).toHaveURL(/\/whats-new\.html$/);
+  await expect(page).toHaveURL("/whats-new.html?platform=apple");
   await all.click();
   await expect(current).toHaveCount(0);
+});
+
+test("bookmarks and browser history restore platform filters", async ({
+  page,
+}) => {
+  const apple = page.getByRole("button", { name: "Apple apps" });
+  const server = page.getByRole("button", { name: "Server", exact: true });
+  await page.goto("/whats-new.html?platform=apple");
+  await expect(apple).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#apple-alerts")).toBeVisible();
+  await expect(page.locator("#typing")).toBeHidden();
+  await server.press("Enter");
+  await expect(page).toHaveURL("/whats-new.html?platform=server");
+  await page.reload();
+  await expect(server).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#apple-alerts")).toBeVisible();
+  await expect(page.locator("#apple-updates-in-settings")).toBeHidden();
+  await server.click();
+  await page.goBack();
+  await expect(apple).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#apple-updates-in-settings")).toBeVisible();
+  await page.goForward();
+  await expect(server).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#apple-updates-in-settings")).toBeHidden();
+});
+
+test("article links take priority over a conflicting filter", async ({
+  page,
+}) => {
+  const all = page.getByRole("button", { name: "All updates" });
+  await page.goto("/whats-new.html?platform=missing");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("article[hidden]")).toHaveCount(0);
+  await page.goto("/whats-new.html?platform=apple#typing");
+  await expect(page).toHaveURL("/whats-new.html#typing");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#typing h3")).toBeInViewport();
+  await page.goto("/whats-new.html?platform=apple#apple-alerts");
+  const current = page.locator('#apple-alerts a[aria-current="location"]');
+  await expect(current).toBeInViewport();
+  await page.getByRole("button", { name: "Server", exact: true }).click();
+  await expect(page).toHaveURL("/whats-new.html?platform=server#apple-alerts");
+  await expect(current).toBeVisible();
+});
+
+test("encoded links reveal the right note and bad escapes leave filters usable", async ({
+  page,
+}) => {
+  await page.goto("/whats-new.html?platform=apple#%74yping");
+  await expect(
+    page.locator('#typing a[aria-current="location"]'),
+  ).toBeInViewport();
+  await expect(
+    page.getByRole("button", { name: "All updates" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.goto("/whats-new.html?platform=apple#bad%2");
+  await expect(page.locator("#typing")).toBeHidden();
+  await page.getByRole("button", { name: "Web", exact: true }).click();
+  await expect(page.locator("#typing")).toBeVisible();
 });
 
 test.describe("static update history", () => {
