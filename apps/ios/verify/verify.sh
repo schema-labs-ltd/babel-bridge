@@ -170,13 +170,17 @@ ui_ios() {
   local udid=${device%%$'\t'*}
   local label
   label=$(printf '%s' "$device" | cut -f2 | tr -c 'A-Za-z0-9\n' '-')
+  # bootstatus can finish while SpringBoard and the icon service are still
+  # getting ready. Let them settle during the build, before the icon test
+  # changes the Home Screen. Use the same simulator for install and XCTest.
+  step "Boot the ${label} simulator before the UI build"
+  boot "$udid"
   step "Build ConversationTranslationUITests for the simulator"
   xcb "ui-${label}-build" build-for-testing \
     -project "$project" -scheme WhatsAppTranslator -configuration Debug \
     -destination "generic/platform=iOS Simulator" \
     -derivedDataPath "${derived}/ui-ios" "${unsigned[@]}"
   step "ConversationTranslationUITests on $(printf '%s' "$device" | cut -f2,3 | tr '\t' ' ')"
-  boot "$udid"
   # AppIconUITests uses SpringBoard immediately after launch. Wait for the
   # install before XCTest starts and target this device throughout the run.
   xcrun simctl install "$udid" "${derived}/ui-ios/Build/Products/Debug-iphonesimulator/WhatsAppTranslator.app"

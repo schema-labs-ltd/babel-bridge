@@ -173,10 +173,12 @@ final class ConversationTranslationUITests: XCTestCase {
         if done.waitForNonExistence(timeout: 5) || !done.isHittable {
             player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
         }
-        guard done.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+        guard done.isHittable || done.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
             return XCTFail("Missing the full-screen close control\n\(app.debugDescription)")
         }
-        done.tap()
+        // XCTest can try to scroll a disappearing AVKit control into view
+        // during tap(). Use its on-screen centre while the controls are up.
+        app.center(of: done).tap()
         XCTAssertTrue(caption.wait(for: \.isHittable, toEqual: true, timeout: 5),
                       "Closing the player must return to the same message")
     }
