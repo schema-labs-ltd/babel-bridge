@@ -1,10 +1,13 @@
 // Opening a conversation and loading, paginating and rendering its messages.
 
+import { conversationPageMethods } from './conversation-pages.js';
 export const conversationMethods = {
+  ...conversationPageMethods,
   // Select a contact
   async selectContact(contactId) {
     try {
       this.closeCommandPalette();
+      this.cancelConversationLoad();
       this.chatVisit = Symbol();
       this.currentContactId = contactId;
       this.topics?.selectChat();
@@ -16,6 +19,12 @@ export const conversationMethods = {
 
       // Clear any pending reply from previous chat
       this.clearReply();
+      this.restoreDraftForCurrentContact();
+      const cached = this.messages.get(contactId);
+      const hasPage = this.messagesHasMore.has(contactId);
+      this.trimCachedMessages(contactId, false, this.initialMessageLimit);
+      // Clear any previous rows before this visit can receive live updates.
+      this.showMessagesLoading();
 
       const contact = this.contacts.find((c) => c.id === contactId);
 
@@ -62,31 +71,10 @@ export const conversationMethods = {
       const cachedUsage = this.conversationUsageCache.get(contactId);
       this.updateConversationUsageDisplay(cachedUsage || { costUsd: 0 });
 
-      const cachedMessages = this.messages.get(contactId);
-      if (cachedMessages && cachedMessages.length > 0) {
-        const normalizedMessages = this.normalizeLoadedMessages(
-          contactId,
-          cachedMessages,
-        );
-        this.messages.set(contactId, normalizedMessages);
-        const visibleMessages =
-          this.getRecentVisibleMessages(normalizedMessages);
-        if (visibleMessages.length !== normalizedMessages.length) {
-          this.messages.set(contactId, visibleMessages);
-          this.messagesHasMore.set(contactId, true);
-        }
-        this.renderMessages(visibleMessages);
-        this.setupScrollHandler();
-      } else {
-        this.showMessagesLoading();
-        await this.loadMessages(contactId);
-      }
-
       this.scheduleConversationUsageFetch(contactId);
 
       // Re-render contacts to update active state and unread
       this.scheduleRenderContacts();
-      this.restoreDraftForCurrentContact();
       this.renderQuickReplies();
       this.closeConversationMenu();
       document.getElementById('chat-search-bar')?.classList.add('hidden');
@@ -103,6 +91,12 @@ export const conversationMethods = {
       if (!this.isMobile()) {
         document.getElementById('message-input').focus();
       }
+
+      this.setupScrollHandler();
+      if (cached?.length || hasPage || this.demoMode)
+        this.refreshCurrentConversationView();
+      // An event may have populated the cache before the first page arrived.
+      if (!hasPage && !this.demoMode) await this.loadMessages(contactId);
     } catch (err) {
       console.error('Error selecting contact:', err);
     }
@@ -120,26 +114,24 @@ export const conversationMethods = {
     `;
   },
 
-  getRecentVisibleMessages(messages) {
-    if (!messages || messages.length <= this.initialMessageLimit) {
-      return messages || [];
-    }
-
-    return messages.slice(-this.initialMessageLimit);
-  },
-
-  trimCachedMessages(contactId, preserveVisible = false) {
+  trimCachedMessages(
+    contactId,
+    preserveVisible = false,
+    limit = this.messageCacheLimit,
+  ) {
     const messages = this.messages.get(contactId);
-    if (!messages || messages.length <= this.messageCacheLimit) {
+    if (
+      !messages ||
+      messages.length <= limit ||
+      this.demoMode ||
+      (preserveVisible && this.currentContactId === contactId)
+    )
       return;
-    }
-
-    if (preserveVisible && this.currentContactId === contactId) {
-      return;
-    }
-
-    this.messages.set(contactId, messages.slice(-this.messageCacheLimit));
-    this.messagesHasMore.set(contactId, true);
+    this.messages.set(contactId, messages.slice(-limit));
+    this.historyCursors?.delete(contactId);
+    this.fullyLoadedContacts.delete(contactId);
+    if (this.messagesHasMore.has(contactId))
+      this.messagesHasMore.set(contactId, true);
   },
 
   scheduleDeferredWork(callback, delay = 80) {
@@ -194,166 +186,6 @@ export const conversationMethods = {
     }, 0);
   },
 
-  // Load messages for a contact (initial load - most recent page)
-  async loadMessages(contactId) {
-    try {
-      this.messagesLoading.set(contactId, true);
-      if (this.demoMode) {
-        this.messagesHasMore.set(contactId, false);
-        this.fullyLoadedContacts.add(contactId);
-        if (contactId === this.currentContactId) {
-          this.renderMessages(this.getVisibleMessagesForCurrentConversation());
-        }
-        return;
-      }
-
-      const response = await this.apiFetch(
-        `/api/messages/${encodeURIComponent(contactId)}?limit=${this.initialMessageLimit}`,
-        {
-          headers: this.getAuthHeaders(),
-        },
-      );
-      const data = await response.json();
-
-      // Handle both old format (array) and new format (object with messages/hasMore)
-      const messages = Array.isArray(data) ? data : data.messages;
-      const hasMore = Array.isArray(data) ? false : data.hasMore;
-
-      const normalizedMessages = this.normalizeLoadedMessages(
-        contactId,
-        messages,
-      );
-
-      this.messages.set(contactId, normalizedMessages);
-      this.messagesHasMore.set(contactId, hasMore);
-      if (hasMore) {
-        this.fullyLoadedContacts.delete(contactId);
-      } else {
-        this.fullyLoadedContacts.add(contactId);
-      }
-      if (contactId === this.currentContactId) {
-        this.renderMessages(this.getVisibleMessagesForCurrentConversation());
-      }
-
-      // Set up scroll handler for infinite scroll
-      if (contactId === this.currentContactId) {
-        this.setupScrollHandler();
-      }
-    } catch (err) {
-      console.error('Failed to load messages:', err);
-    } finally {
-      this.messagesLoading.set(contactId, false);
-    }
-  },
-
-  async ensureFullConversationLoaded(contactId = this.currentContactId) {
-    if (!contactId || this.fullyLoadedContacts.has(contactId)) {
-      return;
-    }
-
-    try {
-      this.messagesLoading.set(contactId, true);
-      const response = await this.apiFetch(
-        `/api/messages/${encodeURIComponent(contactId)}?limit=0`,
-        {
-          headers: this.getAuthHeaders(),
-        },
-      );
-      const data = await response.json();
-      const messages = Array.isArray(data) ? data : data.messages;
-
-      const normalizedMessages = this.normalizeLoadedMessages(
-        contactId,
-        messages,
-      );
-
-      this.messages.set(contactId, normalizedMessages);
-      this.messagesHasMore.set(contactId, false);
-      this.fullyLoadedContacts.add(contactId);
-    } catch (err) {
-      console.error('Failed to load the full conversation:', err);
-    } finally {
-      this.messagesLoading.set(contactId, false);
-    }
-  },
-
-  // Load older messages (for infinite scroll)
-  async loadOlderMessages(contactId) {
-    if (this.topics?.selectedId) {
-      await this.topics.loadOlder();
-      return;
-    }
-    // Don't load if already loading or no more messages
-    if (this.messagesLoading.get(contactId)) return;
-    if (!this.messagesHasMore.get(contactId)) return;
-
-    const existingMessages = this.messages.get(contactId) || [];
-    if (existingMessages.length === 0) return;
-
-    // Get the oldest message cursor
-    const oldestMessage = existingMessages[0];
-    const oldestTimestamp = oldestMessage.timestamp;
-    const olderParams = new URLSearchParams({
-      before: String(oldestTimestamp),
-      limit: '50',
-    });
-    if (oldestMessage.id) {
-      olderParams.set('beforeId', oldestMessage.id);
-    }
-
-    try {
-      this.messagesLoading.set(contactId, true);
-      this.showLoadingIndicator();
-
-      const response = await this.apiFetch(
-        `/api/messages/${encodeURIComponent(contactId)}?${olderParams.toString()}`,
-        {
-          headers: this.getAuthHeaders(),
-        },
-      );
-      const data = await response.json();
-
-      const olderMessages = Array.isArray(data) ? data : data.messages;
-      const hasMore = Array.isArray(data) ? false : data.hasMore;
-
-      const normalizedOlderMessages = this.normalizeLoadedMessages(
-        contactId,
-        olderMessages,
-        existingMessages,
-      );
-
-      if (normalizedOlderMessages.length > 0) {
-        // Prepend older messages
-        const allMessages = [...normalizedOlderMessages, ...existingMessages];
-        this.messages.set(contactId, allMessages);
-        this.messagesHasMore.set(contactId, hasMore);
-        if (!hasMore) {
-          this.fullyLoadedContacts.add(contactId);
-        }
-
-        // Re-render and maintain scroll position
-        if (this.messageSearchQuery || this.starredOnly) {
-          this.refreshCurrentConversationView();
-        } else {
-          this.prependMessages(normalizedOlderMessages);
-        }
-      } else if (olderMessages.length > 0) {
-        this.messagesHasMore.set(contactId, hasMore);
-        if (!hasMore) {
-          this.fullyLoadedContacts.add(contactId);
-        }
-      } else {
-        this.messagesHasMore.set(contactId, false);
-        this.fullyLoadedContacts.add(contactId);
-      }
-    } catch (err) {
-      console.error('Failed to load older messages:', err);
-    } finally {
-      this.messagesLoading.set(contactId, false);
-      this.hideLoadingIndicator();
-    }
-  },
-
   // Set up scroll handler for infinite scroll
   setupScrollHandler() {
     const container = document.getElementById('messages-list');
@@ -389,12 +221,7 @@ export const conversationMethods = {
     indicator.innerHTML =
       '<div class="loading-spinner"></div><span>Loading older messages...</span>';
     container.insertBefore(indicator, container.firstChild);
-  },
-
-  // Hide loading indicator
-  hideLoadingIndicator() {
-    const indicator = document.querySelector('.loading-more-indicator');
-    if (indicator) indicator.remove();
+    return indicator;
   },
 
   // Prepend older messages to the list (maintaining scroll position)

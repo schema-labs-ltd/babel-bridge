@@ -1,7 +1,6 @@
 // Conversation menu, quick replies, starred messages and chat search.
 
 import {
-  countMatchingMessages,
   filterMessagesByQuery,
   getUntranslatedIncomingMessages,
   getDraftText,
@@ -175,11 +174,8 @@ export const conversationToolsMethods = {
 
   async toggleStarredOnly() {
     this.starredOnly = !this.starredOnly;
-    if (this.starredOnly) {
-      await this.ensureFullConversationLoaded();
-    }
     this.updateStarredToggleUI();
-    this.refreshCurrentConversationView();
+    return this.refreshChatFilters();
   },
 
   toggleChatSearch() {
@@ -194,10 +190,7 @@ export const conversationToolsMethods = {
       input.focus();
       input.select();
     } else {
-      this.messageSearchQuery = '';
-      input.value = '';
-      this.updateChatSearchUI();
-      this.refreshCurrentConversationView();
+      this.clearChatSearch();
     }
 
     this.updateConversationMenuUI();
@@ -207,19 +200,35 @@ export const conversationToolsMethods = {
     this.messageSearchQuery = '';
     const input = document.getElementById('chat-search-input');
     if (input) input.value = '';
-    this.updateChatSearchUI();
-    this.refreshCurrentConversationView();
-    this.updateConversationMenuUI();
+    return this.refreshChatFilters();
   },
 
-  async setChatSearchQuery(query) {
+  setChatSearchQuery(query) {
     this.messageSearchQuery = query || '';
-    if (this.messageSearchQuery) {
-      await this.ensureFullConversationLoaded();
+    return this.refreshChatFilters();
+  },
+
+  refreshChatFilters() {
+    if (this.topics?.selectedId || this.demoMode) {
+      this.refreshCurrentConversationView();
+      return;
     }
-    this.updateChatSearchUI();
-    this.refreshCurrentConversationView();
-    this.updateConversationMenuUI();
+    if (this.messages.has(this.currentContactId))
+      this.refreshCurrentConversationView();
+    else {
+      this.showMessagesLoading();
+      this.updateChatSearchUI();
+    }
+    if (this.messageSearchQuery || this.starredOnly)
+      return this.ensureFullConversationLoaded();
+    // A failed full search may have replaced the very first page. A live
+    // arrival in the cache also doesn't mean history has been fetched.
+    if (!this.messagesHasMore.has(this.currentContactId)) {
+      if (this.conversationLoad?.kind === 'recent')
+        return this.conversationLoad.done;
+      return this.loadMessages(this.currentContactId);
+    }
+    if (this.conversationLoad?.kind === 'all') this.cancelConversationLoad();
   },
 
   updateChatSearchUI() {
@@ -228,13 +237,7 @@ export const conversationToolsMethods = {
     if (!countEl) return;
 
     const visibleMessages = this.getVisibleMessagesForCurrentConversation();
-    const count = countMatchingMessages(
-      (this.messages.get(this.currentContactId) || []).filter((message) =>
-        this.isDisplayableMessage(message),
-      ),
-      this.messageSearchQuery,
-      { starredOnly: this.starredOnly, starredLookup: this.starredMessages },
-    );
+    const count = visibleMessages.length;
 
     if (!this.currentContactId) {
       countEl.textContent = 'No chat selected';

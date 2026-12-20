@@ -86,6 +86,10 @@ export const connectionMethods = {
 
         // Clear local data
         this.contacts = [];
+        this.cancelConversationLoad?.();
+        this.messagesHasMore?.clear();
+        this.historyCursors?.clear();
+        this.fullyLoadedContacts?.clear();
         this.messages.clear();
         this.topics?.reset();
         this.avatarCache.clear();

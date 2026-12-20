@@ -124,6 +124,17 @@ export const liveMessagesMethods = {
     return true;
   },
 
+  mergeReactionClocks(target, source) {
+    for (const [actor, state] of Object.entries(source.reactionStates || {})) {
+      this.applyReactionToMessage(target, {
+        id: state.id,
+        timestamp: state.timestamp,
+        senderPhone: actor,
+        content: { emoji: state.emoji },
+      });
+    }
+  },
+
   normalizeLoadedMessages(
     contactId,
     rawMessages = [],
@@ -132,15 +143,18 @@ export const liveMessagesMethods = {
     const displayMessages = [];
     const reactionMessages = [];
 
+    const cached = new Map(
+      (this.messages.get(contactId) || []).map((entry) => [entry.id, entry]),
+    );
     for (let message of rawMessages || []) {
-      const current = this.messages
-        .get(contactId)
-        ?.find((value) => value.id === message.id);
+      const current = cached.get(message.id);
       if (
         (current?.content?.edited_at_ms || 0) >
         (message.content?.edited_at_ms || 0)
-      )
+      ) {
+        if (message.reactionStates) this.mergeReactionClocks(current, message);
         message = current;
+      }
       this.prepareMessageForCache(message);
       if (this.isReactionMessage(message)) {
         reactionMessages.push(message);
@@ -455,6 +469,10 @@ export const liveMessagesMethods = {
       console.warn('Reaction message missing target_message_id');
       return;
     }
+
+    // A snapshot may still be in flight, including the target of this reaction.
+    if (this.conversationLoad?.contactId === contactId)
+      this.conversationLoad.reactions.push(reactionMsg);
 
     // Find the target message in our cache
     const messages = this.messages.get(contactId);

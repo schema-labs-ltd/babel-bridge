@@ -407,6 +407,7 @@ export const menuEventsMethods = {
 
   // Close chat view (mobile)
   closeChat() {
+    this.cancelConversationLoad?.();
     this.chatVisit = Symbol();
     this.currentContactId = null;
     this.messageSearchQuery = '';

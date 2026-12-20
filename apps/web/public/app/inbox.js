@@ -225,6 +225,10 @@ export const inboxMethods = {
   },
 
   startDemoWorkspace() {
+    this.cancelConversationLoad?.();
+    this.messagesHasMore?.clear();
+    this.historyCursors?.clear();
+    this.fullyLoadedContacts?.clear();
     const demo = createDemoWorkspace();
     this.demoMode = true;
     this.connected = true;
