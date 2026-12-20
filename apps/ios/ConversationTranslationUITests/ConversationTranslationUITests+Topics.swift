@@ -9,8 +9,8 @@ extension ConversationTranslationUITests {
         app.launch()
         let target = app.staticTexts["The replay is brilliant too."].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10))
-        target.press(forDuration: 1)
-        let label = app.buttons["Football"].firstMatch
+        target.pressBubble(in: app)
+        let label = app.named("Football")
         XCTAssertTrue(label.waitForExistence(timeout: 5))
         XCTAssertFalse(label.isEnabled)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
@@ -25,8 +25,8 @@ extension ConversationTranslationUITests {
         app.launch()
         let target = app.staticTexts["The replay is brilliant too."].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10))
-        target.press(forDuration: 1)
-        let label = app.buttons["Football"].firstMatch
+        target.pressBubble(in: app)
+        let label = app.named("Football")
         XCTAssertTrue(label.waitForExistence(timeout: 5))
         XCTAssertFalse(label.isEnabled, "Saved topic is information, not a message action")
         let combined = XCTAttachment(screenshot: app.screenshot())
@@ -34,8 +34,9 @@ extension ConversationTranslationUITests {
         app.named("React with ❤️").tap()
         app.buttons["Open chat: Family"].firstMatch.tap()
         XCTAssertTrue(target.waitForExistence(timeout: 5))
-        target.press(forDuration: 1)
+        target.pressBubble(in: app)
         XCTAssertTrue(label.waitForExistence(timeout: 5))
+        XCTAssertFalse(label.isEnabled, "The saved topic must also be informational inside a chat")
         let chat = XCTAttachment(screenshot: app.screenshot())
         chat.name = "Saved topic in conversation long press menu"; chat.lifetime = .keepAlways; add(chat)
     }

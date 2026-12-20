@@ -9,6 +9,11 @@ final class AppIconUITests: XCTestCase {
         app.launchArguments = ["-demo"]
         app.launch()
         openPicker(in: app)
+        // A failed iPad iteration can leave this icon selected. Make the
+        // first test change real even when the simulator keeps that state.
+        if app.buttons["app-icon-neonOrbit"].value as? String == "Selected" {
+            choose("original", in: app)
+        }
         choose("neonOrbit", in: app)
         let picker = XCTAttachment(screenshot: app.screenshot())
         picker.name = "App icon gallery with Neon Orbit selected"
@@ -50,15 +55,19 @@ final class AppIconUITests: XCTestCase {
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
         choice.waitUntilStill()
         choice.tap()
-        // iOS confirms the change in a SpringBoard alert, and the change only
-        // completes once it is dismissed. On iPad the alert can take several
-        // seconds to appear, so keep looking until the choice is selected.
+        // Short waitForExistence timeouts collect full failure diagnostics
+        // while SpringBoard starts. One cold snapshot took 56 seconds.
+        // Confirm the change once and wait for both processes to finish.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let confirmation = springboard.alerts.buttons["OK"].firstMatch
-        let deadline = Date().addingTimeInterval(30)
-        while choice.value as? String != "Selected", Date() < deadline {
-            if confirmation.waitForExistence(timeout: 1) { confirmation.tap() }
+        guard confirmation.wait(for: \.isHittable, toEqual: true, timeout: 90) else {
+            return XCTFail("Missing the Home Screen icon confirmation")
         }
+        confirmation.tap()
+        XCTAssertTrue(confirmation.wait(for: \.exists, toEqual: false, timeout: 15))
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Selected"),
+                                                  object: choice)
+        wait(for: [selected], timeout: 15)
         XCTAssertEqual(choice.value as? String, "Selected", app.debugDescription)
         XCTAssertFalse(app.alerts["Couldn’t change icon"].exists)
     }

@@ -37,11 +37,15 @@ extension XCUIElement {
         waitUntilStill()
         let text = frame
         let times = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{1,2}:[0-9]{2}.*"))
-        // CompactMessageLayout places the time immediately after this short
-        // fixture message and aligns the bottom edges.
+        // CompactMessageLayout aligns the bottom edges or puts the footer
+        // two points below the text. Outgoing bubbles include a receipt
+        // after the time, so the timestamp may end before the text does.
         guard let timestamp = times.allElementsBoundByIndex.first(where: {
             let time = $0.frame
-            return time.minX >= text.maxX && abs(time.maxY - text.maxY) < 2 && $0.isHittable
+            let inline = time.minX >= text.maxX && abs(time.maxY - text.maxY) < 2
+            let below = abs(time.minY - text.maxY - 2) < 3 &&
+                time.minX >= text.minX - 2 && time.maxX <= text.maxX + 2
+            return (inline || below) && $0.isHittable
         }) else {
             return XCTFail("Missing the timestamp beside the message\n\(app.debugDescription)")
         }

@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct ChatListView: View {
     @Environment(AppSession.self) private var session
@@ -52,14 +55,7 @@ struct ChatListView: View {
             #endif
             .navigationTitle("Chats")
             .platformInlineNavigationTitle()
-            #if os(iOS)
-            // This column has pinned controls immediately below the title.
-            // A scroll-driven navigation background can grow over them after
-            // a refresh, even when the List's own top effect is disabled.
-            // Give just the sidebar a persistent bar like the pre-26 layout.
-            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            #endif
+            .platformChatNavigationBackground()
             .overlay {
                 if session.contacts.isEmpty {
                     ContentUnavailableView(
@@ -169,36 +165,33 @@ struct ChatListView: View {
             contactList(selection: selection)
         }
         #else
-        // A scrolled List can extend its hit region into the navigation area.
-        // Keep the filters in front and constrain the list's drawing and taps
-        // to the part of the sidebar below them, including during a refresh.
-        VStack(spacing: 0) {
-            filterBar
-                .fixedSize(horizontal: false, vertical: true)
-                .zIndex(1)
-            listBelowFilters(selection: selection)
-                .refreshable { await session.refresh(reportTransientFailures: true) }
-                .clipped()
-                .contentShape(Rectangle())
+        Group {
+            if #available(iOS 26.0, *), horizontalSizeClass == .compact,
+               UIDevice.current.userInterfaceIdiom == .phone {
+                // A scrolled iPhone navigation bar can cover siblings above
+                // the List. Reserve space inside the list's safe area so the
+                // filters participate in its hit testing and stay pinned.
+                contactList(selection: selection)
+                    .refreshable { await session.refresh(reportTransientFailures: true) }
+                    .scrollEdgeEffectHidden(true, for: .top)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        filterBar.background(.regularMaterial)
+                    }
+            } else {
+                VStack(spacing: 0) {
+                    filterBar
+                        .fixedSize(horizontal: false, vertical: true)
+                        .zIndex(1)
+                    contactList(selection: selection)
+                        .refreshable { await session.refresh(reportTransientFailures: true) }
+                        .clipped()
+                        .contentShape(Rectangle())
+                }
+            }
         }
         .searchable(text: searchText, prompt: "Search chats")
         #endif
     }
-
-    #if os(iOS)
-    @ViewBuilder
-    private func listBelowFilters(selection: Binding<String?>) -> some View {
-        // Nothing scrolls underneath this header. On iOS 26 the navigation
-        // bar's top scroll effect can extend across the entire filter row
-        // after a drag, blocking taps even when the List itself is clipped.
-        if #available(iOS 26.0, *) {
-            contactList(selection: selection)
-                .scrollEdgeEffectHidden(true, for: .top)
-        } else {
-            contactList(selection: selection)
-        }
-    }
-    #endif
 
     private var filterBar: some View {
         ViewThatFits(in: .horizontal) {
