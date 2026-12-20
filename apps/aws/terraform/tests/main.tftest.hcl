@@ -207,6 +207,14 @@ run "only_allowlisted_settings_reach_the_server" {
     condition     = !strcontains(aws_instance.server.user_data, "WA_BACKUP_URL")
     error_message = "The Cloudflare backup gateway is gone."
   }
+
+  assert {
+    condition = strcontains(
+      join("\n", yamldecode(aws_ssm_document.restart.content).mainSteps[0].inputs.runCommand),
+      "timeout -k 2s 5s docker exec -i ${var.name} sh -s <<'CHECK_PUSH' || echo apns=unknown\n${trimspace(file("${path.module}/../scripts/check-push.sh"))}\nCHECK_PUSH\n"
+    )
+    error_message = "The restart must check push in the container, without expanding credentials on the host."
+  }
 }
 
 run "serves_on_a_custom_domain" {
