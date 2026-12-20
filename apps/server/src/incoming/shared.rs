@@ -20,7 +20,7 @@ pub(crate) enum Failure {
     Busy,
 }
 
-type Outcome = Result<Arc<TranslationResult>, Failure>;
+type Outcome = Result<(Arc<TranslationResult>, IncomingSettings), Failure>;
 type Work = BoxFuture<'static, Outcome>;
 type Request = Shared<Work>;
 
@@ -35,12 +35,23 @@ struct Active {
 #[derive(Default)]
 pub(crate) struct Translations(Mutex<HashMap<Uuid, Active>>);
 
-pub(crate) async fn manual(state: &Arc<AppState>, id: &str, contact: &str) -> Outcome {
+pub(crate) async fn manual(
+    state: &Arc<AppState>,
+    id: &str,
+    contact: &str,
+) -> Result<Arc<TranslationResult>, Failure> {
     let (epoch, work) = state.translation_snapshot(|| register(state, id, Some(contact), None));
     let result = work?.await;
     // Another caller may have completed the future before we were scheduled.
     let _guard = state.translation_session(epoch).ok_or(Failure::Changed)?;
-    result
+    let (output, settings) = result?;
+    let translator = state.translator().ok_or(Failure::Changed)?;
+    translator.with_incoming_settings(|current| {
+        settings
+            .matches(&current)
+            .then_some(output)
+            .ok_or(Failure::Changed)
+    })
 }
 
 pub(crate) async fn translate_next(state: &Arc<AppState>) -> anyhow::Result<bool> {
@@ -104,12 +115,12 @@ fn register(
     if !key.enabled {
         return Err(Failure::Disabled);
     }
-    let settings = translator.incoming_settings();
+    let settings = translator.with_incoming_settings(|current| current);
     let mut active = state.translations.0.lock().unwrap();
     for entry in active.values_mut() {
         let claim = entry.worker.as_ref().or(entry.source.processing.as_ref());
         if entry.epoch == epoch
-            && entry.settings == settings
+            && entry.settings.matches(&settings)
             && entry.source.valid()
             && entry.source.key == *key
             && (claim == source.processing.as_ref() || (claim.is_none() && worker.is_some()))
@@ -146,7 +157,7 @@ fn register(
         state: state.clone(),
     };
     let work = owner
-        .run(source.clone(), translator.clone())
+        .run(source.clone(), translator.clone(), settings.clone())
         .boxed()
         .shared();
     active.insert(
@@ -176,14 +187,15 @@ impl Owner {
         self,
         source: Arc<TranslationSource>,
         translator: Arc<TranslationService>,
+        settings: IncomingSettings,
     ) -> Outcome {
         let state = &self.state;
         let key = &source.key;
-        let translate = translator.process_text(
+        let translate = settings.track(translator.process_text(
             key.text.as_deref().expect("checked when registering"),
             key.language.as_deref(),
             key.style.as_deref(),
-        );
+        ));
         // Prevent one provider panic from poisoning every caller of Shared.
         let result = tokio::select! {
             biased;
@@ -257,10 +269,7 @@ fn finish(
             tracing::warn!("Could not record translation usage: {error}");
         }
     }
-    if *state.shutdown.borrow()
-        || !translator.is_configured()
-        || translator.incoming_settings() != entry.settings
-    {
+    if *state.shutdown.borrow() || !translator.is_configured() {
         return Err(Failure::Changed);
     }
     if result.needs_translation
@@ -271,21 +280,26 @@ fn finish(
     {
         return Err(Failure::Provider);
     }
-    let claim = entry.worker.as_ref().or(entry.source.processing.as_ref());
-    let message = state
-        .store
-        .finish_translation(
-            TranslationTarget::Active(&entry.source, claim),
-            result.translated_text.as_deref(),
-            &result.source_language,
-            result.needs_translation,
-            key.text.as_deref(),
-            key.revision,
-        )
-        .map_err(|_| Failure::Storage)?
-        .ok_or(Failure::Changed)?;
-    let _ = state
-        .broadcast_tx
-        .send(WebSocketEvent::MessageUpdated { message });
-    Ok(Arc::new(result))
+    translator.with_incoming_settings(|current| {
+        if !entry.settings.matches(&current) {
+            return Err(Failure::Changed);
+        }
+        let claim = entry.worker.as_ref().or(entry.source.processing.as_ref());
+        let message = state
+            .store
+            .finish_translation(
+                TranslationTarget::Active(&entry.source, claim),
+                result.translated_text.as_deref(),
+                &result.source_language,
+                result.needs_translation,
+                key.text.as_deref(),
+                key.revision,
+            )
+            .map_err(|_| Failure::Storage)?
+            .ok_or(Failure::Changed)?;
+        let _ = state
+            .broadcast_tx
+            .send(WebSocketEvent::MessageUpdated { message });
+        Ok((Arc::new(result), entry.settings.clone()))
+    })
 }

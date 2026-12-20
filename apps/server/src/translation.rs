@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::time::sleep;
@@ -173,12 +174,31 @@ const CHEAP_PRICING: PricingTier = PricingTier {
     output_cost_per_m: GPT_5_4_NANO_OUTPUT_COST_PER_M,
 };
 
-/// Model choices that can change while one incoming message is being translated.
-#[derive(PartialEq, Eq)]
+// Scope the fallback marker to one incoming operation, including when a
+// different reader resumes polling it. Other AI and outgoing calls ignore it.
+tokio::task_local! { static USED_FALLBACK: Arc<AtomicBool>; }
+
+#[derive(Clone)]
 pub(crate) struct IncomingSettings {
     revision: u64,
-    on_plan: bool,
-    plan_model: Option<String>,
+    plan_revision: u64,
+    listed: bool,
+    used_fallback: Arc<AtomicBool>,
+}
+
+impl IncomingSettings {
+    pub fn matches(&self, current: &Self) -> bool {
+        self.revision == current.revision
+            && self.plan_revision == current.plan_revision
+            && (!current.listed || !self.used_fallback.load(Ordering::Acquire))
+    }
+
+    pub fn track<F: std::future::Future>(
+        &self,
+        request: F,
+    ) -> impl std::future::Future<Output = F::Output> {
+        USED_FALLBACK.scope(self.used_fallback.clone(), request)
+    }
 }
 
 /// Translation service for processing messages and AI replies.
@@ -414,14 +434,18 @@ impl TranslationService {
 
     // The service and its default language are fixed for the app lifetime.
     // Model overrides, reasoning effort and the plan route can change live.
-    pub(crate) fn incoming_settings(&self) -> IncomingSettings {
-        let plan = self.chatgpt.as_ref().filter(|auth| auth.is_signed_in());
-        IncomingSettings {
-            revision: self
-                .settings_revision
-                .load(std::sync::atomic::Ordering::Acquire),
-            on_plan: plan.is_some(),
-            plan_model: plan.and_then(|auth| auth.model()),
+    pub(crate) fn with_incoming_settings<T>(&self, read: impl FnOnce(IncomingSettings) -> T) -> T {
+        let snapshot = |plan_revision, listed| {
+            read(IncomingSettings {
+                revision: self.settings_revision.load(Ordering::Acquire),
+                plan_revision,
+                listed,
+                used_fallback: Default::default(),
+            })
+        };
+        match &self.chatgpt {
+            Some(auth) => auth.with_plan_revision(snapshot),
+            None => snapshot(0, false),
         }
     }
 
