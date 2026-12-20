@@ -189,11 +189,24 @@ fn capture_push_logs() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuar
     (buf, crate::log_privacy::capture_on_this_thread(subscriber))
 }
 
+fn queue_incoming(state: &AppState) -> StoredMessage {
+    let message = feed_test_message("incoming", "group@example.test", 1);
+    state
+        .store
+        .upsert_contact(&message.contact_id, None, None, Some("group"), 1)
+        .unwrap();
+    state
+        .store
+        .add_message_with_notification(&message, Some(false))
+        .unwrap();
+    message
+}
+
 #[tokio::test]
 async fn push_failures_never_log_provider_text_or_device_identifiers() {
     let (state, data_dir) = state_with_refresh_during_push();
     let (buf, _guard) = capture_push_logs();
-    let message = feed_test_message("incoming", "group@example.test", 1);
+    let message = queue_incoming(&state);
     state.send_push_notification(&message).await;
     state.send_push_notification(&message).await;
     state
@@ -252,7 +265,7 @@ async fn push_evidence_only_counts_eligible_live_notifications() {
 #[tokio::test]
 async fn incoming_push_preserves_reregistered_devices() {
     let (state, data_dir) = state_with_refresh_during_push();
-    let message = feed_test_message("incoming", "group@example.test", 1);
+    let message = queue_incoming(&state);
     state.send_push_notification(&message).await;
     check_remaining_registrations(&state);
     let _ = std::fs::remove_dir_all(data_dir);

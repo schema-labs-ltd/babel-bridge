@@ -3,6 +3,7 @@
 use super::*;
 
 mod notifications;
+mod pending_alerts;
 mod sign_out;
 
 #[tokio::test]
