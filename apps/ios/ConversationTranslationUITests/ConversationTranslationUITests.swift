@@ -152,6 +152,17 @@ final class ConversationTranslationUITests: XCTestCase {
         video.tap()
         let player = app.descendants(matching: .any)["message-video-player"].firstMatch
         XCTAssertTrue(player.waitForExistence(timeout: 5), app.debugDescription)
+        // Pause before rotating or collecting evidence. While playing, AVKit
+        // hides the controls even while XCTest is synthesizing a tap on Close.
+        let pause = player.buttons["Pause"].firstMatch
+        let play = player.buttons["Play"].firstMatch
+        if !pause.exists && !play.exists {
+            player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+        }
+        if pause.wait(for: \.isHittable, toEqual: true, timeout: 3) {
+            app.center(of: pause).tap()
+        }
+        let paused = play.waitForExistence(timeout: 3)
         player.waitUntilStill()
         XCTAssertGreaterThan(player.frame.width, app.frame.width * 0.95, app.debugDescription)
         XCTAssertGreaterThan(player.frame.height, app.frame.height * 0.95, app.debugDescription)
@@ -165,22 +176,19 @@ final class ConversationTranslationUITests: XCTestCase {
         screenshot.name = "Video full screen"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        // Let AVKit's initial controls hide. The Close button can disappear
-        // between finding it and capturing the screenshot on a busy simulator.
-        // Reveal a fresh set of controls and use it immediately. When playback
-        // has already ended the controls can stay on screen.
+        // Rotation can leave the paused player with its controls hidden. If
+        // playback continued, let the first set hide before revealing Close.
         let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close", "Exit Full Screen"])).firstMatch
-        if done.waitForNonExistence(timeout: 5) || !done.isHittable {
+        if (!paused && done.waitForNonExistence(timeout: 5)) || !done.exists || !done.isHittable {
             player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
         }
-        guard done.isHittable || done.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+        guard (done.exists && done.isHittable) || done.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
             return XCTFail("Missing the full-screen close control\n\(app.debugDescription)")
         }
-        // XCTest can try to scroll a disappearing AVKit control into view
-        // during tap(). Use its on-screen centre while the controls are up.
         app.center(of: done).tap()
+        XCTAssertTrue(player.waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(caption.wait(for: \.isHittable, toEqual: true, timeout: 5),
-                      "Closing the player must return to the same message")
+                      "Closing the player must return to the same message\n\(app.debugDescription)")
     }
 
     // Playback now always starts in the full-screen player. Test both

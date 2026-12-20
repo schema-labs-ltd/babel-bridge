@@ -83,6 +83,7 @@ final class ImagePasteUITests: XCTestCase {
         preview.lifetime = .keepAlways
         add(preview)
         app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Send 2 photos"].waitForNonExistence(timeout: 5))
         XCTAssertEqual(editor.value as? String, "Keep my draft")
         paste(into: editor, in: app)
         XCTAssertTrue(app.navigationBars["Send 2 photos"].waitForExistence(timeout: 5))
@@ -140,16 +141,20 @@ final class ImagePasteUITests: XCTestCase {
     private func paste(into editor: XCUIElement, in app: XCUIApplication) {
         // Empty editors expose the menu at the caret; with a draft, press after the text.
         let empty = (editor.value as? String ?? "").isEmpty
-        let caret = editor.coordinate(withNormalizedOffset: CGVector(dx: empty ? 0.03 : 0.5, dy: 0.5))
+        editor.waitUntilStill()
+        let caret = editor.coordinate(withNormalizedOffset: CGVector(dx: empty ? 0.03 : 0.85, dy: 0.5))
         caret.tap()
-        caret.press(forDuration: 1.2)
-        let menuItem = app.menuItems["Paste"].firstMatch
-        if menuItem.waitForExistence(timeout: 2) { menuItem.tap() }
-        else {
-            let button = app.buttons["Paste"].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: 5), app.debugDescription)
-            button.tap()
+        // Returning from the review sheet can restore focus. A tap at an
+        // existing caret already opens the menu; pressing again closes it.
+        let paste = app.named("Paste")
+        if !paste.waitForExistence(timeout: 1) {
+            editor.waitUntilStill()
+            caret.press(forDuration: 1.2)
         }
+        guard paste.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            return XCTFail("Missing Paste in the editor menu\n\(app.debugDescription)")
+        }
+        paste.tap()
     }
 
 }
