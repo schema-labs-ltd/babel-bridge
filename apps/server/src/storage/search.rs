@@ -2,7 +2,7 @@
 //! requires scanning text, but only the requested page needs to survive it.
 use super::*;
 use rusqlite::{OpenFlags, Transaction};
-use tokio::sync::oneshot;
+use std::sync::Weak;
 
 pub(crate) struct MessageSearch {
     pub contact: Option<String>,
@@ -24,20 +24,17 @@ impl MessageStore {
         &self,
         search: MessageSearch,
     ) -> Result<Option<SearchPage>> {
-        // Limit concurrent snapshots, including when an abandoned request
-        // is still unwinding on a blocking thread. Do not queue more scans.
-        let permit = self
-            .search_slots
-            .clone()
-            .try_acquire_owned()
-            .context("Message search is busy")?;
+        // Wait in the existing request future. Only active scans occupy
+        // a blocking thread or open a snapshot.
+        let permit = self.search_slots.clone().acquire_owned().await?;
         let store = self.clone();
-        let (cancel, client) = oneshot::channel::<()>();
+        let client = Arc::new(());
+        let active = Arc::downgrade(&client);
         let result = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let mut reader = store.search_reader()?;
+            let mut reader = store.search_reader(active)?;
             let snapshot = reader.transaction()?;
-            search.run(&snapshot, || cancel.is_closed())
+            search.run(&snapshot)
         })
         .await?;
         drop(client);
@@ -46,7 +43,7 @@ impl MessageStore {
 
     // The normal store uses WAL. Hold its mutex only to obtain the path,
     // then use one independent snapshot for both the count and the page.
-    fn search_reader(&self) -> Result<Connection> {
+    fn search_reader(&self, client: Weak<()>) -> Result<Connection> {
         let path = self
             .conn
             .lock()
@@ -55,10 +52,11 @@ impl MessageStore {
             .filter(|path| !path.is_empty())
             .context("Missing search database")?
             .to_owned();
-        Ok(Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )?)
+        let reader = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        // A cancelled caller drops the only strong reference. SQLite can
+        // spend the whole query in one step if no rows pass the filters.
+        reader.progress_handler(2048, Some(move || client.strong_count() == 0));
+        Ok(reader)
     }
 }
 
@@ -75,11 +73,7 @@ const HIT: &str = r#"SELECT id,contact_id,timestamp,is_from_me,is_forwarded,send
     FROM messages WHERE id=?1"#;
 
 impl MessageSearch {
-    fn run(
-        &self,
-        tx: &Transaction<'_>,
-        cancelled: impl Fn() -> bool,
-    ) -> Result<Option<SearchPage>> {
+    fn run(&self, tx: &Transaction<'_>) -> Result<Option<SearchPage>> {
         let chat = self.contact.as_deref().map(canonical_chat_id);
         if let Some(chat) = &chat {
             let known: bool = tx.query_row(
@@ -98,6 +92,11 @@ impl MessageSearch {
         } else {
             "EXISTS (SELECT 1 FROM contacts c WHERE c.id=m.contact_id)"
         };
+        let upper = if self.before.is_some() {
+            "AND m.timestamp < ?3"
+        } else {
+            ""
+        };
         let sql = format!(
             r#"SELECT m.id,m.original_text,m.translated_text,
                 CASE WHEN json_valid(m.content_json) THEN
@@ -105,7 +104,7 @@ impl MessageSearch {
                          THEN json_extract(m.content_json,'$.body') END
                 END,m.sender_name
             FROM messages m WHERE {scope}
-                AND m.timestamp >= ?2 AND (?3 IS NULL OR m.timestamp < ?3)
+                AND m.timestamp >= ?2 {upper}
                 AND (?4 IS NULL OR m.is_from_me=?4)
             ORDER BY m.timestamp DESC,m.id DESC"#
         );
@@ -123,7 +122,6 @@ impl MessageSearch {
         };
         let mut text = String::new();
         while let Some(row) = rows.next()? {
-            anyhow::ensure!(!cancelled(), "Message search cancelled");
             // Preserve the exact original/translation/body/sender separator
             // semantics and Unicode lowercasing of the tool.
             text.clear();
@@ -154,7 +152,6 @@ impl MessageSearch {
 mod tests {
     use super::*;
     use crate::storage::tests::{test_message, test_store};
-    use std::cell::Cell;
 
     fn search() -> MessageSearch {
         MessageSearch {
@@ -176,29 +173,26 @@ mod tests {
             .upsert_contact(&item.contact_id, None, None, None, 0)
             .unwrap();
         store.add_message(&item).unwrap();
-        let mut reader = store.search_reader().unwrap();
+        let client = Arc::new(());
+        let mut reader = store.search_reader(Arc::downgrade(&client)).unwrap();
         assert!(reader
             .execute("UPDATE contacts SET name=NULL WHERE 0", [])
             .is_err());
-        let wrote = Cell::new(false);
         let tx = reader.transaction().unwrap();
-        let page = search()
-            .run(&tx, || {
-                if !wrote.replace(true) {
-                    store.add_message(&test_message("item B", 20)).unwrap();
-                }
-                false
-            })
-            .unwrap()
-            .unwrap();
+        let mut stmt = tx.prepare("SELECT id FROM messages").unwrap();
+        let mut rows = stmt.query([]).unwrap();
+        assert!(rows.next().unwrap().is_some());
+        store.add_message(&test_message("item B", 20)).unwrap();
+        let page = search().run(&tx).unwrap().unwrap();
         assert_eq!(page.total, 1);
         assert_eq!(page.messages[0].id, "item A");
+        drop(rows);
+        drop(stmt);
         drop(tx);
         let tx = reader.transaction().unwrap();
-        let later = search().run(&tx, || false).unwrap().unwrap();
+        let later = search().run(&tx).unwrap().unwrap();
         assert_eq!(later.total, 2);
         assert_eq!(later.messages[0].id, "item B");
-        assert!(search().run(&tx, || true).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -210,7 +204,14 @@ mod tests {
             .upsert_contact(&item.contact_id, None, None, None, 0)
             .unwrap();
         let slots = store.search_slots.try_acquire_many(2).unwrap();
-        assert!(store.clone().search_messages(search()).await.is_err());
+        let other = store.clone();
+        let pending = other.search_messages(search());
+        tokio::pin!(pending);
+        tokio::select! {
+            biased;
+            _ = &mut pending => panic!("a third search must wait for a slot"),
+            _ = std::future::ready(()) => (),
+        }
         drop(slots);
         let media = serde_json::json!({
             "type":"image","caption":"from a photo","media_data":"X".repeat(128*1024)
@@ -222,7 +223,7 @@ mod tests {
             message.content_type = "image".into();
             store.add_message(&message).unwrap();
         }
-        let page = store.search_messages(search()).await.unwrap().unwrap();
+        let page = pending.await.unwrap().unwrap();
         assert_eq!(page.total, 16);
         assert_eq!(page.messages.len(), 1);
         assert!(page.messages[0].content_json.len() < 128);
@@ -232,6 +233,67 @@ mod tests {
             "from a photo"
         );
         assert_eq!(store.search_slots.available_permits(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn cancelled_search_interrupts_sqlite_even_if_no_rows_qualify() {
+        let (store, dir) = test_store();
+        let item = test_message("item", 10);
+        store
+            .upsert_contact(&item.contact_id, None, None, None, 0)
+            .unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "WITH RECURSIVE items(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM items WHERE n<4096)
+             INSERT INTO messages(id,contact_id,timestamp,is_from_me,content_type,content_json)
+             SELECT 'item-'||n,?1,n,0,'text','{}' FROM items",
+                [item.contact_id],
+            )
+            .unwrap();
+        let client = Arc::new(());
+        let mut reader = store.search_reader(Arc::downgrade(&client)).unwrap();
+        let tx = reader.transaction().unwrap();
+        let outgoing = MessageSearch {
+            outgoing: Some(true),
+            ..search()
+        };
+        assert_eq!(outgoing.run(&tx).unwrap().unwrap().total, 0);
+        drop(client);
+        let failure = outgoing.run(&tx).err().expect("cancelled scan should stop");
+        let error = failure.downcast_ref::<rusqlite::Error>().unwrap();
+        assert_eq!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::OperationInterrupted)
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn dropping_the_caller_keeps_the_slot_until_the_worker_exits() {
+        use std::future::Future;
+        use std::task::{Context, Waker};
+        let (store, dir) = test_store();
+        {
+            // Hold the path lookup so a real worker cannot finish between
+            // launching the scan and dropping the request future.
+            let _lock = store.conn.lock().unwrap();
+            let mut request = Box::pin(store.search_messages(search()));
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(request.as_mut().poll(&mut cx).is_pending());
+            assert_eq!(store.search_slots.available_permits(), 1);
+            drop(request);
+            assert_eq!(store.search_slots.available_permits(), 1);
+        }
+        let _both = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            store.search_slots.acquire_many(2),
+        )
+        .await
+        .expect("abandoned search did not give its slot back")
+        .unwrap();
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
