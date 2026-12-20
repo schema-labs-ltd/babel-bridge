@@ -214,3 +214,83 @@ async fn skewed_clocks_only_clear_known_keys_in_the_chat() {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[tokio::test]
+async fn valid_range_reconciles_an_unbacked_history_badge_only_when_covered() {
+    let (state, dir) = test_state(None);
+    state
+        .store
+        .upsert_contact(CHAT, None, None, Some("group"), 100_000)
+        .unwrap();
+    state.store.set_unread_count(CHAT, 3).unwrap();
+    let mut events = state.broadcast_tx.subscribe();
+    for timestamp in [99, 100, 0, i64::MAX] {
+        mark(
+            &state,
+            json!({"type":"mark_as_read","chat_id":CHAT,"last_message_timestamp":timestamp}),
+        )
+        .await;
+        assert_eq!(badge(&state, CHAT), 3);
+    }
+    assert!(events.try_recv().is_err());
+    let covered = json!({"type":"mark_as_read","chat_id":CHAT,"last_message_timestamp":101});
+    mark(&state, covered.clone()).await;
+    assert_eq!(badge(&state, CHAT), 0);
+    assert!(
+        matches!(events.try_recv().unwrap(), WebSocketEvent::MessagesViewed{chat_id, message_ids, unread_count:0} if chat_id==CHAT && message_ids.is_empty())
+    );
+    mark(&state, covered).await;
+    assert!(events.try_recv().is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn partial_reads_subtract_known_ids_until_the_missing_history_is_covered() {
+    let (state, dir) = test_state(None);
+    queue(&state, "early", CHAT, 100_000, false);
+    queue(&state, "last", CHAT, 200_000, false);
+    state.store.set_unread_count(CHAT, 5).unwrap();
+    let earlier = json!({"type":"mark_as_read","chat_id":CHAT,"last_message_timestamp":150});
+    mark(&state, earlier.clone()).await;
+    assert_eq!(badge(&state, CHAT), 4);
+    mark(&state, earlier).await;
+    assert_eq!(badge(&state, CHAT), 4);
+    assert_eq!(state.store.ready_notification_ids().unwrap(), ["last"]);
+    mark(&state, json!({"type":"mark_as_read","chat_id":CHAT,"last_message_timestamp":200,"message_ids":["last"]})).await;
+    assert_eq!(badge(&state, CHAT), 3);
+    mark(
+        &state,
+        json!({"type":"mark_as_read","chat_id":CHAT,"last_message_timestamp":201}),
+    )
+    .await;
+    assert_eq!(badge(&state, CHAT), 0);
+    assert!(state.store.ready_notification_ids().unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_named_outgoing_message_and_an_unknown_date_cannot_prove_missing_history() {
+    let (state, dir) = test_state(None);
+    state
+        .store
+        .upsert_contact(CHAT, None, None, Some("group"), 100_000)
+        .unwrap();
+    state
+        .store
+        .upsert_contact(OTHER, None, None, Some("group"), 0)
+        .unwrap();
+    let mut own = feed_test_message("own", CHAT, 100_000);
+    own.is_from_me = true;
+    state.store.add_message(&own).unwrap();
+    for chat in [CHAT, OTHER] {
+        state.store.set_unread_count(chat, 3).unwrap();
+        mark(
+            &state,
+            json!({"type":"mark_as_read","chat_id":chat,"last_message_timestamp":100,
+            "message_ids":["own"]}),
+        )
+        .await;
+        assert_eq!(badge(&state, chat), 3);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

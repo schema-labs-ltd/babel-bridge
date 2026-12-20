@@ -287,8 +287,34 @@ impl MessageStore {
                 continue;
             }
             let message_ids = clear_read_span(&tx, &address, before, &matched)?;
-            if !message_ids.is_empty() {
-                let unread_count = settle_unread_count(&tx, &address, message_ids.len())?;
+            // History can carry a badge without local message IDs. Only
+            // reconcile the excess when this read covers the latest known
+            // activity. An unknown date or a key in the boundary second
+            // cannot prove any missing messages in that second were read.
+            let Some((count, last_time)) = tx
+                .query_row(
+                    "SELECT unread_count,last_message_time FROM contacts WHERE id=?",
+                    [&address],
+                    |row| Ok((row.get::<_, i32>(0)?, row.get::<_, i64>(1)?)),
+                )
+                .optional()?
+            else {
+                continue;
+            };
+            let covers_history = last_time > 0 && last_time < before;
+            let unread_count = if covers_history {
+                settle_unread_count(&tx, &address, message_ids.len())?
+            } else if !message_ids.is_empty() {
+                tx.query_row(
+                    "UPDATE contacts SET unread_count=MAX(0,unread_count-?1)
+                     WHERE id=?2 RETURNING unread_count",
+                    params![message_ids.len() as i64, address],
+                    |row| row.get(0),
+                )?
+            } else {
+                count
+            };
+            if !message_ids.is_empty() || count != unread_count {
                 changes.push(ReadElsewhere {
                     chat_id: address.into_owned(),
                     message_ids,
