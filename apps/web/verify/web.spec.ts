@@ -69,6 +69,11 @@ test("global settings links to What’s new without sharing the inbox address", 
   await expect(link).toHaveAttribute("rel", /\bnoreferrer\b/);
   await link.focus();
   await expect(link).toBeFocused();
+  // The footer contains only the public link and the two dialog actions.
+  await settings.locator(".modal-footer").screenshot({
+    path: test.info().outputPath("whats-new.png"),
+    animations: "disabled",
+  });
   await settings.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(settings).toBeHidden();
 });
