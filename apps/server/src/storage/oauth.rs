@@ -491,10 +491,14 @@ impl MessageStore {
         Ok(())
     }
 
-    /// Clear all OAuth tokens (for complete logout)
+    /// Disconnect integrations without touching chat data or web sessions.
     pub fn oauth_clear_all(&self) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        Self::clear_oauth_rows(&self.conn.lock().unwrap())?;
+        info!("All OAuth tokens cleared from database");
+        Ok(())
+    }
 
+    pub(super) fn clear_oauth_rows(conn: &Connection) -> Result<()> {
         conn.execute_batch(
             r#"
             DELETE FROM oauth_pending_auth;
@@ -504,8 +508,6 @@ impl MessageStore {
             DELETE FROM oauth_clients;
             "#,
         )?;
-
-        info!("All OAuth tokens cleared from database");
         Ok(())
     }
 }

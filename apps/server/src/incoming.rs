@@ -167,21 +167,45 @@ pub async fn outgoing_language(
     contact_id: &str,
     reply_id: Option<&str>,
 ) -> anyhow::Result<Option<String>> {
+    outgoing_language_for_epoch(
+        state,
+        contact_id,
+        reply_id,
+        state.voice_epoch.load(Ordering::SeqCst),
+    )
+    .await
+}
+
+// Voice conversion may already have waited for the previous account.
+pub(crate) async fn outgoing_language_for_epoch(
+    state: &AppState,
+    contact_id: &str,
+    reply_id: Option<&str>,
+    epoch: u64,
+) -> anyhow::Result<Option<String>> {
     use anyhow::Context;
-    let reply = if let Some(id) = reply_id {
-        let message = state
-            .store
-            .get_message_by_id(id)?
-            .context("Reply message not found")?;
-        anyhow::ensure!(
-            message.contact_id == contact_id,
-            "Reply belongs to another conversation"
-        );
-        Some(message)
-    } else {
-        None
+    let session = || {
+        state
+            .translation_session(epoch)
+            .context("Session changed while detecting language. Please reconnect.")
     };
-    let settings = state.store.get_conversation_settings(contact_id)?;
+    let (reply, settings) = {
+        let _account = session()?;
+        let reply = if let Some(id) = reply_id {
+            let message = state
+                .store
+                .get_message_by_id(id)?
+                .context("Reply message not found")?;
+            anyhow::ensure!(
+                message.contact_id == contact_id,
+                "Reply belongs to another conversation"
+            );
+            Some(message)
+        } else {
+            None
+        };
+        (reply, state.store.get_conversation_settings(contact_id)?)
+    };
     // Keep reply ownership checks above, but bypass all AI detection and
     // translation for a conversation that has not explicitly opted in.
     if !settings.translation_enabled {
@@ -199,6 +223,7 @@ pub async fn outgoing_language(
                 .translator()
                 .context("Translation is unavailable; message was not sent")?;
             let (language, usage) = translator.source_language(&text).await?;
+            let _account = session()?;
             state.store.record_usage(
                 Some(contact_id),
                 Some(&message.id),
@@ -210,12 +235,15 @@ pub async fn outgoing_language(
             }
         }
     }
-    if let Some(language) = state.store.get_conversation_language(contact_id, 10)? {
-        return Ok(Some(language));
-    }
-    let messages = state
-        .store
-        .get_messages_paginated(contact_id, Some(30), None, None, true)?;
+    let messages = {
+        let _account = session()?;
+        if let Some(language) = state.store.get_conversation_language(contact_id, 10)? {
+            return Ok(Some(language));
+        }
+        state
+            .store
+            .get_messages_paginated(contact_id, Some(30), None, None, true)?
+    };
     for message in messages.iter().rev().filter(|m| !m.is_from_me).take(5) {
         if let Some(text) = message
             .original_text
@@ -226,6 +254,7 @@ pub async fn outgoing_language(
                 .translator()
                 .context("Translation is unavailable; message was not sent")?;
             let (language, usage) = translator.source_language(text).await?;
+            let _account = session()?;
             state.store.record_usage(
                 Some(contact_id),
                 Some(&message.id),

@@ -24,30 +24,36 @@ pub(super) async fn build_note(
     req: PrepareRequest,
     incoming: bool,
     id: String,
+    epoch: u64,
 ) -> Result<VoiceNote> {
-    let epoch = state.voice_epoch.load(std::sync::atomic::Ordering::SeqCst);
-    state
-        .store
-        .get_contact(&req.contact_id)?
-        .context("Conversation not found")?;
-    if let Some(reply_id) = &req.reply_to {
-        let reply = state
-            .store
-            .get_message_by_id(reply_id)?
-            .context("Reply message not found")?;
-        if reply.contact_id != req.contact_id {
-            bail!("Reply belongs to another conversation.");
-        }
-    }
-    let settings = state.store.get_conversation_settings(&req.contact_id)?;
-    if incoming && !settings.translation_enabled {
-        bail!("Translation is off for this conversation. Enable it in Conversation settings.");
-    }
-    if !incoming {
+    let settings = {
+        let _account = state
+            .translation_session(epoch)
+            .context("Session changed while preparing. Please reconnect.")?;
         state
             .store
-            .validate_reply_only(&req.contact_id, req.reply_to.as_deref())?;
-    }
+            .get_contact(&req.contact_id)?
+            .context("Conversation not found")?;
+        if let Some(reply_id) = &req.reply_to {
+            let reply = state
+                .store
+                .get_message_by_id(reply_id)?
+                .context("Reply message not found")?;
+            if reply.contact_id != req.contact_id {
+                bail!("Reply belongs to another conversation.");
+            }
+        }
+        let settings = state.store.get_conversation_settings(&req.contact_id)?;
+        if incoming && !settings.translation_enabled {
+            bail!("Translation is off for this conversation. Enable it in Conversation settings.");
+        }
+        if !incoming {
+            state
+                .store
+                .validate_reply_only(&req.contact_id, req.reply_to.as_deref())?;
+        }
+        settings
+    };
     let scratch = Scratch::new(&state.data_dir)?;
     tokio::fs::write(scratch.0.join("input"), decode_audio(&req.media_data)?).await?;
     let pcm = convert(
@@ -118,15 +124,25 @@ pub(super) async fn build_note(
     let target = if incoming {
         translator.default_language().to_string()
     } else {
-        crate::incoming::outgoing_language(state, &req.contact_id, req.reply_to.as_deref())
-            .await?
-            .context("Translation settings changed. Please prepare the voice note again.")?
+        crate::incoming::outgoing_language_for_epoch(
+            state,
+            &req.contact_id,
+            req.reply_to.as_deref(),
+            epoch,
+        )
+        .await?
+        .context("Translation settings changed. Please prepare the voice note again.")?
     };
-    let preference = state.store.voice_setting(if incoming {
-        &req.contact_id
-    } else {
-        "outgoing"
-    })?;
+    let preference = {
+        let _account = state
+            .translation_session(epoch)
+            .context("Session changed while translating. Please reconnect.")?;
+        state.store.voice_setting(if incoming {
+            &req.contact_id
+        } else {
+            "outgoing"
+        })?
+    };
     let voice = select_voice(&preference, &pcm).to_string();
     let wav = convert(
         &scratch.0,
@@ -169,12 +185,17 @@ pub(super) async fn build_note(
     if translation.trim().is_empty() || translation.chars().count() > 4096 {
         bail!("The translated recording is empty or too long. Please use a shorter note.");
     }
-    state.store.record_usage(
-        Some(&req.contact_id),
-        None,
-        &translated.usage,
-        "voice_translation",
-    )?;
+    {
+        let _account = state
+            .translation_session(epoch)
+            .context("Session changed while translating. Please reconnect.")?;
+        state.store.record_usage(
+            Some(&req.contact_id),
+            None,
+            &translated.usage,
+            "voice_translation",
+        )?;
+    }
     let response = client.post(translator.audio_api_url("speech")).bearer_auth(translator.audio_api_key()?)
         .json(&json!({"model":"gpt-4o-mini-tts", "voice":voice, "input":translation, "response_format":"mp3", "instructions":format!("Speak naturally in {target}. Read the provided text faithfully without additions.")})).send().await?;
     let audio = checked_bytes(response, MAX_BYTES).await?;
@@ -252,11 +273,9 @@ pub async fn prepare(
 ) -> Response {
     result_response(
         async {
-            let _guard = if state
-                .store
-                .get_conversation_settings(&req.contact_id)?
-                .translation_enabled
-            {
+            let (epoch, settings) = state
+                .translation_snapshot(|| state.store.get_conversation_settings(&req.contact_id));
+            let _guard = if settings?.translation_enabled {
                 Some(
                     tokio::time::timeout(Duration::from_secs(180), state.voice_lock.lock())
                         .await
@@ -265,10 +284,15 @@ pub async fn prepare(
             } else {
                 None
             };
-            let note = build_note(&state, req, false, uuid::Uuid::new_v4().to_string()).await?;
-            state
-                .store
-                .save_voice_note(&note.id, &serde_json::to_string(&note)?)?;
+            let note =
+                build_note(&state, req, false, uuid::Uuid::new_v4().to_string(), epoch).await?;
+            let payload = serde_json::to_string(&note)?;
+            {
+                let _account = state
+                    .translation_session(epoch)
+                    .context("Session changed while preparing. Please reconnect.")?;
+                state.store.save_voice_note(&note.id, &payload)?;
+            }
             Ok(note.public())
         }
         .await,
@@ -280,13 +304,15 @@ pub async fn translate_received(
 ) -> Response {
     result_response(
         async {
-            if let Some(note) = cached_received(&state, &message_id)? {
+            let (epoch, cached) =
+                state.translation_snapshot(|| cached_received(&state, &message_id));
+            if let Some(note) = cached? {
                 return Ok(note.public());
             }
             let _guard = tokio::time::timeout(Duration::from_secs(180), state.voice_lock.lock())
                 .await
                 .context("Voice translation is busy. Please try again shortly.")?;
-            Ok(translate_received_inner(&state, &message_id)
+            Ok(translate_received_inner(&state, &message_id, epoch)
                 .await?
                 .public())
         }
@@ -334,26 +360,34 @@ pub(super) fn cached_received(state: &AppState, message_id: &str) -> Result<Opti
 pub(super) async fn translate_received_inner(
     state: &AppState,
     message_id: &str,
+    epoch: u64,
 ) -> Result<VoiceNote> {
-    if let Some(note) = cached_received(state, message_id)? {
-        return Ok(note);
-    }
-    let id = received_key(state, message_id)?;
-    let message = state
-        .store
-        .get_message_by_id(message_id)?
-        .context("Message not found")?;
-    if !state
-        .store
-        .get_conversation_settings(&message.contact_id)?
-        .translation_enabled
-    {
-        bail!("Translation is off for this conversation. Enable it in Conversation settings.");
-    }
-    let (data, _) = state
-        .store
-        .get_message_media(message_id)?
-        .context("Audio has not downloaded yet. Please try again.")?;
+    let (id, message, data) = {
+        // A manual or automatic caller may have waited for the voice lock.
+        let _account = state
+            .translation_session(epoch)
+            .context("Session changed while translating. Please reconnect.")?;
+        if let Some(note) = cached_received(state, message_id)? {
+            return Ok(note);
+        }
+        let id = received_key(state, message_id)?;
+        let message = state
+            .store
+            .get_message_by_id(message_id)?
+            .context("Message not found")?;
+        if !state
+            .store
+            .get_conversation_settings(&message.contact_id)?
+            .translation_enabled
+        {
+            bail!("Translation is off for this conversation. Enable it in Conversation settings.");
+        }
+        let (data, _) = state
+            .store
+            .get_message_media(message_id)?
+            .context("Audio has not downloaded yet. Please try again.")?;
+        (id, message, data)
+    };
     let note = build_note(
         state,
         PrepareRequest {
@@ -366,8 +400,13 @@ pub(super) async fn translate_received_inner(
         },
         true,
         id,
+        epoch,
     )
     .await?;
+    let payload = serde_json::to_string(&note)?;
+    let _account = state
+        .translation_session(epoch)
+        .context("Session changed while translating. Please reconnect.")?;
     if !state
         .store
         .get_conversation_settings(&note.contact_id)?
@@ -375,9 +414,7 @@ pub(super) async fn translate_received_inner(
     {
         bail!("Translation was turned off while this voice note was processing.");
     }
-    state
-        .store
-        .save_voice_note(&note.id, &serde_json::to_string(&note)?)?;
+    state.store.save_voice_note(&note.id, &payload)?;
     if !message.is_from_me {
         state.store.update_voice_transcript(
             message_id,

@@ -89,18 +89,19 @@ pub async fn sample(
     result_response(async {
         if !valid_voice(&preference) { bail!("Unknown voice preference."); }
         let key = format!("sample-v1-{preference}");
-        if let Some((payload,_,_,_)) = state.store.voice_note(&key)? { return Ok(serde_json::from_str(&payload)?); }
+        let (epoch, cached) = state.translation_snapshot(|| state.store.voice_note(&key));
+        if let Some((payload,_,_,_)) = cached? { return Ok(serde_json::from_str(&payload)?); }
         let _guard = state.voice_lock.try_lock().map_err(|_| anyhow::anyhow!("Another recording is processing. Try the preview again shortly."))?;
         let translator = state.translator().context("Voice translation is not configured on this server.")?;
-        let epoch = state.voice_epoch.load(std::sync::atomic::Ordering::SeqCst);
         let voice = select_voice(&preference, &[]);
         let response = reqwest::Client::builder().timeout(Duration::from_secs(45)).build()?
             .post(translator.audio_api_url("speech")).bearer_auth(translator.audio_api_key()?)
             .json(&json!({"model":"gpt-4o-mini-tts","voice":voice,"input":"This is the voice I will use for translated messages.","response_format":"mp3"})).send().await?;
         let bytes = checked_bytes(response, 1024*1024).await?;
         let value = json!({"audioData":B64.encode(bytes),"mimeType":"audio/mpeg"});
-        if epoch != state.voice_epoch.load(std::sync::atomic::Ordering::SeqCst) { bail!("Session changed. Please reconnect."); }
-        state.store.save_voice_note(&key, &value.to_string())?;
+        let payload = value.to_string();
+        let _account = state.translation_session(epoch).context("Session changed. Please reconnect.")?;
+        state.store.save_voice_note(&key, &payload)?;
         Ok(value)
     }.await)
 }
