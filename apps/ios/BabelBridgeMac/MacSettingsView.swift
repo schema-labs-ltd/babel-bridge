@@ -65,8 +65,12 @@ struct MacSettingsView: View {
 
     private var settingsHeader: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Babel Bridge Settings")
-                .font(.title2.bold())
+            HStack {
+                Text("Babel Bridge Settings")
+                    .font(.title2.bold())
+                Spacer()
+                WhatsNewLink()
+            }
             Text("Connection, translation intelligence and appearance")
                 .foregroundStyle(.secondary)
         }

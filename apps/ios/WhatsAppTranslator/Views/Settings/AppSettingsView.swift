@@ -41,6 +41,22 @@ private struct DeviceNotificationTestRow: View {
 }
 #endif
 
+// Public Help destinations never depend on the connected server or account.
+enum ProjectLinks {
+    static let whatsNew = URL(string: "https://schema-labs-ltd.github.io/babel-bridge/whats-new.html")!
+    static let repository = URL(string: "https://github.com/schema-labs-ltd/babel-bridge")!
+    static let issues = repository.appending(path: "issues")
+}
+
+struct WhatsNewLink: View {
+    var body: some View {
+        Link(destination: ProjectLinks.whatsNew) {
+            Label("What’s new", systemImage: "arrow.up.right.square")
+        }
+        .accessibilityIdentifier("whats-new-link")
+    }
+}
+
 struct AppSettingsView: View {
     @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
@@ -70,6 +86,10 @@ struct AppSettingsView: View {
                     if !session.demoMode { DeviceNotificationTestRow() }
                     #endif
                 }
+                Section {
+                    WhatsNewLink()
+                }
+
                 VoicePreferenceSection(scope: "outgoing")
 
                 Section("Connection") {
