@@ -30,11 +30,11 @@
       "inputs": ["terraform"]
     },
     "test": {
-      "command": "terraform -chdir=terraform init -backend=false -input=false -lockfile=readonly >/dev/null && terraform -chdir=terraform test",
+      "command": "bash tests/check-push.sh && terraform -chdir=terraform init -backend=false -input=false -lockfile=readonly >/dev/null && terraform -chdir=terraform test",
       "options": {
         "cwd": "{projectRoot}"
       },
-      "inputs": ["terraform"],
+      "inputs": ["terraform", "{projectRoot}/tests/*.sh"],
       "dependsOn": ["lint"]
     }
   }
