@@ -20,8 +20,21 @@ fn setup() -> (MessageStore, PathBuf) {
 
 #[test]
 fn notification_poll_work_is_bounded_as_unrelated_history_grows() {
-    for history in [32, 10_000] {
+    for (history, analyze_first) in [(32, false), (10_000, false), (10_000, true)] {
         let (store, dir) = setup();
+        let latest = test_message("latest", history + 1);
+        let initial_stats = if analyze_first {
+            // Statistics for a single message can favor a scan even after a large import.
+            store
+                .add_message_with_notification(&latest, Some(true))
+                .unwrap();
+            store.conn.lock().unwrap().execute_batch("ANALYZE").unwrap();
+            store.finish_notification(&latest.id).unwrap();
+            "before growth"
+        } else {
+            store.add_message(&latest).unwrap();
+            "none"
+        };
         store
             .conn
             .lock()
@@ -35,9 +48,6 @@ fn notification_poll_work_is_bounded_as_unrelated_history_grows() {
                 params![history, CHAT],
             )
             .unwrap();
-        store
-            .add_message(&test_message("latest", history + 1))
-            .unwrap();
         let steps = Arc::new(AtomicUsize::new(0));
         let counter = steps.clone();
         store.conn.lock().unwrap().progress_handler(
@@ -50,7 +60,7 @@ fn notification_poll_work_is_bounded_as_unrelated_history_grows() {
         // Include orphan cleanup in every measurement. Collect statistics both
         // with and without a pending row, since SQLite can choose different plans.
         for (stats, prepare_stats) in [
-            ("none", ""),
+            (initial_stats, ""),
             ("empty", "DELETE FROM pending_notifications; ANALYZE"),
             ("populated", "ANALYZE; DELETE FROM pending_notifications"),
         ] {
