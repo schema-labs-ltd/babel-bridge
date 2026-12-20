@@ -52,7 +52,14 @@ struct ChatListView: View {
             #endif
             .navigationTitle("Chats")
             .platformInlineNavigationTitle()
-            .platformChatNavigationBackground()
+            #if os(iOS)
+            // This column has pinned controls immediately below the title.
+            // A scroll-driven navigation background can grow over them after
+            // a refresh, even when the List's own top effect is disabled.
+            // Give just the sidebar a persistent bar like the pre-26 layout.
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            #endif
             .overlay {
                 if session.contacts.isEmpty {
                     ContentUnavailableView(
