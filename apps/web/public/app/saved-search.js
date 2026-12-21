@@ -143,8 +143,9 @@ export function bindSavedSearch(app) {
   // A single mobile Back entry contains no query, chat or message data.
   // Reopening during history.back() waits for its pop before marking again.
   let returning = false;
+  let mobile = false;
   function markOpen() {
-    if (app.isMobile() && !returning && !history.state?.savedSearch)
+    if (mobile && !returning && !history.state?.savedSearch)
       history.pushState({ savedSearch: true }, '');
   }
   function close(replacing = false) {
@@ -171,6 +172,28 @@ export function bindSavedSearch(app) {
     if (!id || ids.has(id) || selected?.neighbors.has(id)) return stale();
     request?.changes.add(id);
   }
+  // The saved pixel offset still wins if the row is in view. Wrapping
+  // changes the heights of earlier rows when rotating the device.
+  function keepInView() {
+    if (!dialog.open) return;
+    const list = selected ? context : results;
+    const item = selected
+      ? context.querySelector('[aria-current]')
+      : document.activeElement;
+    if (item?.parentElement !== list) return;
+    const view = list.getBoundingClientRect();
+    const row = item.getBoundingClientRect();
+    const visible =
+      Math.min(view.bottom, row.bottom) - Math.max(view.top, row.top);
+    if (visible < Math.min(44, view.height, row.height))
+      item.scrollIntoView({ block: 'center' });
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(keepInView);
+    observer.observe(results);
+    observer.observe(context);
+  } else window.addEventListener('resize', keepInView);
+
   function backToResults() {
     if (!selected) return close();
     const { button, top } = selected;
@@ -179,6 +202,7 @@ export function bindSavedSearch(app) {
     status.textContent = describe();
     results.scrollTop = top;
     button.focus({ preventScroll: true });
+    keepInView();
   }
 
   async function load() {
@@ -292,6 +316,8 @@ export function bindSavedSearch(app) {
     session?.signal.addEventListener('abort', close);
     reset(prompt);
     dialog.showModal();
+    // Keep ownership across rotation, including a phone opened in landscape.
+    mobile = app.isMobile() || window.matchMedia('(pointer: coarse)').matches;
     markOpen();
     input.focus();
   });

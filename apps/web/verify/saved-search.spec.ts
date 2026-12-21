@@ -114,7 +114,8 @@ test("Search messages opens a saved match without reading or leaving the inbox",
     messageId: "odd '[] " + i,
     timestamp: 1800 - i,
     editedAtMs: 1900 + i,
-    excerpt: phrase + " <img> " + i,
+    excerpt:
+      phrase + " <img> " + i + " — " + "a saved message ".repeat(6).trim(),
     source: "translatedCaption",
   }));
   const searchUrl = new URL("/api/message-search", page.url()).href;
@@ -155,6 +156,13 @@ test("Search messages opens a saved match without reading or leaving the inbox",
         earlierIncomplete: true,
         laterIncomplete: true,
         messages: [
+          ...Array.from({ length: 5 }, (_, index) => ({
+            messageId: "before-" + index,
+            timestamp: timestamp - 5 + index,
+            kind: "text",
+            isFromMe: false,
+            originalText: "A nearby message. ".repeat(6),
+          })),
           {
             messageId,
             timestamp,
@@ -194,7 +202,8 @@ test("Search messages opens a saved match without reading or leaving the inbox",
   const savedTop = await results.evaluate((el) => el.scrollTop);
   expect(savedTop).toBeGreaterThan(0);
   await selected.press("Enter");
-  await expect(lines).toContainText(sample.excerpt);
+  const match = lines.filter({ has: page.locator(".saved-match") });
+  await expect(match).toContainText(sample.excerpt);
   await expect(dialog.locator("img")).toHaveCount(0);
   await expect(dialog).toContainText("Some earlier messages");
   await expect(dialog).toContainText("Some later messages");
@@ -206,8 +215,27 @@ test("Search messages opens a saved match without reading or leaving the inbox",
   await expect
     .poll(() => results.evaluate((el) => el.scrollTop))
     .toBeCloseTo(savedTop, 0);
-  if (mobile) await page.goBack();
-  else await action("Close").click();
+  if (mobile) {
+    const portrait = page.viewportSize()!;
+    const landscape = { width: 844, height: 390 };
+    await selected.press("Enter");
+    await expect(match).toBeFocused();
+    await page.setViewportSize(landscape);
+    await expect(match).toBeInViewport({ ratio: 0.25 });
+    await page.goBack();
+    await expect(selected).toBeFocused();
+    await expect(selected).toBeInViewport({ ratio: 0.25 });
+    await page.setViewportSize(portrait);
+    await expect(selected).toBeInViewport({ ratio: 0.25 });
+    await page.goBack();
+    await expect(dialog).toBeHidden();
+    await page.setViewportSize(landscape);
+    await launch.click();
+    await expect(field).toHaveValue("");
+    await page.goBack();
+    await expect(dialog).toBeHidden();
+    await page.setViewportSize(portrait);
+  } else await action("Close").click();
   await expect(dialog).toBeHidden();
   await expect(filter).toHaveValue("Lucía");
 
