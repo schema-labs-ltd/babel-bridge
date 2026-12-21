@@ -30,6 +30,7 @@ export const contactsMethods = {
         this.applyStoredContactMetadata(contact),
       );
       this.avatarContactsReady = true;
+      this.savedSearch?.contactsChanged();
       this.syncInboxControls();
       this.renderContacts();
       if (
@@ -280,7 +281,9 @@ export const contactsMethods = {
       if (tracker.paused) return;
       const root = document.getElementById('messages-list');
       const chatView = document.getElementById('chat-view');
-      const covered = [...document.querySelectorAll('.modal')].some(
+      const covered = [
+        ...document.querySelectorAll('.modal, #saved-search[open]'),
+      ].some(
         (el) =>
           !el.classList.contains('hidden') &&
           el.getBoundingClientRect().height > 0,

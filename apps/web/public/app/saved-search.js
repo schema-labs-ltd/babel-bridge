@@ -1,0 +1,363 @@
+import {
+  canSearch,
+  checkContext,
+  checkPage,
+  contextTarget,
+  readSaved,
+} from './saved-search-data.js?v=20261221-search';
+
+const labels = {
+  original: 'Original',
+  translation: 'Translation',
+  caption: 'Caption',
+  translatedCaption: 'Translated caption',
+};
+const media = {
+  image: 'Photo',
+  video: 'Video',
+  document: 'Document',
+  audio: 'Audio',
+  sticker: 'Sticker',
+  location: 'Location',
+  contact: 'Contact',
+  poll: 'Poll',
+  text: 'Text',
+};
+const when = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
+function node(tag, text, style) {
+  const item = document.createElement(tag);
+  item.textContent = text;
+  if (style) item.className = style;
+  return item;
+}
+
+function hitButton(hit, name) {
+  const button = node('button', '', 'saved-hit');
+  button.type = 'button';
+  button.append(
+    node('strong', name),
+    node('span', hit.excerpt, 'saved-excerpt'),
+    node('small', labels[hit.source] + ' · ' + when.format(hit.timestamp)),
+  );
+  return button;
+}
+
+function messageLine(row, name, selected) {
+  const line = node('article', '');
+  const speaker = row.isFromMe ? 'You' : row.senderName || name;
+  line.append(node('strong', speaker));
+  if (selected) {
+    line.setAttribute('aria-current', 'true');
+    line.tabIndex = -1;
+    line.append(node('span', 'Match', 'saved-match'));
+  }
+  if (row.kind !== 'text') line.append(node('small', media[row.kind]));
+  if (row.originalText) line.append(node('p', row.originalText));
+  if (row.translatedText && row.translatedText !== row.originalText)
+    line.append(node('small', 'Translation'), node('p', row.translatedText));
+  line.append(node('small', when.format(row.timestamp)));
+  return line;
+}
+
+const prompt = 'Enter a phrase to search messages saved across all chats.';
+
+export function bindSavedSearch(app) {
+  const launch = document.getElementById('saved-search-open');
+  if (!launch || app.savedSearch) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'saved-search';
+  dialog.setAttribute('aria-labelledby', 'saved-search-heading');
+  dialog.innerHTML = `
+    <header><h2 id="saved-search-heading">Search messages</h2>
+      <button type="button" id="saved-search-close">Close</button></header>
+    <form autocomplete="off">
+      <input id="saved-search-query" aria-label="Message text" placeholder="Words or phrase" autocomplete="off" spellcheck="false" autocapitalize="off" enterkeyhint="search">
+      <button type="button" id="saved-search-clear">Clear</button>
+      <button class="saved-primary" type="submit">Search</button>
+    </form>
+    <nav hidden aria-label="Message context">
+      <button id="saved-search-back">Back to results</button>
+      <button id="saved-search-chat" class="saved-primary" hidden>Open chat</button>
+    </nav>
+    <p role="status" tabindex="-1" id="saved-search-status"></p>
+    <button id="saved-search-retry" hidden>Try again</button>
+    <div id="saved-search-results"></div>
+    <div id="saved-search-context" hidden></div>
+    <button id="saved-search-older" hidden>Search older</button>`;
+  document.body.append(dialog);
+  const get = (selector) => dialog.querySelector(selector);
+  const form = get('form'),
+    input = get('input'),
+    nav = get('nav');
+  const status = get('#saved-search-status'),
+    retry = get('#saved-search-retry');
+  const results = get('#saved-search-results'),
+    context = get('#saved-search-context');
+  const older = get('#saved-search-older'),
+    back = get('#saved-search-back'),
+    chat = get('#saved-search-chat');
+
+  const ids = new Set();
+  const chats = new Set();
+  let session,
+    request,
+    query = '',
+    cursor = null,
+    selected = null;
+  const contact = (id) => app.contacts.find((c) => c.id === id);
+  const ready = () => dialog.open && canSearch(app, session);
+  const describe = () =>
+    ids.size
+      ? ids.size +
+        (ids.size === 1 ? ' match' : ' matches') +
+        (cursor ? ' · More messages to search' : '')
+      : cursor
+        ? 'No matches yet. Search older messages to continue.'
+        : 'No messages matched this phrase.';
+  function stop() {
+    request?.controller.abort();
+    request = null;
+    retry.hidden = true;
+    older.disabled = false;
+  }
+  function showResults() {
+    stop();
+    form.hidden = results.hidden = false;
+    context.hidden = nav.hidden = chat.hidden = true;
+    context.replaceChildren();
+    older.hidden = !cursor;
+  }
+  function reset(message = '') {
+    query = '';
+    cursor = selected = null;
+    ids.clear();
+    chats.clear();
+    results.replaceChildren();
+    showResults();
+    status.textContent = message;
+  }
+  // A single mobile Back entry contains no query, chat or message data.
+  // Reopening during history.back() waits for its pop before marking again.
+  let returning = false;
+  function markOpen() {
+    if (app.isMobile() && !returning && !history.state?.savedSearch)
+      history.pushState({ savedSearch: true }, '');
+  }
+  function close(replacing = false) {
+    if (!session && !dialog.open) return false;
+    session?.signal.removeEventListener('abort', close);
+    session = null;
+    input.value = '';
+    reset();
+    dialog.close();
+    launch.focus({ preventScroll: true });
+    if (!returning && history.state?.savedSearch) {
+      if (replacing === true) return true;
+      returning = true;
+      history.back();
+    }
+    return false;
+  }
+  function stale() {
+    reset('Messages changed. Search again for current results.');
+    input.focus();
+  }
+  function changed(id) {
+    if (!dialog.open || (!request && !ids.size && !cursor)) return;
+    if (!id || ids.has(id) || selected?.neighbors.has(id)) return stale();
+    request?.changes.add(id);
+  }
+  function backToResults() {
+    if (!selected) return close();
+    const { button, top } = selected;
+    selected = null;
+    showResults();
+    status.textContent = describe();
+    results.scrollTop = top;
+    button.focus({ preventScroll: true });
+  }
+
+  async function load() {
+    const moveFocus = [older, retry].includes(document.activeElement);
+    stop();
+    if (!ready()) {
+      status.textContent = 'Connect and load your chats before searching.';
+      return;
+    }
+    const op = { controller: new AbortController(), changes: new Set() };
+    request = op;
+    const current = () => request === op && ready();
+    const target = selected && contextTarget(selected.hit, query);
+    older.disabled = true;
+    status.textContent = target
+      ? 'Loading nearby messages…'
+      : cursor
+        ? 'Searching older messages…'
+        : 'Searching messages…';
+    // Retry disappears and Search older is disabled during the request.
+    if (moveFocus) (target ? back : status).focus({ preventScroll: true });
+    try {
+      const data = await readSaved(
+        app,
+        op.controller.signal,
+        target ? '/api/message-context' : '/api/message-search',
+        target || (cursor ? { query, cursor } : { query }),
+      );
+      if (!current() || data === undefined) return;
+      if (target) {
+        if (data === null || !contact(target.contactId)) {
+          status.textContent =
+            'This message changed or is no longer available.';
+          return;
+        }
+        checkContext(data, target);
+        if (data.messages.some((m) => op.changes.has(m.messageId)))
+          return stale();
+        const name = app.getContactDisplayName(contact(target.contactId));
+        const lines = data.messages.map((m) =>
+          messageLine(m, name, m.messageId === target.messageId),
+        );
+        selected.neighbors = new Set(data.messages.map((m) => m.messageId));
+        context.append(...lines);
+        if (data.earlierIncomplete)
+          context.prepend(
+            node('p', 'Some earlier messages could not be shown.'),
+          );
+        if (data.laterIncomplete)
+          context.append(node('p', 'Some later messages could not be shown.'));
+        status.textContent = name + ' · Saved messages';
+        chat.hidden = false;
+        const match = context.querySelector('[aria-current]');
+        match.scrollIntoView({ block: 'center' });
+        match.focus({ preventScroll: true });
+      } else {
+        checkPage(data, cursor, ids);
+        if (
+          data.matches.some(
+            (hit) => op.changes.has(hit.messageId) || !contact(hit.contactId),
+          )
+        )
+          return stale();
+        const buttons = data.matches.map((hit) => {
+          const button = hitButton(
+            hit,
+            app.getContactDisplayName(contact(hit.contactId)),
+          );
+          button.addEventListener('click', () => {
+            if (!ready() || !results.contains(button)) return;
+            stop();
+            selected = {
+              button,
+              hit,
+              top: results.scrollTop,
+              neighbors: new Set(),
+            };
+            form.hidden = results.hidden = older.hidden = true;
+            context.hidden = nav.hidden = false;
+            back.focus();
+            void load();
+          });
+          return button;
+        });
+        for (const hit of data.matches) {
+          ids.add(hit.messageId);
+          chats.add(hit.contactId);
+        }
+        results.append(...buttons);
+        cursor = data.nextCursor;
+        older.hidden = !cursor;
+        older.disabled = false;
+        status.textContent = describe();
+        (buttons[0] || (cursor ? older : input)).focus();
+      }
+    } catch {
+      if (!current()) return;
+      status.textContent = target
+        ? 'Could not load nearby messages.'
+        : 'Could not search messages.';
+      retry.hidden = false;
+      retry.focus();
+    } finally {
+      if (current()) request = null;
+    }
+  }
+
+  launch.addEventListener('click', () => {
+    if (dialog.open) return;
+    session = app.avatarSession;
+    session?.signal.addEventListener('abort', close);
+    reset(prompt);
+    dialog.showModal();
+    markOpen();
+    input.focus();
+  });
+  input.addEventListener('input', () => reset(input.value ? '' : prompt));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    reset();
+    query = input.value.trim();
+    if (!query || [...query].length > 120) {
+      status.textContent = 'Enter between 1 and 120 characters.';
+      input.focus();
+      return;
+    }
+    void load();
+  });
+  get('#saved-search-clear').addEventListener('click', () => {
+    input.value = '';
+    reset(prompt);
+    input.focus();
+  });
+  get('#saved-search-close').addEventListener('click', close);
+  back.addEventListener('click', backToResults);
+  retry.addEventListener('click', load);
+  older.addEventListener('click', load);
+  chat.addEventListener('click', () => {
+    const id = selected?.hit.contactId;
+    if (!ready() || chat.hidden || !contact(id)) return stale();
+    // Reselecting the active chat resets its reading position and reply.
+    if (id === app.currentContactId) return close();
+    void app.selectContact(id);
+  });
+  // A disabled or hidden button can briefly leave focus on the document.
+  // Keep global shortcuts out of the underlying workspace in that case too.
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (!dialog.open) return;
+      event.stopPropagation();
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault();
+        backToResults();
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k')
+        event.preventDefault();
+    },
+    true,
+  );
+  dialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    backToResults();
+  });
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) close();
+  });
+  app.savedSearch = {
+    close,
+    changed,
+    contactsChanged() {
+      if (dialog.open && [...chats].some((id) => !contact(id))) stale();
+    },
+    popstate() {
+      if (returning) returning = false;
+      else if (dialog.open) backToResults();
+      else return !!history.state?.savedSearch;
+      if (dialog.open) markOpen();
+      return true;
+    },
+  };
+}

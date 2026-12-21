@@ -432,6 +432,7 @@ export const menuEventsMethods = {
 
   // Close chat view (mobile)
   closeChat() {
+    this.savedSearch?.close();
     this.resetTranslationWork?.();
     this.resetReading?.();
     this.cancelConversationLoad?.();

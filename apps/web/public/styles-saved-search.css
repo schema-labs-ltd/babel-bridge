@@ -1,0 +1,181 @@
+.inbox-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.inbox-search-row .inbox-search {
+  padding: 8px;
+  gap: 6px;
+}
+.inbox-search-row input {
+  min-width: 0;
+}
+.inbox-search-row svg {
+  flex-shrink: 0;
+}
+
+#saved-search-open,
+#saved-search button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--surface-outline-strong);
+  border-radius: 12px;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#saved-search-open,
+#saved-search .saved-primary {
+  border-color: rgba(var(--accent-rgb), 0.55);
+  background: rgba(var(--accent-rgb), 0.12);
+}
+#saved-search-open {
+  font-size: 13px;
+  padding: 8px 10px;
+}
+#saved-search-open:hover,
+#saved-search button:hover {
+  background: rgba(var(--accent-rgb), 0.22);
+}
+#saved-search-open:focus-visible,
+#saved-search :focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -3px;
+}
+
+#saved-search {
+  --available: var(--viewport-height, 100dvh);
+  position: fixed;
+  inset: 0 0 auto;
+  width: min(570px, 100vw - 24px);
+  height: min(680px, var(--available) - 40px);
+  max-height: none;
+  max-width: none;
+  margin: max(20px, (var(--available) - 680px) / 2) auto 0;
+  border: 1px solid var(--surface-outline-strong);
+  border-radius: 22px;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  box-shadow: 0 16px 52px var(--shadow-color);
+  padding: 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#saved-search::backdrop {
+  background: rgba(9, 16, 21, 0.6);
+}
+#saved-search[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#saved-search [hidden] {
+  display: none;
+}
+#saved-search :is(header, form, nav) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+#saved-search h2 {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+#saved-search input {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  background: var(--bg-primary);
+  border: 1px solid var(--surface-outline-strong);
+  border-radius: 12px;
+  padding: 0 12px;
+  font-size: 16px;
+  height: 44px;
+}
+#saved-search :is(small, #saved-search-status) {
+  display: block;
+  color: color-mix(in srgb, var(--text-primary) 80%, var(--text-secondary));
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+#saved-search-status:empty {
+  display: none;
+}
+#saved-search-results,
+#saved-search-context {
+  flex: 1 0 66px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#saved-search .saved-hit,
+#saved-search article {
+  flex: none;
+  display: block;
+  text-align: start;
+  padding: 14px;
+  font-size: 15px;
+  border-radius: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+#saved-search .saved-hit {
+  background: var(--bg-primary);
+}
+#saved-search .saved-hit:hover {
+  background: var(--bg-tertiary);
+}
+#saved-search .saved-excerpt,
+#saved-search article p {
+  margin: 5px 0;
+  display: block;
+  white-space: pre-wrap;
+  font-weight: 400;
+}
+#saved-search article[aria-current] {
+  background: rgba(var(--accent-rgb), 0.12);
+  border-inline-start: 4px solid var(--accent-color);
+}
+#saved-search .saved-match {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  margin-inline-start: 8px;
+  padding: 2px 7px;
+  border-radius: 12px;
+  background: var(--bg-secondary);
+}
+#saved-search-context > p {
+  font-size: 14px;
+  text-align: center;
+}
+@media (max-width: 480px), (max-height: 480px) {
+  #saved-search {
+    inset: 0 0 auto;
+    width: 100vw;
+    height: var(--available);
+    border-radius: 0;
+    margin: 0;
+    padding: max(8px, env(safe-area-inset-top)) 12px
+      max(8px, env(safe-area-inset-bottom));
+  }
+  #saved-search[open] {
+    gap: 8px;
+  }
+  #saved-search button {
+    padding: 8px;
+  }
+  #saved-search :is(form, nav) {
+    gap: 5px;
+  }
+}

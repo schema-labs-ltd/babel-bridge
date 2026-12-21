@@ -62,6 +62,7 @@ export const conversationMethods = {
   },
   // Select a contact
   async selectContact(contactId) {
+    const replaceSearch = this.savedSearch?.close(this.isMobile());
     try {
       this.closeCommandPalette();
       this.resetTranslationWork?.();
@@ -95,7 +96,7 @@ export const conversationMethods = {
 
       // Push history state for mobile back button
       if (this.isMobile()) {
-        history.pushState(
+        history[replaceSearch ? 'replaceState' : 'pushState'](
           { chat: contactId },
           '',
           `?chat=${encodeURIComponent(contactId)}`,

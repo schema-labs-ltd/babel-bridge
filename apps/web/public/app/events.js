@@ -1,5 +1,6 @@
 // Core DOM event bindings for the inbox, composer, attachments and message list.
 
+import { bindSavedSearch } from './saved-search.js?v=20261221-search';
 import { observeComposer } from './composer-layout.js?v=20261220-composer';
 import { changePreview } from './conversation-scroll.js?v=20261220-history';
 
@@ -42,6 +43,7 @@ export const eventsMethods = {
 
   // Bind UI events
   bindEvents() {
+    bindSavedSearch(this);
     // Logout button
     document.getElementById('logout-button')?.addEventListener('click', () => {
       this.handleLogout();
@@ -130,6 +132,7 @@ export const eventsMethods = {
 
     // Handle browser back button on mobile
     window.addEventListener('popstate', (e) => {
+      if (this.savedSearch?.popstate()) return;
       if (this.currentContactId && this.isMobile()) {
         e.preventDefault();
         this.closeChat();
