@@ -185,6 +185,16 @@ do. Logs and result bundles go to `output/verify/ios/`. The iPad and watch
 simulators retry a failed test once. The job summary identifies every test
 that needed a retry. The iPhone runs each test once.
 
+The iPhone job also installs the app and uses `xcrun simctl push` with
+`Fixtures/communication-notification.apns`. Simulator delivery can bypass the
+Notification Service, so a separate test runs the extension handler with the
+same payload and checks the displayed text, tap destination and completion.
+This uses a synthetic group message without an avatar and never contacts APNs.
+After a deliberate server payload change, run
+`UPDATE_FIXTURES=1 cargo test communication_notification_fixture` at the
+repository root and review the fixture diff. Only the simulator needs the
+extra `Simulator Target Bundle` field.
+
 ## Xcode Cloud
 
 `apps/ios/ci_scripts/ci_post_clone.sh` is the repo-side hook. It downloads XcodeGen

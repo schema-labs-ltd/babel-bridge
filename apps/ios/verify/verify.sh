@@ -6,7 +6,7 @@
 #                 extensions (Notification Service, Send Activity, Intents)
 #   archive-mac   Release archive of BabelBridgeMac, unsigned
 #   archive-watch Release archive of the BabelBridgeWatch scheme, unsigned
-#   ui-iphone     ConversationTranslationUITests on an iPhone 17
+#   ui-iphone     Notification Service and ConversationTranslationUITests on an iPhone 17
 #   ui-ipad       ConversationTranslationUITests on an iPad
 #   ui-watch      BabelBridgeWatchUITests on an Apple Watch
 #
@@ -160,6 +160,41 @@ archive_mac() {
   echo "  Babel Bridge.app archived"
 }
 
+# simctl accepts a push even on runtimes that bypass the service extension.
+# Run the extension's actual handler with the same fixture as a separate check.
+notification() {
+  local udid=$1
+  local app="${derived}/ui-ios/Build/Products/Debug-iphonesimulator/WhatsAppTranslator.app"
+  local fixture="${root}/apps/ios/Fixtures/communication-notification.apns"
+  step "Check the Notification Service with the server's sample message"
+  expect_bundles "$app" PlugIns/NotificationService.appex
+  # Check the resolved metadata in the packaged extension, not just the
+  # source files compiled into the test bundle.
+  python3 - "$app/PlugIns/NotificationService.appex" <<'PY'
+from pathlib import Path
+import plistlib, sys
+
+bundle = Path(sys.argv[1])
+info = plistlib.loads((bundle / "Info.plist").read_bytes())
+extension = info["NSExtension"]
+if extension["NSExtensionPointIdentifier"] != "com.apple.usernotifications.service":
+    sys.exit("Incorrect Notification Service extension point")
+if extension["NSExtensionPrincipalClass"] != "NotificationService.NotificationService":
+    sys.exit("Incorrect Notification Service principal class")
+if not (bundle / info["CFBundleExecutable"]).is_file():
+    sys.exit("Missing Notification Service executable")
+PY
+  rm -rf "${out}/notification.xcresult"
+  xcb notification test-without-building \
+    -project "$project" -scheme WhatsAppTranslator \
+    -destination "id=${udid}" -derivedDataPath "${derived}/ui-ios" \
+    -only-testing:WhatsAppTranslatorTests/WhatsAppTranslatorTests/testServerNotificationReachesServiceExtension \
+    -resultBundlePath "${out}/notification.xcresult" "${unsigned[@]}"
+  expect_tests notification
+  xcrun simctl install "$udid" "$app"
+  xcrun simctl push "$udid" "$fixture"
+}
+
 # ConversationTranslationUITests on one simulator: $1 is the device name, $2
 # "prefix" to match the start of the name. A run takes about 15 minutes, so
 # apple.yml runs the iPhone and the iPad in separate jobs.
@@ -200,6 +235,8 @@ ui_ios() {
     -resultBundlePath "${out}/ui-${label}.xcresult" "${unsigned[@]}"
   expect_tests "ui-${label}"
   report_retries "ui-${label}"
+  # A simulator notification must never cover the controls a UI test taps.
+  case "$1" in iPhone*) notification "$udid" ;; esac
 }
 
 # A test that passed only on its second try still passes the check, so name it

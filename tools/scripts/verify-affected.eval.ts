@@ -69,6 +69,13 @@ const CASES = [
   },
   // The cases apple.yml checked before Nx chose its jobs.
   { files: ["apps/ios/README.md"], runs: ["ios"] },
+  // CI always runs server:test, which compares the complete APNs fixture.
+  // The separate server:verify deployment smoke does not read this file.
+  {
+    files: ["apps/ios/Fixtures/communication-notification.apns"],
+    runs: ["ios"],
+  },
+  { files: ["apps/server/src/push.rs"], runs: ["server", "ios"] },
   { files: ["apps/ios/project.yml"], runs: ["ios", "ios-live"] },
   {
     files: ["apps/ios/WhatsAppTranslator/App/AppSession.swift"],
