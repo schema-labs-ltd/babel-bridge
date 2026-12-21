@@ -110,6 +110,22 @@ extension WhatsAppTranslatorTests {
         XCTAssertGreaterThan(long.height, short.height)
     }
 
+    func testChatRefreshRequiresAnIntentionalPullAndRelease() {
+        for inset: CGFloat in [0, 54, 116, 166, 240] {
+            XCTAssertEqual(ChatRefreshPull(offset: -inset, topInset: inset), .resting)
+            XCTAssertEqual(ChatRefreshPull(offset: 40 - inset, topInset: inset), .resting)
+            let short = ChatRefreshPull(offset: -inset - 63, topInset: inset)
+            XCTAssertEqual(short, .pulling)
+            XCTAssertFalse(short.released(from: .interacting, to: .idle))
+            let ready = ChatRefreshPull(offset: -inset - 64, topInset: inset)
+            XCTAssertTrue(ready.released(from: .interacting, to: .decelerating))
+            XCTAssertTrue(ready.released(from: .interacting, to: .idle))
+            XCTAssertFalse(ready.released(from: .tracking, to: .interacting))
+            XCTAssertFalse(ready.released(from: .decelerating, to: .idle))
+            XCTAssertFalse(ready.released(from: .animating, to: .idle))
+        }
+    }
+
     func testChatFiltersDistinguishUnreadAndGroupConversations() {
         let direct = Contact(id: "direct", name: "Direct", phone: nil, type: "private", lastMessageTime: 1, unreadCount: 2, pinnedAt: nil, lastMessagePreview: nil)
         let group = Contact(id: "group", name: "Group", phone: nil, type: "group", lastMessageTime: 2, unreadCount: 0, pinnedAt: nil, lastMessagePreview: nil)

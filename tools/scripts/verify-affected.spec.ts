@@ -134,7 +134,7 @@ test("fails when an affected job failed, was skipped or is missing", () => {
     [
       "server: expected success, got failure",
       "web: expected success, got skipped",
-      "website: affected, but verify.yml has no job for it",
+      "website: affected, but the workflow has no job for it",
     ],
   );
 });
@@ -170,4 +170,41 @@ test("the reporting job rejects missing task output even with a green changes jo
   assert.equal(report("[]").status, 0);
   assert.equal(report("").status, 1);
   assert.equal(report(undefined).status, 1);
+});
+
+test("Apple checks require both Release/UI and Debug/unit matrices", () => {
+  assert.deepEqual(
+    checkResults(["ios"], { changes: ok, ios: ok, build: ok }),
+    [],
+  );
+  assert.deepEqual(
+    checkResults(["ios"], { changes: ok, ios: ok, build: skipped }),
+    ["build: expected success, got skipped"],
+  );
+  assert.equal(checkResults(["ios"], { changes: ok, ios: ok }).length, 1);
+  assert.equal(
+    checkResults(["ios"], { changes: ok, build: ok, ios: skipped }).length,
+    1,
+  );
+  assert.deepEqual(
+    checkResults(["ios-live"], {
+      changes: ok,
+      "ios-live": ok,
+      build: skipped,
+      ios: skipped,
+    }),
+    [],
+  );
+});
+
+test("unaffected Apple jobs must actually skip", () => {
+  assert.deepEqual(
+    checkResults([], { changes: ok, build: skipped, ios: skipped }),
+    [],
+  );
+  assert.deepEqual(checkResults([], { changes: ok, build: ok, ios: ok }), [
+    "build: expected skipped, got success",
+    "ios: expected skipped, got success",
+  ]);
+  assert.deepEqual(checkResults([], { changes: ok, build: ok }), []);
 });

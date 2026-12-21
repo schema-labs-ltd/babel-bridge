@@ -172,6 +172,19 @@ xcodebuild test \
 The macOS commands turn the hardened runtime off for that unsigned run. The
 project setting stays on for signed archives.
 
+`ios:verify` (`npx nx run ios:verify`, or `apps/ios/verify/verify.sh`) is the
+production-like check from issue #138. It makes unsigned Release archives of
+`WhatsAppTranslator` (checking that the watch app, its complications and the
+three extensions are embedded), `BabelBridgeMac` and `BabelBridgeWatch`. A failure
+specific to Release builds now fails the pull request. The check also
+runs `ConversationTranslationUITests` on an iPhone 17 and an iPad on iOS 26.5,
+and `BabelBridgeWatchUITests` on an Apple Watch simulator. Set
+`VERIFY_IOS_PART` to `archive-ios`, `archive-mac`, `archive-watch`, `ui-iphone`,
+`ui-ipad` or `ui-watch` to run one part, as the `apple` workflow's `ios` jobs
+do. Logs and result bundles go to `output/verify/ios/`. The iPad and watch
+simulators retry a failed test once. The job summary identifies every test
+that needed a retry. The iPhone runs each test once.
+
 ## Xcode Cloud
 
 `apps/ios/ci_scripts/ci_post_clone.sh` is the repo-side hook. It downloads XcodeGen

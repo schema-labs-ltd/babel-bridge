@@ -36,15 +36,49 @@ final class ReadReceiptVisibilityUITests: XCTestCase {
 }
 
 @MainActor
+extension XCUIApplication {
+    // A chat can head more than one section, including a pinned copy at
+    // the top. Pick the lowest fully visible heading after scrolling settles.
+    func feedHeading(_ name: String) throws -> XCUICoordinate {
+        let label = "Open chat: \(name)"
+        let headings = buttons.matching(NSPredicate(format: "label == %@", label))
+        let deadline = Date().addingTimeInterval(10)
+        var previous: CGRect?
+        var settled: XCUIElement?
+        repeat {
+            let screen = frame
+            var lowest: (button: XCUIElement, rect: CGRect)?
+            for button in headings.allElementsBoundByIndex where button.isHittable && button.isEnabled {
+                let rect = button.frame
+                guard !rect.isEmpty, screen.contains(rect) else { continue }
+                if let lowest, lowest.rect.midY >= rect.midY { continue }
+                lowest = (button, rect)
+            }
+            if let lowest, previous == lowest.rect {
+                settled = lowest.button
+                break
+            }
+            previous = lowest?.rect
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        } while Date() < deadline
+        return center(of: try XCTUnwrap(settled, "No stable, hittable heading for \(label)"))
+    }
+
+    func openFeedSettings(for name: String) throws {
+        try feedHeading(name).press(forDuration: 1.5)
+        let item = named("Conversation settings")
+        let ready = item.wait(for: \.isHittable, toEqual: true, timeout: 10)
+        try XCTUnwrap(ready ? item : nil, "No settings action in the menu for \(name)").tap()
+    }
+}
+
+@MainActor
 final class ReplyOnlyUITests: XCTestCase {
-    func testReplyOnlyDisablesComposerUntilIncomingReplyAndCanBeTurnedOff() {
+    func testReplyOnlyDisablesComposerUntilIncomingReplyAndCanBeTurnedOff() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-demoUnifiedFeed"]
         app.launch()
-        let group = app.buttons["Open chat: Studio team"].firstMatch
-        XCTAssertTrue(group.waitForExistence(timeout: 10))
-        group.press(forDuration: 1)
-        app.buttons["Conversation settings"].tap()
+        try app.openFeedSettings(for: "Studio team")
         let toggle = app.switches["conversation-reply-only"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.value as? String, "0")
@@ -56,21 +90,21 @@ final class ReplyOnlyUITests: XCTestCase {
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
         let input = app.textViews["message-composer-input"].firstMatch
         XCTAssertFalse(input.isEnabled)
-        app.staticTexts["The new draft is ready."].firstMatch.press(forDuration: 1)
-        app.buttons["Reply"].firstMatch.tap()
+        app.staticTexts["The new draft is ready."].firstMatch.pressBubble(in: app)
+        app.named("Reply").tap()
         XCTAssertTrue(input.isEnabled)
         input.tap(); input.typeText("Thanks from Messages.")
         app.buttons["Send to Studio team"].tap()
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
-        group.tap()
+        try app.feedHeading("Studio team").tap()
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
         XCTAssertFalse(input.isEnabled)
         XCTAssertFalse(app.buttons["chat-attachment-menu"].firstMatch.isEnabled)
         XCTAssertFalse(app.buttons["Record voice note"].isEnabled)
         let blocked = XCTAttachment(screenshot: app.screenshot())
         blocked.name = "Chat composer waits for an incoming reply"; blocked.lifetime = .keepAlways; add(blocked)
-        app.staticTexts["The new draft is ready."].firstMatch.press(forDuration: 1)
-        app.buttons["Reply"].firstMatch.tap()
+        app.staticTexts["The new draft is ready."].firstMatch.pressBubble(in: app)
+        app.named("Reply").tap()
         XCTAssertTrue(input.isEnabled)
         input.tap(); input.typeText("Thanks, I’ll take a look.")
         let ready = XCTAttachment(screenshot: app.screenshot())

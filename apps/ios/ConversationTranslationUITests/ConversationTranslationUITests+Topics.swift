@@ -9,8 +9,8 @@ extension ConversationTranslationUITests {
         app.launch()
         let target = app.staticTexts["The replay is brilliant too."].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10))
-        target.press(forDuration: 1)
-        let label = app.buttons["Football"].firstMatch
+        target.pressBubble(in: app)
+        let label = app.named("Football")
         XCTAssertTrue(label.waitForExistence(timeout: 5))
         XCTAssertFalse(label.isEnabled)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
@@ -25,17 +25,18 @@ extension ConversationTranslationUITests {
         app.launch()
         let target = app.staticTexts["The replay is brilliant too."].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10))
-        target.press(forDuration: 1)
-        let label = app.buttons["Football"].firstMatch
+        target.pressBubble(in: app)
+        let label = app.named("Football")
         XCTAssertTrue(label.waitForExistence(timeout: 5))
         XCTAssertFalse(label.isEnabled, "Saved topic is information, not a message action")
         let combined = XCTAttachment(screenshot: app.screenshot())
         combined.name = "Saved topic in combined message long press menu"; combined.lifetime = .keepAlways; add(combined)
-        app.buttons["React with ❤️"].firstMatch.tap()
+        app.named("React with ❤️").tap()
         app.buttons["Open chat: Family"].firstMatch.tap()
         XCTAssertTrue(target.waitForExistence(timeout: 5))
-        target.press(forDuration: 1)
+        target.pressBubble(in: app)
         XCTAssertTrue(label.waitForExistence(timeout: 5))
+        XCTAssertFalse(label.isEnabled, "The saved topic must also be informational inside a chat")
         let chat = XCTAttachment(screenshot: app.screenshot())
         chat.name = "Saved topic in conversation long press menu"; chat.lifetime = .keepAlways; add(chat)
     }
@@ -47,8 +48,8 @@ extension ConversationTranslationUITests {
         app.buttons["Chats"].firstMatch.tap()
         let groups = app.buttons["Groups"].firstMatch
         XCTAssertTrue(groups.waitForExistence(timeout: 5))
-        let first = app.staticTexts["Community group 1"].firstMatch
-        let second = app.staticTexts["Community group 2"].firstMatch
+        let first = app.named("Community group 1")
+        let second = app.named("Community group 2")
         XCTAssertTrue(first.waitForExistence(timeout: 5))
         let initial = XCTAttachment(screenshot: app.screenshot())
         initial.name = "Chat list initial spacing"
@@ -59,14 +60,46 @@ extension ConversationTranslationUITests {
         XCTAssertLessThan(first.frame.minY - groups.frame.maxY, 60, "The first chat must sit directly below the filters")
         XCTAssertLessThan(second.frame.minY - first.frame.minY, 100, "Standard chat rows must not stack list padding on top of row padding")
         groups.tap()
+        XCTAssertTrue(groups.wait(for: \.isSelected, toEqual: true, timeout: 5),
+                      "Select Groups before exercising the tap back to All")
         let filterY = groups.frame.minY
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
         XCTAssertEqual(groups.frame.minY, filterY, accuracy: 2, "Pulling the list must not expand a blank navigation title")
-        app.swipeUp()
-        let filtersSettled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: groups)
-        XCTAssertEqual(XCTWaiter.wait(for: [filtersSettled], timeout: 5), .completed)
-        XCTAssertTrue(groups.isHittable)
-        XCTAssertEqual(groups.frame.minY, filterY, accuracy: 2)
+        // Scroll by a drag that stops before it lets go, so the list is at rest
+        // when the chip is tapped. A swipe leaves it coasting, and a tap on a
+        // coasting list only stops it, as anywhere in iOS.
+        // Drag on the list itself, which is a sidebar on iPad.
+        let row = first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        row.withOffset(CGVector(dx: 0, dy: 500)).press(
+            forDuration: 0.1, thenDragTo: row, withVelocity: .default, thenHoldForDuration: 0.5)
+        XCTAssertFalse(first.exists && first.isHittable, "The drag must scroll the first chat out of view")
+        // After a scroll the iOS 26.5 simulator reports the chips as not
+        // hittable although they are drawn in place, so check what a person
+        // sees and does: the chips stay put and a tap on one still selects it.
+        // The pinned filter bar can exist while the list is still moving.
+        // Wait for a visible row inside the scrolled list to settle instead.
+        let middle = app.named("Community group 10")
+        XCTAssertTrue(middle.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        middle.waitUntilStill()
+        XCTAssertTrue(groups.exists)
+        // On iPhone the chips stay exactly in place. The iPad sidebar collapses
+        // its large title as the list scrolls, so there they may only move up
+        // with it, and must stay on screen.
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        let checkFilterPosition = {
+            if pad {
+                XCTAssertLessThanOrEqual(groups.frame.minY, filterY + 2)
+                XCTAssertGreaterThan(groups.frame.minY, 0)
+            } else {
+                XCTAssertEqual(groups.frame.minY, filterY, accuracy: 2)
+            }
+        }
+        checkFilterPosition()
+        let all = app.buttons["All"].firstMatch
+        app.center(of: all).tap()
+        XCTAssertTrue(all.wait(for: \.isSelected, toEqual: true, timeout: 5),
+                      "One tap on the scrolled filter must select it\n\(app.debugDescription)")
+        checkFilterPosition()
         let scrolled = XCTAttachment(screenshot: app.screenshot())
         scrolled.name = "Chat list after scrolling"
         scrolled.lifetime = .keepAlways

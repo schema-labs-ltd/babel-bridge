@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct ChatListView: View {
     @Environment(AppSession.self) private var session
@@ -162,17 +165,28 @@ struct ChatListView: View {
             contactList(selection: selection)
         }
         #else
-        // A scrolled List can extend its hit region into the navigation area.
-        // Keep the filters in front and constrain the list's drawing and taps
-        // to the part of the sidebar below them, including during a refresh.
-        VStack(spacing: 0) {
-            filterBar
-                .fixedSize(horizontal: false, vertical: true)
-                .zIndex(1)
-            contactList(selection: selection)
-                .refreshable { await session.refresh(reportTransientFailures: true) }
-                .clipped()
-                .contentShape(Rectangle())
+        Group {
+            if #available(iOS 26.0, *), horizontalSizeClass == .compact,
+               UIDevice.current.userInterfaceIdiom == .phone {
+                // The native refresh control can leave the navigation bar's hit
+                // area stretched over the filters after a pull on iOS 26.
+                contactList(selection: selection)
+                    .modifier(CompactChatRefresh())
+                    .scrollEdgeEffectHidden(true, for: .top)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        filterBar.background(.regularMaterial)
+                    }
+            } else {
+                VStack(spacing: 0) {
+                    filterBar
+                        .fixedSize(horizontal: false, vertical: true)
+                        .zIndex(1)
+                    contactList(selection: selection)
+                        .refreshable { await session.refresh(reportTransientFailures: true) }
+                        .clipped()
+                        .contentShape(Rectangle())
+                }
+            }
         }
         .searchable(text: searchText, prompt: "Search chats")
         #endif

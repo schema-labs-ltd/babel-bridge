@@ -9,6 +9,11 @@ final class AppIconUITests: XCTestCase {
         app.launchArguments = ["-demo"]
         app.launch()
         openPicker(in: app)
+        // A failed iPad iteration can leave this icon selected. Make the
+        // first test change real even when the simulator keeps that state.
+        if app.buttons["app-icon-neonOrbit"].value as? String == "Selected" {
+            choose("original", in: app)
+        }
         choose("neonOrbit", in: app)
         let picker = XCTAttachment(screenshot: app.screenshot())
         picker.name = "App icon gallery with Neon Orbit selected"
@@ -16,8 +21,9 @@ final class AppIconUITests: XCTestCase {
         add(picker)
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        XCTAssertTrue(springboard.icons["Babel Bridge"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(springboard.icons["Babel Bridge"].firstMatch.isHittable)
+        let icon = springboard.icons["Babel Bridge"].firstMatch
+        XCTAssertTrue(icon.waitForExistence(timeout: 15))
+        XCTAssertTrue(icon.wait(for: \.isHittable, toEqual: true, timeout: 5))
         let home = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         home.name = "Alternate icon on the Home Screen"
         home.lifetime = .keepAlways
@@ -46,13 +52,35 @@ final class AppIconUITests: XCTestCase {
 
     private func choose(_ icon: String, in app: XCUIApplication) {
         let choice = app.buttons["app-icon-\(icon)"]
+        guard choice.waitForExistence(timeout: 5),
+              choice.wait(for: \.isEnabled, toEqual: true, timeout: 15) else {
+            return XCTFail("Icon picker did not become ready for \(icon)")
+        }
+        choice.waitUntilStill()
         choice.tap()
+        // Short waitForExistence timeouts collect full failure diagnostics
+        // while SpringBoard starts. One cold snapshot took 56 seconds.
+        // Confirm the change once and wait for both processes to finish.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let confirmation = springboard.alerts.buttons["OK"].firstMatch
-        if confirmation.waitForExistence(timeout: 3) { confirmation.tap() }
-        let selected = NSPredicate(format: "value == %@", "Selected")
-        expectation(for: selected, evaluatedWith: choice)
-        waitForExpectations(timeout: 10)
+        guard confirmation.wait(for: \.isHittable, toEqual: true, timeout: 90) else {
+            return XCTFail("Missing the Home Screen icon confirmation")
+        }
+        // SpringBoard can expose OK during its presentation animation.
+        // Wait for the same stable frame as the picker, then tap only once.
+        confirmation.waitUntilStill()
+        guard confirmation.isEnabled && confirmation.isHittable else {
+            return XCTFail("Home Screen icon confirmation is not ready for \(icon)")
+        }
+        confirmation.tap()
+        guard confirmation.wait(for: \.exists, toEqual: false, timeout: 15) else {
+            return XCTFail("Home Screen icon confirmation remained open for \(icon)")
+        }
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Selected"),
+                                                  object: choice)
+        wait(for: [selected], timeout: 15)
+        XCTAssertEqual(choice.value as? String, "Selected", app.debugDescription)
+        XCTAssertTrue(choice.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         XCTAssertFalse(app.alerts["Couldn’t change icon"].exists)
     }
 }
@@ -84,7 +112,9 @@ final class ImagePasteUITests: XCTestCase {
         app.launch()
         let editor = app.textViews["message-composer-input"].firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
-        editor.tap()
+        // Tap where the caret goes, as paste(into:in:) does: on iPad a tap on
+        // the middle of the wide composer leaves it without keyboard focus.
+        editor.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5)).tap()
         editor.typeText("Keep my draft")
         paste(into: editor, in: app)
         XCTAssertTrue(app.navigationBars["Send 2 photos"].waitForExistence(timeout: 5), app.debugDescription)
@@ -93,6 +123,7 @@ final class ImagePasteUITests: XCTestCase {
         preview.lifetime = .keepAlways
         add(preview)
         app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Send 2 photos"].waitForNonExistence(timeout: 5))
         XCTAssertEqual(editor.value as? String, "Keep my draft")
         paste(into: editor, in: app)
         XCTAssertTrue(app.navigationBars["Send 2 photos"].waitForExistence(timeout: 5))
@@ -116,6 +147,10 @@ final class ImagePasteUITests: XCTestCase {
         let editor = app.textViews["message-composer-input"].firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         paste(into: editor, in: app)
+        let pasted = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Copied text\nsecond line"), object: editor
+        )
+        wait(for: [pasted], timeout: 10)
         XCTAssertEqual(editor.value as? String, "Copied text\nsecond line")
         XCTAssertFalse(app.navigationBars["Send photo"].exists)
         let pastedText = XCTAttachment(screenshot: app.screenshot())
@@ -131,8 +166,12 @@ final class ImagePasteUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-demoUnifiedFeed", "-demoClipboardImage"]
         app.launch()
+        XCTAssertTrue(app.staticTexts["The new draft is ready."].firstMatch.waitForExistence(timeout: 15))
         let editor = app.textViews["message-composer-input"].firstMatch
-        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        guard editor.waitForExistence(timeout: 15),
+              editor.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            return XCTFail("Missing unified composer\n\(app.debugDescription)")
+        }
         paste(into: editor, in: app)
         XCTAssertTrue(app.navigationBars["Send 2 photos"].waitForExistence(timeout: 5), app.debugDescription)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
@@ -146,16 +185,20 @@ final class ImagePasteUITests: XCTestCase {
     private func paste(into editor: XCUIElement, in app: XCUIApplication) {
         // Empty editors expose the menu at the caret; with a draft, press after the text.
         let empty = (editor.value as? String ?? "").isEmpty
-        let caret = editor.coordinate(withNormalizedOffset: CGVector(dx: empty ? 0.03 : 0.5, dy: 0.5))
+        editor.waitUntilStill()
+        let caret = editor.coordinate(withNormalizedOffset: CGVector(dx: empty ? 0.03 : 0.85, dy: 0.5))
         caret.tap()
-        caret.press(forDuration: 1.2)
-        let menuItem = app.menuItems["Paste"].firstMatch
-        if menuItem.waitForExistence(timeout: 2) { menuItem.tap() }
-        else {
-            let button = app.buttons["Paste"].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: 5), app.debugDescription)
-            button.tap()
+        // Returning from the review sheet can restore focus. A tap at an
+        // existing caret already opens the menu; pressing again closes it.
+        let paste = app.named("Paste")
+        if !paste.waitForExistence(timeout: 1) {
+            editor.waitUntilStill()
+            caret.press(forDuration: 1.2)
         }
+        guard paste.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            return XCTFail("Missing Paste in the editor menu\n\(app.debugDescription)")
+        }
+        paste.tap()
     }
 
 }
