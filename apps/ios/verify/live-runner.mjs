@@ -27,11 +27,17 @@ function reportPhases() {
     "connecting",
     "chats-blocked",
     "chats-missing",
+    "navigation",
+    "toolbar-blocked",
     "chats",
+    "groups",
+    "contacts",
     "source",
     "first-send",
     "receipt",
     "translation",
+    "keyboard-clear",
+    "toggle-off",
     "toggle-on",
     "menu-request",
     "menu-open",
@@ -78,7 +84,9 @@ async function suite(settings) {
       {
         env: { ...process.env, ...settings },
         stdio: ["ignore", file, file],
-        timeout: 600_000,
+        // A cold simulator can spend four minutes in setup and prompts
+        // alone. Leave room for the chat, restart and second send.
+        timeout: process.env.LIVE_PLATFORM === "iphone" ? 1_080_000 : 600_000,
       },
     );
     [code] = await once(test, "close");

@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class LiveBridgeUITests: XCTestCase {
     private enum Missing: Error {
-        case setup, chats, keyboardDismissal, receipt, source, menu, translation, foreground
+        case setup, chats, toolbar, keyboardDismissal, receipt, source, menu, translation, foreground
     }
 
     private let source = "¿Quedamos el sábado para cenar?"
@@ -40,9 +40,15 @@ final class LiveBridgeUITests: XCTestCase {
         log("chats")
         // The Messages feed also contains the contact names.
         guard app.buttons["Groups"].firstMatch.waitForExistence(timeout: 15) else { throw Missing.chats }
+        #if os(iOS)
+        log("groups")
+        #endif
         for contact in ["Family", "Sam", "Lucía"] {
             try named(contact).requireVisible(timeout: 15)
         }
+        #if os(iOS)
+        log("contacts")
+        #endif
         try named("Lucía").choose()
         let timeline = try conversationTimeline()
         guard named(source, in: timeline).waitForExistence(timeout: 20) else { throw Missing.source }
@@ -54,6 +60,7 @@ final class LiveBridgeUITests: XCTestCase {
         // automatically and can remove Translate from the message menu.
         #if os(iOS)
         try dismissKeyboard(in: timeline)
+        log("keyboard-clear")
         #endif
         try enableTranslation()
         let transcript = try conversationTimeline()
@@ -136,16 +143,55 @@ final class LiveBridgeUITests: XCTestCase {
         let choices = ["Don’t Allow", "Don't Allow"] as NSArray
         #if os(iOS)
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let chats = app.buttons["Chats"].firstMatch
         let deny = NSPredicate(format: "label IN %@", choices)
-        // Only decline explicit negative actions on permission alerts.
-        let systemDecline = system.alerts.buttons.matching(deny)
-        let appDecline = app.alerts.buttons.matching(deny)
-        let connectionError = app.alerts.staticTexts["Couldn’t connect"].firstMatch
+        var declines = 0
+        var readySince: Date?
+        var deadline = Date().addingTimeInterval(90)
+        // Siri and notifications can appear after the feed. Give each
+        // prompt its own window and stop scanning once both are declined.
+        while declines < 2 {
+            guard app.state != .notRunning else {
+                log("app-exited")
+                throw Missing.chats
+            }
+            guard Date() < deadline else {
+                if app.state != .runningForeground { log("app-inactive") }
+                if system.alerts.firstMatch.exists { log("system-alert") }
+                if app.alerts.firstMatch.exists { log("app-alert") }
+                if app.secureTextFields.firstMatch.exists { log("setup-still-open") }
+                if app.staticTexts["Connecting securely…"].firstMatch.exists { log("connecting") }
+                log(chats.exists ? "chats-blocked" : "chats-missing")
+                throw Missing.chats
+            }
+            let alert = system.alerts.firstMatch.exists ? system.alerts.firstMatch : app.alerts.firstMatch
+            if alert.exists {
+                if alert.staticTexts["Couldn’t connect"].firstMatch.exists {
+                    log("connection-alert")
+                    throw Missing.chats
+                }
+                try alert.buttons.matching(deny).firstMatch.choose()
+                declines += 1
+                log("permission-declined")
+                deadline = Date().addingTimeInterval(90)
+                readySince = nil
+            } else if app.state == .runningForeground, chats.exists {
+                if let readySince {
+                    if Date().timeIntervalSince(readySince) >= 8 { break }
+                } else {
+                    readySince = Date()
+                }
+            } else {
+                readySince = nil
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        log("navigation")
+        try toolbarCenter(chats).tap()
         #else
         let system = XCUIApplication(bundleIdentifier: "com.apple.UserNotificationCenter")
         let deny = NSPredicate(format: "label IN %@ OR title IN %@", choices, choices)
         let systemDecline = system.buttons.matching(deny)
-        #endif
         let chats = app.buttons.matching(namePredicate("Chats"))
         func visible(_ query: XCUIElementQuery) -> XCUIElement? {
             query.allElementsBoundByIndex.first { $0.isHittable && $0.isEnabled }
@@ -160,21 +206,12 @@ final class LiveBridgeUITests: XCTestCase {
                 log("app-exited")
                 throw Missing.chats
             }
-            var decline = system.state == .notRunning ? nil : visible(systemDecline)
-            #if os(iOS)
-            if connectionError.exists {
-                log("connection-alert")
-                throw Missing.chats
-            }
-            if decline == nil { decline = visible(appDecline) }
-            #endif
+            let decline = system.state == .notRunning ? nil : visible(systemDecline)
             if let decline {
                 try decline.choose()
                 log("permission-declined")
                 readySince = nil
-                #if os(macOS)
                 if app.state == .runningBackground { app.activate() }
-                #endif
             } else if app.state == .runningForeground, let chats = visible(chats) {
                 if let readySince {
                     if Date().timeIntervalSince(readySince) >= 8 {
@@ -189,18 +226,42 @@ final class LiveBridgeUITests: XCTestCase {
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
-        #if os(iOS)
-        if app.state != .runningForeground { log("app-inactive") }
-        if system.alerts.firstMatch.exists { log("system-alert") }
-        if app.alerts.firstMatch.exists { log("app-alert") }
-        if app.secureTextFields.firstMatch.exists { log("setup-still-open") }
-        if app.staticTexts["Connecting securely…"].firstMatch.exists { log("connecting") }
-        log(chats.firstMatch.exists ? "chats-blocked" : "chats-missing")
-        #endif
         throw Missing.chats
+        #endif
     }
 
     #if os(iOS)
+    // iOS 26.5 can report visible toolbar controls as unhittable. Use a
+    // settled, enabled button's measured centre, with no alert over it.
+    private func toolbarCenter(_ button: XCUIElement) throws -> XCUICoordinate {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let deadline = Date().addingTimeInterval(45)
+        var previous: CGRect?
+        repeat {
+            guard app.state != .notRunning else {
+                log("app-exited")
+                throw Missing.foreground
+            }
+            if app.state == .runningForeground, button.exists, button.isEnabled {
+                let frame = button.frame
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                if frame == previous, !frame.isEmpty, app.frame.contains(center),
+                   !app.alerts.firstMatch.exists, !system.alerts.firstMatch.exists,
+                   app.state == .runningForeground {
+                    let origin = app.frame.origin
+                    return app.coordinate(withNormalizedOffset: .zero)
+                        .withOffset(CGVector(dx: center.x - origin.x, dy: center.y - origin.y))
+                }
+                previous = frame
+            } else {
+                previous = nil
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        } while Date() < deadline
+        log("toolbar-blocked")
+        throw Missing.toolbar
+    }
+
     private func dismissKeyboard(in timeline: XCUIElement) throws {
         let keyboard = app.keyboards.firstMatch
         guard keyboard.exists else { return }
@@ -218,13 +279,15 @@ final class LiveBridgeUITests: XCTestCase {
             app.buttons.matching(NSPredicate(format: "identifier == %@ AND value == %@",
                                              "toggle-translation", value)).firstMatch
         }
-        try toggle("Off").choose()
-        let enabled = toggle("On")
+        let point = try toolbarCenter(toggle("Off"))
+        log("toggle-off")
+        point.tap()
+        _ = try toolbarCenter(toggle("On"))
         #else
         try app.buttons.matching(namePredicate("Turn translation on")).firstMatch.choose()
         let enabled = app.buttons.matching(namePredicate("Turn translation off")).firstMatch
-        #endif
         try enabled.requireVisible(timeout: 15)
+        #endif
         log("toggle-on")
     }
 
@@ -266,6 +329,8 @@ final class LiveBridgeUITests: XCTestCase {
         let action = try translationMenuItem()
         #else
         point.press(forDuration: 1.5)
+        try named("Reply").requireVisible(timeout: 20)
+        log("menu-open")
         let action = named("Translate")
         #endif
         try action.choose()
@@ -321,7 +386,11 @@ final class LiveBridgeUITests: XCTestCase {
         let predicate = NSPredicate(format: "label MATCHES %@", pattern)
         #endif
         let times = timeline.staticTexts.matching(predicate)
+        #if os(iOS)
+        let deadline = Date().addingTimeInterval(30)
+        #else
         let deadline = Date().addingTimeInterval(10)
+        #endif
         var previous: CGRect?
         var settled: CGRect?
         repeat {
