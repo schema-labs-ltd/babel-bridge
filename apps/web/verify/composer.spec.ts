@@ -119,6 +119,28 @@ async function reflowReply(page: Page, input: Locator) {
   await expect.poll(() => caret.selectedLine(false)).toEqual(caret.expected);
   await expect(input).toBeFocused();
 
+  // Scroll away from the caret. A rewrap must not pull it back on screen.
+  await input.evaluate(async (el) => {
+    el.scrollTop = 68;
+    await new Promise(requestAnimationFrame);
+  });
+  const hidden = { ...caret.expected, visible: false };
+  expect(await caret.selectedLine(false)).toEqual(hidden);
+  for (const [width, height] of [
+    [375, 720],
+    [844, 390],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(() => input.evaluate((el) => el.clientHeight > 100))
+      .toBe(width === 375);
+    await expect
+      .poll(() => input.evaluate((el) => el.scrollTop))
+      .toBeCloseTo(68, 0);
+    await expect.poll(() => caret.selectedLine(false)).toEqual(hidden);
+    await expect(input).toBeFocused();
+  }
+
   await page.setViewportSize({ width: 390, height: 844 });
   await input.fill(text);
   await expect.poll(() => input.evaluate((el) => el.clientHeight)).toBe(150);

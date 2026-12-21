@@ -1,15 +1,21 @@
 // Remember dimensions only. The keyboard can shrink a field without changing
 // its width, and a scroll event may still be queued when the field rewraps.
+function textWidth(input, style = getComputedStyle(input)) {
+  return (
+    input.clientWidth -
+    parseFloat(style.paddingLeft) -
+    parseFloat(style.paddingRight)
+  );
+}
+
 function layout(input) {
   const style = getComputedStyle(input);
   return {
     width: input.offsetWidth,
+    clientWidth: input.clientWidth,
     height: input.clientHeight,
     limit: input.scrollHeight - input.clientHeight,
-    textWidth:
-      input.clientWidth -
-      parseFloat(style.paddingLeft) -
-      parseFloat(style.paddingRight),
+    textWidth: textWidth(input, style),
     top: parseFloat(style.paddingTop),
     // Native caret scrolling can leave the bottom padding and the space
     // below the glyphs outside the field even when the last line is visible.
@@ -62,8 +68,9 @@ function selectionScroll(input, scroll, before, after) {
 export function observeComposer(app, input) {
   let previous;
   input.addEventListener('input', () => {
-    // Typing can resize the field before the first observer callback.
-    if (!previous && input.offsetWidth) previous = layout(input);
+    // Typing can also add a scrollbar before the next resize callback.
+    if (previous?.clientWidth !== input.clientWidth)
+      previous = input.offsetWidth ? layout(input) : null;
     if (previous) {
       previous.height = input.clientHeight;
       previous.limit = input.scrollHeight - previous.height;
@@ -71,11 +78,23 @@ export function observeComposer(app, input) {
     }
   });
 
-  function rememberScroll() {
-    // Ignore clamping events from a layout we haven't measured yet.
+  let resizedAt = 0;
+  window.addEventListener('resize', (event) => {
+    resizedAt = event.timeStamp;
+  });
+
+  function rememberScroll(event) {
+    if (!previous) return;
+    // A scroll away from the end queued before resize may arrive after
+    // it. Only trust that offset if the new field hasn't clamped it.
     if (
-      previous?.width === input.offsetWidth &&
-      previous.height === input.clientHeight
+      (event.type === 'scroll' &&
+        event.timeStamp < resizedAt &&
+        input.selectionStart === input.value.length &&
+        input.scrollHeight - input.clientHeight >= previous.limit) ||
+      (previous.width === input.offsetWidth &&
+        previous.height === input.clientHeight &&
+        previous.textWidth === textWidth(input))
     )
       previous.scroll = input.scrollTop;
   }
@@ -85,15 +104,13 @@ export function observeComposer(app, input) {
   function position(scroll) {
     const before = previous;
     previous = layout(input);
-    // A smaller font or different padding can shorten even a narrower
-    // draft. Browsers may move the offset before notifying us, so use
-    // the last measured offset if the scroll range actually contracted.
-    if (
-      before &&
-      previous.width !== before.width &&
-      previous.limit < before.limit
-    )
-      scroll = before.scroll;
+    // WebKit can move the offset as text rewraps, even if the draft
+    // gets taller. Only height changes retain the live scroll position.
+    const rewrap =
+      !before ||
+      previous.width !== before.width ||
+      previous.textWidth !== before.textWidth;
+    if (before && rewrap) scroll = before.scroll;
     if (!before || !previous.limit || document.activeElement !== input) {
       input.scrollTop = scroll;
     } else if (input.selectionStart === input.value.length) {
@@ -105,6 +122,7 @@ export function observeComposer(app, input) {
       input.scrollTop = selectionScroll(input, scroll, before, previous);
     }
     previous.scroll = input.scrollTop;
+    return rewrap;
   }
 
   new ResizeObserver(() => {
@@ -113,8 +131,7 @@ export function observeComposer(app, input) {
       previous = null;
       return;
     }
-    const rewrap = previous?.width !== width;
-    position(input.scrollTop);
+    const rewrap = position(input.scrollTop);
     if (!rewrap) return;
 
     // Defer height writes outside ResizeObserver to avoid a feedback loop.
