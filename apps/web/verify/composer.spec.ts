@@ -38,6 +38,40 @@ async function fits(input: Locator, empty: boolean) {
     });
 }
 
+// The composer can adjust height in a frame after ResizeObserver runs.
+async function layoutFrames(input: Locator) {
+  await input.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+}
+
+async function scrollDraft(input: Locator, top: number) {
+  // WebKit exposes the assigned offset before the app receives the scroll.
+  // Rotate only after the old layout has actually displayed that position.
+  await layoutFrames(input);
+  const moved = await input.evaluate(
+    (field, top) =>
+      new Promise<boolean>((resolve) => {
+        const before = field.scrollTop;
+        const scrolled = () => resolve(true);
+        field.addEventListener("scroll", scrolled, { once: true });
+        field.scrollTop = top;
+        if (field.scrollTop === before) {
+          // An unchanged offset does not dispatch another scroll event.
+          field.removeEventListener("scroll", scrolled);
+          resolve(false);
+        }
+      }),
+    top,
+  );
+  await layoutFrames(input);
+  expect(await input.evaluate((field) => field.scrollTop)).toBeCloseTo(top, 0);
+  return moved;
+}
+
 async function reflowReply(page: Page, input: Locator) {
   const line = draft + " See you then.";
   const text = Array(24).fill(line).join("\n");
@@ -120,10 +154,7 @@ async function reflowReply(page: Page, input: Locator) {
   await expect(input).toBeFocused();
 
   // Scroll away from the caret. A rewrap must not pull it back on screen.
-  await input.evaluate(async (el) => {
-    el.scrollTop = 68;
-    await new Promise(requestAnimationFrame);
-  });
+  await scrollDraft(input, 68);
   const hidden = { ...caret.expected, visible: false };
   expect(await caret.selectedLine(false)).toEqual(hidden);
   for (const [width, height] of [
@@ -166,7 +197,7 @@ async function reflowReply(page: Page, input: Locator) {
       input.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight),
     )
     .toBeLessThanOrEqual(1);
-  await input.evaluate((el) => (el.scrollTop = 68));
+  await scrollDraft(input, 68);
   await reduced.evaluate((el) => {
     el.parentNode?.removeChild(el);
   });
@@ -359,7 +390,7 @@ test("composer keeps room for a draft and its tools across phone widths", async 
   await expect
     .poll(() => input.evaluate((el) => el.scrollHeight - el.clientHeight))
     .toBeGreaterThan(150);
-  await input.evaluate((el) => (el.scrollTop = 100));
+  expect(await scrollDraft(input, 100)).toBe(true);
   await expect
     .poll(() => input.evaluate((el) => el.scrollTop))
     .toBeCloseTo(100, 0);
@@ -367,6 +398,8 @@ test("composer keeps room for a draft and its tools across phone widths", async 
   await expect
     .poll(() => input.evaluate((el) => el.clientHeight))
     .toBeGreaterThan(100);
+  expect(await gap()).toBeGreaterThan(20);
+  await layoutFrames(input);
   expect(await gap()).toBeGreaterThan(20);
   await page.setViewportSize({ width: 667, height: 320 });
   await expect(send).toBeInViewport({ ratio: 0.98 });
@@ -379,7 +412,7 @@ test("composer keeps room for a draft and its tools across phone widths", async 
   await expect(picker).toBeHidden();
   await expect(emoji).toHaveAttribute("aria-expanded", "false");
   await expect(emoji).toBeFocused();
-  await input.evaluate((el) => (el.scrollTop = 100));
+  await scrollDraft(input, 100);
   await page.setViewportSize({ width: 320, height: 640 });
   await expect
     .poll(() => input.evaluate((el) => el.clientHeight))
