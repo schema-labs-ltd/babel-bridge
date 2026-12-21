@@ -1,7 +1,7 @@
 //! Explicit, read-only saved-message lookups. Neither route goes through the
 //! normal history loader, which can enqueue work for displayed messages.
 use super::*;
-use crate::storage::saved::{Cursor, Target};
+use crate::storage::saved::{valid_id, Cursor, Target};
 use axum::extract::rejection::JsonRejection;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -41,10 +41,6 @@ fn valid_query(query: &str) -> bool {
     !query.is_empty() && query.chars().count() <= 120
 }
 
-fn valid_id(id: &str) -> bool {
-    !id.trim().is_empty() && id.len() <= 512 && !id.chars().any(char::is_control)
-}
-
 fn failure(status: StatusCode, code: &'static str) -> Response {
     (status, Json(serde_json::json!({"error":code}))).into_response()
 }
@@ -57,12 +53,7 @@ pub(super) async fn search(
         return failure(StatusCode::BAD_REQUEST, "invalid_search");
     };
     let query = search.query.trim();
-    if !valid_query(query)
-        || search
-            .cursor
-            .as_ref()
-            .is_some_and(|c| !valid_id(&c.message_id))
-    {
+    if !valid_query(query) {
         return failure(StatusCode::BAD_REQUEST, "invalid_search");
     }
     match tokio::time::timeout(

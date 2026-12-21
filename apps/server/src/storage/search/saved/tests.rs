@@ -210,3 +210,159 @@ async fn hidden_rows_consume_scan_budget_and_tied_keys_advance_without_gaps() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn voice_note_search_reads_saved_text_only_and_requires_an_explicit_voice_marker() {
+    let (store, dir) = test_store();
+    store.upsert_contact(CHAT, None, None, None, 0).unwrap();
+    for (id, declared, flag, marker) in [
+        ("named", "Voice Note", "is_voice_note", json!(null)),
+        ("snake", "Audio", "is_voice_note", json!(true)),
+        ("camel", "audio", "isVoiceNote", json!(true)),
+        ("ordinary", "audio", "isVoiceNote", json!(false)),
+        ("number", "audio", "is_voice_note", json!(1)),
+        ("string", "audio", "isVoiceNote", json!("true")),
+        ("blank", "audio", "is_voice_note", json!(true)),
+    ] {
+        let mut msg = test_message(id, 10);
+        msg.content_type = declared.into();
+        msg.content_json=json!({"type":"auDio",flag:marker,"body":"excluded","caption":"excluded","media_data":"excluded"}).to_string();
+        msg.original_text = Some(if id == "blank" { "  " } else { "Transcript" }.into());
+        msg.translated_text = Some(if id == "blank" { "\n" } else { "Traduction" }.into());
+        store.add_message(&msg).unwrap();
+    }
+    assert!(find(&store, "excluded").await.is_empty());
+    for (term, source) in [("transcript", "original"), ("traduction", "translation")] {
+        let hits = find(&store, term).await;
+        assert_eq!(
+            hits.iter()
+                .map(|hit| hit.message_id.as_str())
+                .collect::<Vec<_>>(),
+            ["snake", "named", "camel"]
+        );
+        assert!(hits.iter().all(|hit| hit.source == source));
+    }
+    let window = store
+        .saved_context(target("named", "traduction"))
+        .await
+        .unwrap()
+        .unwrap();
+    let voice = window
+        .messages
+        .iter()
+        .find(|m| m.message_id == "named")
+        .unwrap();
+    assert_eq!(voice.kind, "audio");
+    assert_eq!(voice.original_text.as_deref(), Some("Transcript"));
+    assert_eq!(voice.translated_text.as_deref(), Some("Traduction"));
+    assert!(!serde_json::to_string(&window).unwrap().contains("excluded"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn malformed_boundaries_round_trip_even_if_deleted_between_tied_pages() {
+    for (invalid, earlier) in [
+        ("b".repeat(513), "b".repeat(512)),
+        (
+            format!("{}🌲{}", "b".repeat(512), "X".repeat(10000)),
+            "b".repeat(512),
+        ),
+        (format!("{}🌲xxx", "b".repeat(511)), "b".repeat(511)),
+        ("b\0control".into(), "b".into()),
+        ("b\ncontrol".into(), "b".into()),
+        (String::new(), String::new()),
+    ] {
+        let (store, dir) = test_store();
+        store.upsert_contact(CHAT, None, None, None, 0).unwrap();
+        store.conn.lock().unwrap().execute_batch(r#"
+            WITH RECURSIVE batch(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM batch WHERE n<998)
+            INSERT INTO messages(id,contact_id,timestamp,is_from_me,content_type,content_json)
+            SELECT printf('z%04d',n),'chat@example.test',10,0,'reaction','{"type":"reaction"}' FROM batch;"#).unwrap();
+        let mut hidden = test_message(&invalid, 10);
+        hidden.content_type = "revoked".into();
+        hidden.content_json = json!({"type":"revoked"}).to_string();
+        store.add_message(&hidden).unwrap();
+        for (id, timestamp) in [("c", 10), (&*earlier, 10), ("a", 9)] {
+            if id.is_empty() {
+                continue;
+            }
+            let mut item = test_message(id, timestamp);
+            item.original_text = Some("visible".into());
+            store.add_message(&item).unwrap();
+        }
+        let page = store.search_saved("visible".into(), None).await.unwrap();
+        assert_eq!(page.matches.len(), 1);
+        assert_eq!(page.matches[0].message_id, "c");
+        let wire = serde_json::to_value(page.next_cursor.unwrap()).unwrap();
+        assert!(wire.get("messageId").is_none());
+        assert!(wire["boundary"].as_str().unwrap().len() <= 688);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM messages WHERE id=?", [&invalid])
+            .unwrap();
+        let cursor = serde_json::from_value(wire).unwrap();
+        let next = store
+            .search_saved("visible".into(), Some(cursor))
+            .await
+            .unwrap();
+        let expected = if earlier.is_empty() {
+            vec!["a"]
+        } else {
+            vec![earlier.as_str(), "a"]
+        };
+        assert_eq!(
+            next.matches
+                .iter()
+                .map(|h| h.message_id.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert!(next.next_cursor.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn sparse_context_flags_only_sides_with_uninspected_rows() {
+    let (store, dir) = test_store();
+    store.upsert_contact(CHAT, None, None, None, 0).unwrap();
+    store.add_message(&test_message("middle", 10)).unwrap();
+    for side in ["b", "y"] {
+        store.conn.lock().unwrap().execute(r#"
+            WITH RECURSIVE batch(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM batch WHERE n<1000)
+            INSERT INTO messages(id,contact_id,timestamp,is_from_me,content_type,content_json)
+            SELECT ?1 || printf('%04d',n),'chat@example.test',10,0,'revoked','{"type":"revoked"}' FROM batch;"#,[side]).unwrap();
+    }
+    for (extra, earlier, later) in [
+        (None, false, false),
+        (Some("a"), true, false),
+        (Some("z"), true, true),
+    ] {
+        if let Some(id) = extra {
+            store.add_message(&test_message(id, 10)).unwrap();
+        }
+        let page = store
+            .saved_context(target("middle", "middle"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(page.messages.len(), 1);
+        assert_eq!(
+            (page.earlier_incomplete, page.later_incomplete),
+            (earlier, later)
+        );
+    }
+    for id in ["l1", "l2", "l3", "l4", "l5", "l6"] {
+        store.add_message(&test_message(id, 10)).unwrap();
+    }
+    let page = store
+        .saved_context(target("middle", "middle"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.messages.len(), 7);
+    assert!(!page.earlier_incomplete && page.later_incomplete);
+    std::fs::remove_dir_all(dir).unwrap();
+}

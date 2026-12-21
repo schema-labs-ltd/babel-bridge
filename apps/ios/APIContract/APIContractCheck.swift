@@ -77,6 +77,7 @@ struct APIContractCheck {
         }
         check.response("message-context", SavedMessageContext.self) { window in
             check.equal(window.contactId, ana, "context belongs to Ana")
+            check.expect(!window.earlierIncomplete && !window.laterIncomplete, "context is complete")
             check.equal(window.messages.map(\.messageId), ["ana-hello", window.messageId], "ordered context")
             check.equal(window.messages.last?.originalText, "Very well, thank you!", "current text")
         }
@@ -210,7 +211,7 @@ struct APIContractCheck {
             installationId: "sample-phone", token: String(repeating: "ab", count: 32), environment: "sandbox"
         ))
         check.request("message-search", SavedMessageSearch(
-            query: "very well", cursor: SavedMessageCursor(timestamp: 1767312000000, messageId: "ben-photo-0")))
+            query: "very well", cursor: SavedMessageCursor(timestamp: 1767312000000, messageId: "ben-photo-0", boundary: nil)))
         check.request("message-context", SavedMessageTarget(
             contactId: ana, messageId: "me-reply", timestamp: 1767225660000, editedAtMs: 1767225700000, query: "very well"))
         check.request("send-message", SendMessageRequest(

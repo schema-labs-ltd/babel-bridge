@@ -65,7 +65,9 @@ struct MessagesResponse: Decodable, Sendable {
 
 struct SavedMessageCursor: Codable, Sendable {
     let timestamp: Int64
-    let messageId: String
+    // Pass the returned cursor through, including an opaque boundary when
+    // the last inspected row has no usable message ID.
+    let messageId, boundary: String?
 }
 
 struct SavedMessageSearch: Encodable, Sendable {
@@ -106,6 +108,7 @@ struct SavedMessageContext: Decodable, Sendable {
     }
     let contactId, messageId: String
     let messages: [Line]
+    let earlierIncomplete, laterIncomplete: Bool
 }
 
 enum MessageMediaKind: String, Equatable, Sendable {

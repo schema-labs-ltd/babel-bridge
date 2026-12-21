@@ -143,6 +143,11 @@ async fn saved_reads_accept_only_small_authenticated_json_and_return_safe_errors
         json!({"query":"secret","limit":1000}),
         json!({"query":"secret","cursor":{"timestamp":1,"messageId":"id","limit":2}}),
         json!({"query":"secret","cursor":{"timestamp":1,"messageId":""}}),
+        json!({"query":"secret","cursor":{"timestamp":1,"messageId":"x".repeat(513)}}),
+        json!({"query":"secret","cursor":{"timestamp":1,"boundary":"!!"}}),
+        json!({"query":"secret","cursor":{"timestamp":1,"boundary":"eA"}}),
+        json!({"query":"secret","cursor":{"timestamp":1,"boundary":"A".repeat(700)}}),
+        json!({"query":"secret","cursor":{"timestamp":1,"messageId":"x","boundary":""}}),
     ] {
         assert_eq!(
             post(&app, SEARCH, invalid, StatusCode::BAD_REQUEST).await,
@@ -231,4 +236,58 @@ async fn expiry_or_logout_while_queued_cannot_return_a_snapshot() {
         assert!(context.await.is_null());
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+#[tokio::test]
+async fn only_addressable_messages_can_be_hits_or_context_lines() {
+    let (state, dir) = test_state(None);
+    let app = create_router(state.clone());
+    let bad_chat = "c".repeat(513);
+    let bad_id = "x".repeat(513);
+    for chat in [CHAT, bad_chat.as_str()] {
+        state
+            .store
+            .upsert_contact(chat, None, None, None, 0)
+            .unwrap();
+    }
+    for i in 0..19 {
+        state
+            .store
+            .add_message(&feed_test_message(&format!("phrase-{i}"), CHAT, 10 + i))
+            .unwrap();
+    }
+    for (id, chat, timestamp) in [
+        ("wrong-chat", bad_chat.as_str(), 9),
+        (&*bad_id, CHAT, 8),
+        ("bad\nid", CHAT, 7),
+        ("  ", CHAT, 6),
+        ("twentieth", CHAT, 5),
+        ("older", CHAT, 4),
+    ] {
+        let mut item = feed_test_message(id, chat, timestamp);
+        item.original_text = Some("phrase".to_owned());
+        state.store.add_message(&item).unwrap();
+    }
+    let page = post(&app, SEARCH, json!({"query":"phrase"}), StatusCode::OK).await;
+    assert_eq!(page["matches"].as_array().unwrap().len(), 20);
+    assert_eq!(page["matches"][19]["messageId"], "twentieth");
+    let next = post(
+        &app,
+        SEARCH,
+        json!({"query":"phrase","cursor":page["nextCursor"]}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(next["matches"][0]["messageId"], "older");
+    let context = post(
+        &app,
+        CONTEXT,
+        json!({"contactId":CHAT,"messageId":"twentieth","timestamp":5}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(context["messages"][2]["messageId"], "phrase-0");
+    assert_eq!(context["earlierIncomplete"], false);
+    assert_eq!(context["laterIncomplete"], false);
+    std::fs::remove_dir_all(dir).unwrap();
 }
