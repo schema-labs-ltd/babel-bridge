@@ -11,6 +11,13 @@ function layout(input) {
       parseFloat(style.paddingLeft) -
       parseFloat(style.paddingRight),
     top: parseFloat(style.paddingTop),
+    // Native caret scrolling can leave the bottom padding and the space
+    // below the glyphs outside the field even when the last line is visible.
+    caretInset:
+      parseFloat(style.paddingBottom) +
+      Math.ceil(
+        (parseFloat(style.lineHeight) - parseFloat(style.fontSize)) / 2,
+      ),
     font: style.font || style.fontSize + ' ' + style.fontFamily,
     lineHeight: style.lineHeight,
   };
@@ -55,7 +62,19 @@ function selectionScroll(input, scroll, before, after) {
 export function observeComposer(app, input) {
   let previous;
   input.addEventListener('input', () => {
-    if (previous) previous.limit = input.scrollHeight - input.clientHeight;
+    if (previous) {
+      previous.limit = input.scrollHeight - input.clientHeight;
+      previous.scroll = input.scrollTop;
+    }
+  });
+
+  input.addEventListener('scroll', () => {
+    // Ignore clamping events from a layout we haven't measured yet.
+    if (
+      previous?.width === input.offsetWidth &&
+      previous.height === input.clientHeight
+    )
+      previous.scroll = input.scrollTop;
   });
 
   function position(scroll) {
@@ -64,10 +83,14 @@ export function observeComposer(app, input) {
     if (!before || !previous.limit || document.activeElement !== input) {
       input.scrollTop = scroll;
     } else if (input.selectionStart === input.value.length) {
-      input.scrollTop = scroll >= before.limit - 1 ? previous.limit : scroll;
+      input.scrollTop =
+        scroll >= before.limit - before.caretInset - 1
+          ? previous.limit
+          : scroll;
     } else {
       input.scrollTop = selectionScroll(input, scroll, before, previous);
     }
+    previous.scroll = input.scrollTop;
   }
 
   new ResizeObserver(() => {
@@ -76,10 +99,12 @@ export function observeComposer(app, input) {
       previous = null;
       return;
     }
-    // Capture each layout before a second resize (such as the keyboard
-    // appearing after a rotation) can change the scroll limits again.
+    // Widening can shorten the draft and move its native offset before
+    // resize (even to a position above the new bottom in WebKit). When
+    // adding lines, keep the live offset in case a scroll is still queued.
     const rewrap = previous?.width !== width;
-    position(input.scrollTop);
+    const wider = previous && width > previous.width;
+    position(wider ? previous.scroll : input.scrollTop);
     if (!rewrap) return;
 
     // Defer height writes outside ResizeObserver to avoid a feedback loop.

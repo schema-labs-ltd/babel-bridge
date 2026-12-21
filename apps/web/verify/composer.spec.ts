@@ -49,48 +49,59 @@ async function reflowReply(page: Page, input: Locator) {
 
   // Equal paragraphs give us an independent measure of the selected
   // line's position before and after the textarea changes width.
-  const start = 15 * (line.length + 1);
-  const selectedLine = (place: boolean) =>
-    input.evaluate(
-      (field: HTMLTextAreaElement, { place, start }) => {
-        const style = getComputedStyle(field);
-        const padding = parseFloat(style.paddingTop);
-        const paragraph =
-          (field.scrollHeight - padding - parseFloat(style.paddingBottom)) / 24;
-        const top = 15 * paragraph + padding;
-        if (place) {
-          field.setSelectionRange(start, start + 6);
-          field.scrollTop = top - padding;
-        }
-        return {
-          selection: [field.selectionStart, field.selectionEnd],
-          visible:
-            top >= field.scrollTop - 1 &&
-            top + parseFloat(style.lineHeight) <=
-              field.scrollTop + field.clientHeight + 1,
-        };
-      },
-      { place, start },
-    );
-  const expected = { selection: [start, start + 6], visible: true };
-  expect(await selectedLine(true)).toEqual(expected);
-  await page.setViewportSize({ width: 320, height: 568 });
-  await expect
-    .poll(() => input.evaluate((el) => el.clientHeight))
-    .toBeGreaterThan(100);
-  await expect.poll(() => selectedLine(false)).toEqual(expected);
-  await expect(input).toBeFocused();
-  await page.setViewportSize({ width: 667, height: 320 });
-  await expect
-    .poll(() => input.evaluate((el) => el.clientHeight))
-    .toBeLessThan(80);
-  await expect.poll(() => selectedLine(false)).toEqual(expected);
+  // Paragraph 21's portrait position exceeds landscape's scroll limit.
+  for (const index of [15, 20]) {
+    const start = index * (line.length + 1);
+    const selectedLine = (place: boolean) =>
+      input.evaluate(
+        async (field: HTMLTextAreaElement, { place, start, index }) => {
+          const style = getComputedStyle(field);
+          const padding = parseFloat(style.paddingTop);
+          const paragraph =
+            (field.scrollHeight - padding - parseFloat(style.paddingBottom)) /
+            24;
+          const top = index * paragraph + padding;
+          if (place) {
+            field.setSelectionRange(start, start + 6);
+            field.scrollTop = top - padding;
+            // Check a displayed selection before rotating. The native
+            // scroll event arrives on the next frame.
+            await new Promise(requestAnimationFrame);
+          }
+          return {
+            selection: [field.selectionStart, field.selectionEnd],
+            visible:
+              top >= field.scrollTop - 1 &&
+              top + parseFloat(style.lineHeight) <=
+                field.scrollTop + field.clientHeight + 1,
+          };
+        },
+        { place, start, index },
+      );
+    const expected = { selection: [start, start + 6], visible: true };
+    expect(await selectedLine(true)).toEqual(expected);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect
+      .poll(() => input.evaluate((el) => el.clientHeight))
+      .toBeGreaterThan(100);
+    await expect.poll(() => selectedLine(false)).toEqual(expected);
+    await expect(input).toBeFocused();
+    await page.setViewportSize({ width: 667, height: 320 });
+    await expect
+      .poll(() => input.evaluate((el) => el.clientHeight))
+      .toBeLessThan(80);
+    await expect.poll(() => selectedLine(false)).toEqual(expected);
+  }
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => input.evaluate((el) => el.clientHeight)).toBe(150);
   await input.evaluate((field: HTMLTextAreaElement) => {
     field.setSelectionRange(field.value.length, field.value.length);
-    field.scrollTop = field.scrollHeight;
+    // Native scrolling to a caret can leave the padding below it clipped.
+    field.scrollTop =
+      field.scrollHeight -
+      field.clientHeight -
+      parseFloat(getComputedStyle(field).paddingBottom);
   });
   // Simulate the visual viewport value supplied when the keyboard opens.
   const keyboard = (height: number) =>
