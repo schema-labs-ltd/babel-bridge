@@ -33,7 +33,7 @@ mod push_devices;
 pub use push_devices::QueuedPush;
 mod schema;
 mod search;
-pub(crate) use search::MessageSearch;
+pub(crate) use search::{saved, MessageSearch};
 mod style;
 mod unread_ledger;
 mod usage;

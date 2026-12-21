@@ -54,6 +54,18 @@ async fn api_contract_matches_fixtures() {
         "messages",
         &get_ok(&app, &format!("/api/messages/{ANA}?limit=30")).await,
     );
+    for name in ["message-search", "message-context"] {
+        responses.check(
+            name,
+            &send_ok(
+                &app,
+                "POST",
+                &format!("/api/{name}"),
+                Some(request_fixture(name)),
+            )
+            .await,
+        );
+    }
     responses.check("feed", &get_ok(&app, "/api/feed?limit=50").await);
     responses.check("media", &get_ok(&app, "/api/media/ben-photo-0").await);
 
@@ -324,6 +336,8 @@ fn api_contract_requests_deserialize() {
         "create-photo-album",
         "message-tone",
         "message-topics",
+        "message-search",
+        "message-context",
         "openai-settings",
         "push-device",
         "send-image",
