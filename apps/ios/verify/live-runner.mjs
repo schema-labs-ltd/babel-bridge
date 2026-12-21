@@ -13,10 +13,44 @@ const log = join(directory, "test.log");
 // counts. Neither the raw result bundle nor the console log leaves the runner.
 function reportPhases() {
   const raw = readFileSync(log, "utf8");
+  const phases = new Set([
+    "setup",
+    "address-mismatch",
+    "authentication",
+    "permission-declined",
+    "connection-alert",
+    "app-exited",
+    "app-inactive",
+    "system-alert",
+    "app-alert",
+    "setup-still-open",
+    "connecting",
+    "chats-blocked",
+    "chats-missing",
+    "chats",
+    "source",
+    "first-send",
+    "receipt",
+    "translation",
+    "toggle-on",
+    "menu-request",
+    "menu-open",
+    "menu-action",
+    "menu-missing",
+    "reply-missing",
+    "action-missing",
+    "translation-missing",
+    "translated",
+    "restart",
+    "recovery",
+    "online",
+    "complete",
+  ]);
   let translated = false;
   for (const match of raw.matchAll(
-    /BABEL-LIVE (setup|authentication|chats|first-send|receipt|translation|translated|restart|recovery|complete)(?=\s|$)|LiveBridgeUITests\.swift:(\d{1,4}):(?:\d+:)? error:/g,
+    /BABEL-LIVE ([a-z-]+)(?=\s|$)|LiveBridgeUITests\.swift:(\d{1,4}):(?:\d+:)? error:/g,
   )) {
+    if (match[1] && !phases.has(match[1])) continue;
     if (match[1] === "translated") translated = true;
     console.log(
       match[1]

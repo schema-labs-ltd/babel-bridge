@@ -205,7 +205,8 @@ extra `Simulator Target Bundle` field.
 job builds the Go bridge and the release Rust server natively, enables the
 fake WhatsApp and AI providers, and binds the server to loopback. XcodeGen
 uses `live-project.yml` in a private copy of the app to add two test schemes.
-The unsigned apps use the default Keychain group for this run.
+Both apps use the default Keychain group. Xcode signs the iPhone simulator
+app ad hoc so setup can save its credentials. The Mac app stays unsigned.
 
 XCTest enters the temporary URL and password on the connection screen,
 checks the three chats, sends a message, sees its read receipt, turns on
@@ -218,8 +219,9 @@ another session without a tap or relaunch, then complete a second send.
 The runner checks both sends and the saved translation through the API.
 
 The `verify-live-iphone` and `verify-live-mac` artifacts contain phase names
-and results. The raw XCTest log and screen recordings can include keystrokes
-or chat details and stay in private temporary storage until cleanup.
+and results. If the iPhone test fails to connect, the runner can also report
+a known error category. The raw XCTest log and screen recordings can include
+keystrokes or chat details and stay in private temporary storage until cleanup.
 
 ## Xcode Cloud
 

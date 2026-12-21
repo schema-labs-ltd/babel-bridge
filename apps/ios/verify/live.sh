@@ -38,6 +38,9 @@ ios="$private/apps/ios"
 case "$LIVE_PLATFORM" in
   iphone)
     scheme=VerifyLivePhone
+    # The setup screen writes credentials to Keychain before it opens Chats.
+    # Give the simulator app its own ad hoc identity, without shared groups.
+    signing=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
     report "Start the iPhone simulator"
     udid=$(xcrun simctl list devices available --json | python3 -c '
 import json, sys
@@ -52,6 +55,7 @@ print(next((d for d in phones if d["name"] == "iPhone 17"), phones[0])["udid"])
     ;;
   mac)
     scheme=VerifyLiveMac
+    signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=)
     destination="platform=macOS,arch=arm64"
     ;;
   *) report "Expected LIVE_PLATFORM=iphone or mac"; exit 1 ;;
@@ -60,8 +64,7 @@ args=(
   -project "$ios/LiveVerification.xcodeproj" -scheme "$scheme"
   -destination "$destination" -configuration Debug
   -derivedDataPath "$private/build"
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_STYLE=Manual
-  CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS=
+  "${signing[@]}" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS=
   ENABLE_HARDENED_RUNTIME=NO COMPILER_INDEX_STORE_ENABLE=NO ENABLE_PREVIEWS=NO
 )
 report "Build $scheme"
@@ -75,6 +78,35 @@ if ! xcodebuild build-for-testing "${args[@]}" >"$private/compile.log" 2>&1; the
   exit 1
 fi
 report "Starting $scheme with the local server at $SECONDS s"
-node apps/ios/verify/live-runner.mjs "$release" "$private" "${args[@]}" |
-  tee -a "$out/journey.log" >&3
+if ! node apps/ios/verify/live-runner.mjs "$release" "$private" "${args[@]}" |
+  tee -a "$out/journey.log" >&3; then
+  if [[ "$LIVE_PLATFORM" == iphone ]]; then
+    # The alert message can contain request details. Extract only a known
+    # AppLog.kind from this app's connection failure, never the description.
+    kind=$(xcrun simctl spawn "$udid" log show --last 12m --style ndjson \
+      --predicate 'subsystem == "com.vultuk.whatsapptranslator" AND category == "ui" AND eventMessage BEGINSWITH "Couldn’t connect: "' |
+      python3 -c '
+import json, re, sys
+for line in sys.stdin:
+    try:
+        item = json.loads(line)
+    except ValueError:
+        continue
+    if not isinstance(item, dict) or item.get("subsystem") != "com.vultuk.whatsapptranslator" or item.get("category") != "ui":
+        continue
+    text = item.get("eventMessage", "")
+    if not isinstance(text, str) or not text.startswith("Couldn’t connect: "):
+        continue
+    kind = text.removeprefix("Couldn’t connect: ").partition(" ")[0]
+    if re.fullmatch(r"(WhatsAppTranslator\.)?CredentialStore\.KeychainError\(-?[0-9]+\)", kind):
+        print("KeychainError")
+    elif re.fullmatch(r"URLError\(-?[0-9]+\)", kind):
+        print("URLError")
+    elif kind in ("APIError.unauthorized", "APIError.server", "APIError.decoding"):
+        print(kind)
+' | tail -1) || kind=""
+    if [[ -n "$kind" ]]; then report "Connection error: $kind"; fi
+  fi
+  exit 1
+fi
 report "Completed $scheme in $SECONDS s"
