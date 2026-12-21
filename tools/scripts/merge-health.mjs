@@ -298,9 +298,16 @@ function client({
           Number.isInteger(status) && status >= 100 && status <= 599,
           operation,
         );
-        if (response.ok) return { response, data: await response.json() };
+        if (write ? response.ok : status === 200) {
+          check(
+            write || !response.headers.has("content-range"),
+            operation,
+            "incomplete result",
+          );
+          return { response, data: await response.json() };
+        }
         failure = new ReportError(operation, `HTTP ${status}`);
-        if (status !== 408 && status !== 429 && status < 500) throw failure;
+        if (![408, 429, 500, 502, 503, 504].includes(status)) throw failure;
       } catch (error) {
         if (error instanceof ReportError) throw error;
         if (error instanceof SyntaxError)
@@ -331,6 +338,30 @@ function client({
       items.push(...page);
       url = nextLink(response, url, base, operation);
     }
+    // A shifted page boundary can repeat a row without changing the
+    // count. Different reviews of one commit are still distinct rows.
+    const numbered = operation === "search" || operation === "issues";
+    if (numbered) {
+      const numbers = new Set();
+      for (const item of items) {
+        check(validNumber(item?.number), operation);
+        check(!numbers.has(item.number), operation, "incomplete result");
+        numbers.add(item.number);
+      }
+    }
+    // Custom projections may omit IDs entirely. GitHub REST fallback
+    // reviews and comments must always carry them.
+    if (
+      (!numbered && base === GITHUB) ||
+      items.some((row) => row?.id !== undefined)
+    ) {
+      const ids = new Set();
+      for (const row of items) {
+        check(Number.isSafeInteger(row?.id) && row.id > 0, operation);
+        check(!ids.has(row.id), operation, "incomplete result");
+        ids.add(row.id);
+      }
+    }
     return items;
   }
 
@@ -357,17 +388,13 @@ function client({
       },
     );
     check(items.length === total, "search", "incomplete result");
-    const numbers = new Set();
     for (const item of items) {
       check(
-        validNumber(item?.number) &&
-          validText(item.title) &&
+        validText(item.title) &&
           validDate(item.created_at) &&
           validDate(item.pull_request?.merged_at),
         "search",
       );
-      check(!numbers.has(item.number), "search", "incomplete result");
-      numbers.add(item.number);
     }
     return items.filter(
       (item) => Date.parse(item.pull_request.merged_at) >= since.getTime(),
@@ -436,7 +463,13 @@ async function trackingIssue(github) {
   const issues = await github.openIssuesByActions();
   check(
     issues.every(
-      (issue) => validNumber(issue?.number) && validText(issue.title),
+      ({ title, pull_request }) =>
+        validText(title) &&
+        title.trim() &&
+        (pull_request === undefined ||
+          (pull_request !== null &&
+            typeof pull_request === "object" &&
+            !Array.isArray(pull_request))),
     ),
     "issues",
   );

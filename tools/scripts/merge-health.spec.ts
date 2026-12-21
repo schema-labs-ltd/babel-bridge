@@ -288,12 +288,13 @@ test("search keeps exact cutoff and only overflowing or missing-commit connectio
     ...item(3, since.toISOString()),
     created_at: "2026-10-19T07:00:00Z",
   };
-  const reviews = Array.from({ length: 101 }, (_, i) =>
-    codex(i === 100 ? "last" : "first"),
-  );
+  const reviews = Array.from({ length: 101 }, (_, i) => ({
+    id: i + 1,
+    ...codex(i === 100 ? "last" : "first"),
+  }));
   const comments = [
-    ...Array.from({ length: 100 }, () => ({ body: "plain" })),
-    codexSummary("clean"),
+    ...Array.from({ length: 100 }, (_, i) => ({ id: i + 1, body: "plain" })),
+    { id: 101, ...codexSummary("clean") },
   ];
   const testRun = fixture(
     response(
@@ -320,7 +321,7 @@ test("search keeps exact cutoff and only overflowing or missing-commit connectio
     response(reviews.slice(100)),
     response(comments.slice(0, 100), api + repo + "/issues/2/comments?page=2"),
     response(comments.slice(100)),
-    response([codex("rest")]),
+    response([{ id: 1, ...codex("rest") }]),
   );
   await testRun.run();
   assert.equal(testRun.calls.length, 8);
