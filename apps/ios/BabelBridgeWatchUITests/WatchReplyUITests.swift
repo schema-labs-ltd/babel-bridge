@@ -89,9 +89,10 @@ final class WatchReplyUITests: XCTestCase {
             guard app.state != .notRunning else {
                 return XCTFail("Watch app exited before the reply editor opened")
             }
-            if keyboard.exists { break }
-            let hasDone = done.exists
-            if hasDone && done.isHittable { break }
+            let hasKeyboard = keyboard.exists
+            let hasDone = !hasKeyboard && done.exists
+            let doneHittable = hasDone && done.isHittable
+            // A snapshot requested before the deadline can arrive after it.
             guard Date() < editorDeadline else {
                 let state = app.state
                 if state == .runningForeground && app.launchArguments.contains("-demo") {
@@ -99,9 +100,11 @@ final class WatchReplyUITests: XCTestCase {
                     screenshot.name = "Watch demo reply editor timeout"
                     add(screenshot)
                 }
-                return XCTFail("Watch editor timed out (state \(state.rawValue), keyboard absent, " +
-                    "Done exists \(hasDone), Done not hittable)")
+                let controls = hasKeyboard ? "keyboard present" :
+                    "keyboard absent, Done exists \(hasDone), Done hittable \(doneHittable)"
+                return XCTFail("Watch editor timed out (state \(state.rawValue), \(controls))")
             }
+            if hasKeyboard || doneHittable { break }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
         app.typeText("Thanks")
