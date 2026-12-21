@@ -18,6 +18,7 @@ targets:
     platform: iOS
     sources:
       - path: verify/LiveBridgeUITests.swift
+      - path: verify/LivePhoneNavigation.swift
     dependencies:
       - target: WhatsAppTranslator
     settings:

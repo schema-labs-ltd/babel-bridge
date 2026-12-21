@@ -36,22 +36,23 @@ final class LiveBridgeUITests: XCTestCase {
         }
         secure.typeText(password + "\n")
         log("authentication")
+        #if os(iOS)
+        try LivePhoneNavigation(app: app, log: log).openConversation()
+        #else
         try openChats()
         log("chats")
-        // The Messages feed also contains the contact names.
         guard app.buttons["Groups"].firstMatch.waitForExistence(timeout: 15) else { throw Missing.chats }
-        #if os(iOS)
-        log("groups")
-        #endif
         for contact in ["Family", "Sam", "Lucía"] {
             try named(contact).requireVisible(timeout: 15)
         }
-        #if os(iOS)
-        log("contacts")
-        #endif
         try named("Lucía").choose()
+        #endif
         let timeline = try conversationTimeline()
-        guard named(source, in: timeline).waitForExistence(timeout: 20) else { throw Missing.source }
+        let original = named(source, in: timeline)
+        guard original.waitForExistence(timeout: 20) else { throw Missing.source }
+        #if os(iOS)
+        try original.requireVisible(timeout: 20)
+        #endif
         log("source")
         log("first-send")
         try send("Before restart", in: timeline)
@@ -139,56 +140,9 @@ final class LiveBridgeUITests: XCTestCase {
         return try XCTUnwrap(views.max(by: { $0.frame.height < $1.frame.height }))
     }
 
+    #if os(macOS)
     private func openChats() throws {
         let choices = ["Don’t Allow", "Don't Allow"] as NSArray
-        #if os(iOS)
-        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let chats = app.buttons["Chats"].firstMatch
-        let deny = NSPredicate(format: "label IN %@", choices)
-        var declines = 0
-        var readySince: Date?
-        var deadline = Date().addingTimeInterval(90)
-        // Siri and notifications can appear after the feed. Give each
-        // prompt its own window and stop scanning once both are declined.
-        while declines < 2 {
-            guard app.state != .notRunning else {
-                log("app-exited")
-                throw Missing.chats
-            }
-            guard Date() < deadline else {
-                if app.state != .runningForeground { log("app-inactive") }
-                if system.alerts.firstMatch.exists { log("system-alert") }
-                if app.alerts.firstMatch.exists { log("app-alert") }
-                if app.secureTextFields.firstMatch.exists { log("setup-still-open") }
-                if app.staticTexts["Connecting securely…"].firstMatch.exists { log("connecting") }
-                log(chats.exists ? "chats-blocked" : "chats-missing")
-                throw Missing.chats
-            }
-            let alert = system.alerts.firstMatch.exists ? system.alerts.firstMatch : app.alerts.firstMatch
-            if alert.exists {
-                if alert.staticTexts["Couldn’t connect"].firstMatch.exists {
-                    log("connection-alert")
-                    throw Missing.chats
-                }
-                try alert.buttons.matching(deny).firstMatch.choose()
-                declines += 1
-                log("permission-declined")
-                deadline = Date().addingTimeInterval(90)
-                readySince = nil
-            } else if app.state == .runningForeground, chats.exists {
-                if let readySince {
-                    if Date().timeIntervalSince(readySince) >= 8 { break }
-                } else {
-                    readySince = Date()
-                }
-            } else {
-                readySince = nil
-            }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-        }
-        log("navigation")
-        try toolbarCenter(chats).tap()
-        #else
         let system = XCUIApplication(bundleIdentifier: "com.apple.UserNotificationCenter")
         let deny = NSPredicate(format: "label IN %@ OR title IN %@", choices, choices)
         let systemDecline = system.buttons.matching(deny)
@@ -227,8 +181,8 @@ final class LiveBridgeUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
         throw Missing.chats
-        #endif
     }
+    #endif
 
     #if os(iOS)
     // iOS 26.5 can report visible toolbar controls as unhittable. Use a

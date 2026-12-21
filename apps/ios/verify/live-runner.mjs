@@ -30,7 +30,16 @@ function reportPhases() {
     "navigation",
     "toolbar-blocked",
     "chats",
-    "groups",
+    "feed-empty",
+    "feed-loaded",
+    "feed-covered",
+    "feed-earlier",
+    "feed-later",
+    "feed-incomplete",
+    "heading-unavailable",
+    "heading-tap",
+    "detail-missing",
+    "conversation",
     "contacts",
     "source",
     "first-send",
@@ -54,14 +63,14 @@ function reportPhases() {
   ]);
   let translated = false;
   for (const match of raw.matchAll(
-    /BABEL-LIVE ([a-z-]+)(?=\s|$)|LiveBridgeUITests\.swift:(\d{1,4}):(?:\d+:)? error:/g,
+    /BABEL-LIVE ([a-z-]+)(?=\s|$)|(LiveBridgeUITests|LivePhoneNavigation)\.swift:(\d{1,4}):(?:\d+:)? error:/g,
   )) {
     if (match[1] && !phases.has(match[1])) continue;
     if (match[1] === "translated") translated = true;
     console.log(
       match[1]
         ? "UI: " + match[1]
-        : "UI failure at LiveBridgeUITests.swift line " + match[2],
+        : "UI failure at " + match[2] + ".swift line " + match[3],
     );
   }
   return translated;

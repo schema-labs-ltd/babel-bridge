@@ -211,9 +211,11 @@ keeps only the app’s Siri entitlement for the authorization request during
 startup and clears the Intents extension’s shared Keychain entitlement.
 The test declines permission prompts. The Mac app stays unsigned.
 
-XCTest enters the temporary URL and password on the connection screen,
-checks the three chats, sends a message, sees its read receipt, turns on
-translation and translates a received message. The first API snapshot must
+XCTest enters the temporary URL and password on the connection screen.
+On iPhone it checks the three chat headings in Messages and taps a heading
+to open the conversation. On Mac it opens Chats and checks the three rows
+before choosing one. Both tests send a message, see its read receipt, turn
+on translation and translate a received message. The first API snapshot must
 already contain that translation because reading the conversation can
 start automatic translation. The runner also requires confirmation from
 the manual Translate step. A separate authenticated listener stops the process

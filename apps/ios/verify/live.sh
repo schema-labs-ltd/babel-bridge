@@ -91,9 +91,9 @@ report "Build $scheme"
 if ! xcodebuild build-for-testing "${args[@]}" >"$private/compile.log" 2>&1; then
   # Only print the failing line numbers. Swift diagnostics can include
   # snippets of source code with test data.
-  while read -r line; do
-    report "Compile error at LiveBridgeUITests.swift line $line"
-  done < <(sed -En 's/^.*LiveBridgeUITests\.swift:([0-9]{1,4}):[0-9]+: (fatal )?error:.*$/\1/p' "$private/compile.log" | sort -nu)
+  while read -r file line; do
+    report "Compile error at $file.swift line $line"
+  done < <(sed -En 's/^.*(LiveBridgeUITests|LivePhoneNavigation)\.swift:([0-9]{1,4}):[0-9]+: (fatal )?error:.*$/\1 \2/p' "$private/compile.log" | sort -u -k1,1 -k2,2n)
   report "Build failed for $scheme"
   exit 1
 fi
