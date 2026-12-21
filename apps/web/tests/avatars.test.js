@@ -15,7 +15,7 @@ function stub(t, name, value) {
   });
 }
 
-function fixture(t) {
+async function fixture(t) {
   const displayed = [];
   stub(t, 'document', {
     getElementById: () => ({
@@ -51,6 +51,9 @@ function fixture(t) {
     applyStoredContactMetadata: (c) => c,
   };
   app.startApp();
+  app.reliableFetch = async () =>
+    Response.json([{ id: 'shared' }, { id: 'delayed' }]);
+  assert.equal(await app.loadContacts(), true);
   return { app, displayed };
 }
 
@@ -79,8 +82,8 @@ test('a large jump checks row bounds near the viewport even with variable height
   assert.deepEqual(nearbyRows(rows, 20, 20), []);
 });
 
-test('scroll bursts use one frame and no detached list, even without ResizeObserver', (t) => {
-  const { app } = fixture(t);
+test('scroll bursts use one frame and no detached list, even without ResizeObserver', async (t) => {
+  const { app } = await fixture(t);
   stub(t, 'ResizeObserver', undefined);
   stub(t, 'window', Object.assign(new EventTarget(), { innerHeight: 600 }));
   const frames = new Set();
@@ -123,7 +126,7 @@ test('scroll bursts use one frame and no detached list, even without ResizeObser
 });
 
 test('missing photos and errors cool down, recover on demand and stay bounded', async (t) => {
-  const { app } = fixture(t);
+  const { app } = await fixture(t);
   let now = 10000,
     calls = 0;
   t.mock.method(Date, 'now', () => now);
@@ -159,7 +162,7 @@ test('missing photos and errors cool down, recover on demand and stay bounded', 
 });
 
 test('a shared request paints the current header and preserves its displayed alias on failure', async (t) => {
-  const { app } = fixture(t);
+  const { app } = await fixture(t);
   const held = Promise.withResolvers();
   const id = 'odd[]"/id';
   const calls = [];
@@ -209,11 +212,17 @@ test('a shared request paints the current header and preserves its displayed ali
   assert.equal(calls.length, 1);
 });
 
+const staleList = {
+  addEventListener() {
+    assert.fail('The former contact list should not be observed');
+  },
+};
+
 for (const exit of ['expired', 'logout', 'demo', 'relink']) {
   test(
     'late photos and contact lists cannot cross sessions after ' + exit,
     async (t) => {
-      const { app, displayed } = fixture(t);
+      const { app, displayed } = await fixture(t);
       const old = app.avatarSession;
       const image = {
         dataset: { avatarFallback: 'A' },
@@ -236,6 +245,7 @@ for (const exit of ['expired', 'logout', 'demo', 'relink']) {
       const photo = app.fetchAvatar('shared');
       const late401 = app.fetchAvatar('delayed');
       const first = new Map(lookups);
+      const reload = t.mock.method(app, 'loadContacts');
       if (exit === 'logout') {
         stub(t, 'confirm', () => true);
         stub(t, 'localStorage', { removeItem() {} });
@@ -253,6 +263,7 @@ for (const exit of ['expired', 'logout', 'demo', 'relink']) {
         app.showPasswordOverlay();
         assert.equal(app.avatarSession, null);
         app.startApp();
+        void app.loadContacts();
       } else if (exit === 'relink') {
         app.avatarPhone = 'old';
         app.handleConnected({ phone: 'new' });
@@ -262,16 +273,30 @@ for (const exit of ['expired', 'logout', 'demo', 'relink']) {
       assert.equal(app.avatarCache.size, 0);
       assert.equal(app.avatarRetry.size, 0);
       const current = app.contacts;
-      const fresh = app.fetchAvatar('shared');
       first.get('/api/contacts').resolve(Response.json([{ id: 'wrong' }]));
+      assert.equal(await list, false);
+      assert.equal(app.contacts, current);
+      // Redraws and direct header lookups may precede the new list.
+      app.watchAvatars(staleList);
+      const early = app.fetchAvatar('shared');
+      assert.equal(
+        lookups.get('/api/avatar/shared'),
+        first.get('/api/avatar/shared'),
+      );
+      await early;
+      if (exit !== 'demo') {
+        lookups.get('/api/contacts').resolve(Response.json([{ id: 'shared' }]));
+        assert.equal(await reload.mock.calls[0].result, true);
+      }
+      const fresh = app.fetchAvatar('shared');
       first.get('/api/avatar/shared').resolve(Response.json({ url: 'stale' }));
       first
         .get('/api/avatar/delayed')
         .resolve(new Response(null, { status: 401 }));
-      assert.equal(await list, false);
       await Promise.all([photo, late401]);
       assert.equal(app.authExpired, false);
-      assert.equal(app.contacts, current);
+      if (exit === 'demo') assert.equal(app.contacts, current);
+      else assert.deepEqual(app.contacts, [{ id: 'shared' }]);
       assert.equal(app.avatarCache.size, 0);
       assert.equal(app.avatarRetry.size, 0);
       if (exit === 'demo') {
@@ -282,7 +307,6 @@ for (const exit of ['expired', 'logout', 'demo', 'relink']) {
         );
       } else {
         assert.ok(app.avatarFetching.has('shared'));
-        lookups.get('/api/contacts').resolve(Response.json([]));
         lookups
           .get('/api/avatar/shared')
           .resolve(Response.json({ url: 'fresh' }));
@@ -292,3 +316,47 @@ for (const exit of ['expired', 'logout', 'demo', 'relink']) {
     },
   );
 }
+
+test('a queued redraw and failed relink cannot start lookups until a fresh list arrives', async (t) => {
+  const { app } = await fixture(t);
+  const calls = [];
+  const delayed = Promise.withResolvers();
+  let queued;
+  stub(t, 'setTimeout', (fn) => {
+    queued = fn;
+    return 1;
+  });
+  app.reliableFetch = async (url) => {
+    calls.push(url);
+    return url === '/api/contacts'
+      ? delayed.promise
+      : Response.json({ url: 'wrong' });
+  };
+  app.avatarPhone = 'old';
+  const reload = t.mock.method(app, 'loadContacts');
+  app.renderContacts = () => app.watchAvatars(staleList);
+  app.scheduleRenderContacts();
+  app.handleConnected({ phone: 'new' });
+  queued();
+  await app.fetchAvatar('shared');
+  delayed.resolve(new Response(null, { status: 503 }));
+  assert.equal(await reload.mock.calls[0].result, false);
+  app.renderContacts();
+  await app.fetchAvatar('shared');
+  assert.deepEqual(calls, ['/api/contacts']);
+  // An empty list is still authoritative. A later live chat should work.
+  app.renderContacts = () => {};
+  app.reliableFetch = async (url) => {
+    calls.push(url);
+    return Response.json(url === '/api/contacts' ? [] : { url: 'photo' });
+  };
+  assert.ok(await app.loadContacts());
+  app.contacts.push({ id: 'incoming' });
+  await app.fetchAvatar('incoming');
+  assert.equal(app.avatarCache.get('incoming'), 'photo');
+  assert.deepEqual(calls, [
+    '/api/contacts',
+    '/api/contacts',
+    '/api/avatar/incoming',
+  ]);
+});

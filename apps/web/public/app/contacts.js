@@ -24,10 +24,12 @@ export const contactsMethods = {
       });
       if (!response.ok) return false;
       const contacts = await response.json();
-      if (session !== this.avatarSession) return false;
+      if (session !== this.avatarSession || session.signal.aborted)
+        return false;
       this.contacts = contacts.map((contact) =>
         this.applyStoredContactMetadata(contact),
       );
+      this.avatarContactsReady = true;
       this.syncInboxControls();
       this.renderContacts();
       if (

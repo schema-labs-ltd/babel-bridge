@@ -52,6 +52,8 @@ export const avatarMethods = {
     this.avatarSession?.abort();
     this.avatarPhone = null;
     this.avatarSession = active ? new AbortController() : null;
+    // A queued redraw can still see contacts from before the account change.
+    this.avatarContactsReady = false;
     this.avatarCache = new Map();
     this.avatarFetching = new Set();
     this.avatarRetry = new Map();
@@ -63,7 +65,7 @@ export const avatarMethods = {
   },
 
   watchAvatars(list) {
-    if (!this.avatarSession || this.authExpired || this.demoMode) return;
+    if (!this.avatarContactsReady || this.authExpired || this.demoMode) return;
     const avatars = new Map();
     this.avatarRows = avatars;
     let frame = null;
@@ -114,7 +116,7 @@ export const avatarMethods = {
   async fetchAvatar(id) {
     const session = this.avatarSession;
     if (
-      !session ||
+      !this.avatarContactsReady ||
       this.demoMode ||
       this.authExpired ||
       this.avatarCache.has(id) ||
