@@ -51,6 +51,22 @@ export function checkTools(run, log, env) {
   log("Passed. Merged PRs in the weekly report: " + count + ".");
 }
 
+// Only a complete diagnostic in the read-only child's vocabulary may
+// reach checks.txt. Never echo arbitrary stderr, even on a spawn error.
+export function reportOutput({ status, error, stdout, stderr }) {
+  if (!error && status === 0) return stdout;
+  if (error?.code === "ETIMEDOUT") throw new Error("Merge report timed out.");
+  const safe =
+    /^merge-health failed: (search|batch|reviews|comments|issues): (HTTP [1-5]\d{2}|timeout|network error|invalid response|incomplete result|GraphQL error)\r?\n?$/.exec(
+      stderr,
+    );
+  if (!error && safe)
+    throw new Error(`Merge report failed during ${safe[1]} (${safe[2]}).`);
+  throw new Error(
+    "Merge report failed. Check read access to pull requests and issues.",
+  );
+}
+
 function run(command, args, extra = {}) {
   const env = { ...process.env };
   delete env.GH_TOKEN;
@@ -62,16 +78,13 @@ function run(command, args, extra = {}) {
     timeout: 300_000,
     maxBuffer: 8 * 1024 * 1024,
   });
+  if (command === process.execPath)
+    return reportOutput({ status, error, stdout, stderr });
   if (error) throw new Error(command + " failed to run (" + error.code + ")");
   if (
     status !== 0 ||
     (command === "scripts/check-file-size.sh" && stderr.trim())
   ) {
-    if (command === process.execPath) {
-      throw new Error(
-        "Merge report failed. Check read access to pull requests and issues.",
-      );
-    }
     // Keep GitHub workflow commands in untrusted file names inert.
     for (const line of (stdout + stderr).trim().split("\n"))
       console.error("  | " + line);
