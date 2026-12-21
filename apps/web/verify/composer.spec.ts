@@ -49,20 +49,23 @@ async function reflowReply(page: Page, input: Locator) {
 
   // Equal paragraphs give us an independent measure of the selected
   // line's position before and after the textarea changes width.
-  // Paragraph 21's portrait position exceeds landscape's scroll limit.
-  for (const index of [15, 20]) {
-    const start = index * (line.length + 1);
+  function selectionProbe(text: string, index: number, length: number) {
+    const paragraphs = text.split("\n");
+    const start = index * (paragraphs[0].length + 1);
     const selectedLine = (place: boolean) =>
       input.evaluate(
-        async (field: HTMLTextAreaElement, { place, start, index }) => {
+        async (
+          field: HTMLTextAreaElement,
+          { place, start, index, length, count },
+        ) => {
           const style = getComputedStyle(field);
           const padding = parseFloat(style.paddingTop);
           const paragraph =
             (field.scrollHeight - padding - parseFloat(style.paddingBottom)) /
-            24;
+            count;
           const top = index * paragraph + padding;
           if (place) {
-            field.setSelectionRange(start, start + 6);
+            field.setSelectionRange(start, start + length);
             field.scrollTop = top - padding;
             // Check a displayed selection before rotating. The native
             // scroll event arrives on the next frame.
@@ -76,9 +79,15 @@ async function reflowReply(page: Page, input: Locator) {
                 field.scrollTop + field.clientHeight + 1,
           };
         },
-        { place, start, index },
+        { place, start, index, length, count: paragraphs.length },
       );
-    const expected = { selection: [start, start + 6], visible: true };
+    const expected = { selection: [start, start + length], visible: true };
+    return { selectedLine, expected };
+  }
+
+  // Paragraph 21's portrait position exceeds landscape's scroll limit.
+  for (const index of [15, 20]) {
+    const { selectedLine, expected } = selectionProbe(text, index, 6);
     expect(await selectedLine(true)).toEqual(expected);
     await page.setViewportSize({ width: 320, height: 568 });
     await expect
@@ -93,7 +102,25 @@ async function reflowReply(page: Page, input: Locator) {
     await expect.poll(() => selectedLine(false)).toEqual(expected);
   }
 
+  // At the desktop breakpoint a smaller font and padding can shorten
+  // the draft even though the sidebar leaves less room for the field.
+  const ticket =
+    "See you at the gate on Wednesday for the match. Please bring in all the tickets.";
+  const tickets = Array(30).fill(ticket).join("\n");
+  await page.setViewportSize({ width: 375, height: 720 });
+  await input.fill(tickets);
+  await expect.poll(() => input.evaluate((el) => el.clientHeight)).toBe(150);
+  const caret = selectionProbe(tickets, 24, 0);
+  expect(await caret.selectedLine(true)).toEqual(caret.expected);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect
+    .poll(() => input.evaluate((el) => el.clientHeight))
+    .toBeLessThan(100);
+  await expect.poll(() => caret.selectedLine(false)).toEqual(caret.expected);
+  await expect(input).toBeFocused();
+
   await page.setViewportSize({ width: 390, height: 844 });
+  await input.fill(text);
   await expect.poll(() => input.evaluate((el) => el.clientHeight)).toBe(150);
   await input.evaluate((field: HTMLTextAreaElement) => {
     field.setSelectionRange(field.value.length, field.value.length);

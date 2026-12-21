@@ -62,24 +62,38 @@ function selectionScroll(input, scroll, before, after) {
 export function observeComposer(app, input) {
   let previous;
   input.addEventListener('input', () => {
+    // Typing can resize the field before the first observer callback.
+    if (!previous && input.offsetWidth) previous = layout(input);
     if (previous) {
-      previous.limit = input.scrollHeight - input.clientHeight;
+      previous.height = input.clientHeight;
+      previous.limit = input.scrollHeight - previous.height;
       previous.scroll = input.scrollTop;
     }
   });
 
-  input.addEventListener('scroll', () => {
+  function rememberScroll() {
     // Ignore clamping events from a layout we haven't measured yet.
     if (
       previous?.width === input.offsetWidth &&
       previous.height === input.clientHeight
     )
       previous.scroll = input.scrollTop;
-  });
+  }
+  input.addEventListener('scroll', rememberScroll);
+  input.addEventListener('select', rememberScroll);
 
   function position(scroll) {
     const before = previous;
     previous = layout(input);
+    // A smaller font or different padding can shorten even a narrower
+    // draft. Browsers may move the offset before notifying us, so use
+    // the last measured offset if the scroll range actually contracted.
+    if (
+      before &&
+      previous.width !== before.width &&
+      previous.limit < before.limit
+    )
+      scroll = before.scroll;
     if (!before || !previous.limit || document.activeElement !== input) {
       input.scrollTop = scroll;
     } else if (input.selectionStart === input.value.length) {
@@ -99,12 +113,8 @@ export function observeComposer(app, input) {
       previous = null;
       return;
     }
-    // Widening can shorten the draft and move its native offset before
-    // resize (even to a position above the new bottom in WebKit). When
-    // adding lines, keep the live offset in case a scroll is still queued.
     const rewrap = previous?.width !== width;
-    const wider = previous && width > previous.width;
-    position(wider ? previous.scroll : input.scrollTop);
+    position(input.scrollTop);
     if (!rewrap) return;
 
     // Defer height writes outside ResizeObserver to avoid a feedback loop.
