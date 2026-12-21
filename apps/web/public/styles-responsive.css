@@ -234,6 +234,8 @@
 }
 
 .link-preview-image {
+  position: relative;
+  aspect-ratio: 2 / 1;
   width: 100%;
   max-height: 200px;
   overflow: hidden;
@@ -241,8 +243,10 @@
 }
 
 .link-preview-image img {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: auto;
+  height: 100%;
   max-height: 200px;
   object-fit: cover;
   display: block;

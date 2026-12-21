@@ -314,8 +314,13 @@ impl MessageStore {
 
     /// Get a specific message by ID
     pub fn get_message_by_id(&self, message_id: &str) -> Result<Option<StoredMessage>> {
-        let conn = self.conn.lock().unwrap();
+        Self::message_by_id(&self.conn.lock().unwrap(), message_id)
+    }
 
+    pub(in crate::storage) fn message_by_id(
+        conn: &Connection,
+        message_id: &str,
+    ) -> Result<Option<StoredMessage>> {
         let result = conn.query_row(
             r#"
             SELECT m.id, m.contact_id, m.timestamp, m.is_from_me, m.is_forwarded, m.sender_name,
@@ -339,6 +344,43 @@ impl MessageStore {
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
             Err(e) => Err(e.into()),
         }
+    }
+
+    /// Revalidate a reply after asynchronous model work. Ignore translation,
+    /// delivery and media cache updates, but reject changed text, a new edit
+    /// with the same text, or a message replaced under the same ID.
+    pub(crate) fn reply_source_is_current(&self, source: &StoredMessage) -> Result<bool> {
+        let field = |key: &str| source.content.as_ref()?.get(key)?.as_str();
+        let revision = source
+            .content
+            .as_ref()
+            .and_then(|value| value["edited_at_ms"].as_i64())
+            .unwrap_or(0);
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.query_row(
+            r#"SELECT EXISTS(
+                SELECT 1 FROM messages
+                WHERE id=?1 AND contact_id=?2 AND is_from_me=0 AND timestamp=?3
+                AND sender_phone IS ?4 AND content_type=?5 AND original_text IS ?6
+                AND json_extract(content_json,'$.type') IS ?7
+                AND json_extract(content_json,'$.body') IS ?8
+                AND json_extract(content_json,'$.caption') IS ?9
+                AND COALESCE(json_extract(content_json,'$.edited_at_ms'),0)=?10
+            )"#,
+            params![
+                source.id,
+                source.contact_id,
+                source.timestamp,
+                source.sender_phone,
+                source.content_type,
+                source.original_text,
+                field("type"),
+                field("body"),
+                field("caption"),
+                revision
+            ],
+            |row| row.get(0),
+        )?)
     }
 
     /// Get recent messages for a contact (for conversation context)

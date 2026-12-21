@@ -87,15 +87,23 @@ fn live_notifications_wait_for_translation_through_retry_and_restart() {
         .add_message_with_notification(&test_message("Szia", 1), Some(true))
         .unwrap();
     assert!(store.ready_notification_ids().unwrap().is_empty());
-    assert_eq!(store.claim_translation().unwrap().as_deref(), Some("Szia"));
-    store.retry_translation("Szia").unwrap();
+    let claim = store.claim_translation().unwrap().unwrap();
+    assert_eq!(claim.message_id, "Szia");
+    store.retry_translation(&claim).unwrap();
     assert!(store.ready_notification_ids().unwrap().is_empty());
     drop(store);
 
     let store = MessageStore::new(&dir).unwrap();
     assert!(store.ready_notification_ids().unwrap().is_empty());
     store
-        .finish_translation("Szia", Some("Hello"), "Hungarian", true, Some("Szia"), 0)
+        .finish_translation(
+            TranslationTarget::Manual("Szia"),
+            Some("Hello"),
+            "Hungarian",
+            true,
+            Some("Szia"),
+            0,
+        )
         .unwrap();
     assert_eq!(store.ready_notification_ids().unwrap(), vec!["Szia"]);
     let saved = store.get_message_by_id("Szia").unwrap().unwrap();
@@ -129,7 +137,7 @@ fn notification_queue_excludes_history_and_outgoing_and_allows_detected_target_l
     store.enqueue_translation("history").unwrap();
     store
         .finish_translation(
-            "history",
+            TranslationTarget::Manual("history"),
             Some("Old message"),
             "Hungarian",
             true,
@@ -150,7 +158,7 @@ fn notification_queue_excludes_history_and_outgoing_and_allows_detected_target_l
         .unwrap();
     store
         .finish_translation(
-            "empty-result",
+            TranslationTarget::Manual("empty-result"),
             Some(" "),
             "Hungarian",
             true,
@@ -160,7 +168,14 @@ fn notification_queue_excludes_history_and_outgoing_and_allows_detected_target_l
         .unwrap();
     assert!(store.ready_notification_ids().unwrap().is_empty());
     store
-        .finish_translation("English", None, "English", false, Some("English"), 0)
+        .finish_translation(
+            TranslationTarget::Manual("English"),
+            None,
+            "English",
+            false,
+            Some("English"),
+            0,
+        )
         .unwrap();
     assert_eq!(store.ready_notification_ids().unwrap(), vec!["English"]);
     store.finish_notification("English").unwrap();
@@ -218,7 +233,14 @@ fn legacy_language_labels_are_rechecked_once_without_losing_translations() {
     assert_eq!(translated.source_language.as_deref(), Some("Hungarian"));
     assert_eq!(translated.translated_text.as_deref(), Some("Good morning"));
     store
-        .finish_translation("legacy", None, "English", false, Some("legacy"), 0)
+        .finish_translation(
+            TranslationTarget::Manual("legacy"),
+            None,
+            "English",
+            false,
+            Some("legacy"),
+            0,
+        )
         .unwrap();
     drop(store);
     let store = MessageStore::new(&dir).unwrap();
@@ -313,12 +335,12 @@ fn fresh_translations_take_priority_over_recovered_failures() {
         )
         .unwrap();
     assert_eq!(
-        store.claim_translation().unwrap().as_deref(),
-        Some("new-message")
+        store.claim_translation().unwrap().unwrap().message_id,
+        "new-message"
     );
     assert_eq!(
-        store.claim_translation().unwrap().as_deref(),
-        Some("old-failure")
+        store.claim_translation().unwrap().unwrap().message_id,
+        "old-failure"
     );
     drop(store);
     std::fs::remove_dir_all(dir).unwrap();
@@ -342,17 +364,15 @@ fn translation_queue_survives_restart_and_retries_transient_failures() {
     store.add_message(&test_message("queued", 1)).unwrap();
     store.enqueue_translation("queued").unwrap();
     assert_eq!(
-        store.claim_translation().unwrap().as_deref(),
-        Some("queued")
+        store.claim_translation().unwrap().unwrap().message_id,
+        "queued"
     );
     drop(store);
     let store = MessageStore::new(&dir).unwrap();
     store.recover_translations().unwrap();
-    assert_eq!(
-        store.claim_translation().unwrap().as_deref(),
-        Some("queued")
-    );
-    store.retry_translation("queued").unwrap();
+    let claim = store.claim_translation().unwrap().unwrap();
+    assert_eq!(claim.message_id, "queued");
+    store.retry_translation(&claim).unwrap();
     assert!(store.claim_translation().unwrap().is_none());
     store
         .conn
@@ -360,11 +380,9 @@ fn translation_queue_survives_restart_and_retries_transient_failures() {
         .unwrap()
         .execute("UPDATE translation_jobs SET retry_at=0", [])
         .unwrap();
-    assert_eq!(
-        store.claim_translation().unwrap().as_deref(),
-        Some("queued")
-    );
-    store.retry_translation("queued").unwrap();
+    let claim = store.claim_translation().unwrap().unwrap();
+    assert_eq!(claim.message_id, "queued");
+    store.retry_translation(&claim).unwrap();
     store
         .conn
         .lock()
@@ -372,8 +390,8 @@ fn translation_queue_survives_restart_and_retries_transient_failures() {
         .execute("UPDATE translation_jobs SET retry_at=0", [])
         .unwrap();
     assert_eq!(
-        store.claim_translation().unwrap().as_deref(),
-        Some("queued")
+        store.claim_translation().unwrap().unwrap().message_id,
+        "queued"
     );
     assert_eq!(
         store

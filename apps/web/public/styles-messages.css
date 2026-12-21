@@ -157,6 +157,7 @@
 
 /* Messages List */
 .messages-list {
+  position: relative;
   flex: 1;
   min-height: 0; /* Critical: allows flex child to shrink and enables overflow */
   overflow-y: auto;
@@ -177,6 +178,129 @@
     );
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
+}
+
+/* Use the platform scrollbar on touch screens. The custom desktop scrollbar
+   otherwise takes six pixels from the chat when a long history replaces a
+   short list of results. */
+@media (hover: none) and (pointer: coarse) {
+  .messages-list {
+    scrollbar-width: thin;
+  }
+}
+
+.messages-list > :is(.history-earlier, .history-retry) {
+  align-self: center;
+  flex: none;
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid var(--border-color);
+}
+
+/* Reserve the disabled control's height without fading it through progress. */
+.messages-list > .history-earlier {
+  transition-property: background-color;
+}
+
+.messages-list > .covers-earlier + .history-earlier:disabled {
+  opacity: 0;
+}
+
+.messages-list > :is(.history-earlier, .history-retry):focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+/* Keep progress out of the message flow, including on browsers that don't
+   compensate for added rows above the viewport. */
+.messages-list > .loading-more-indicator {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 6px 12px;
+  background: var(--bg-secondary);
+  border-radius: 18px;
+  box-shadow: 0 2px 9px rgb(0 0 0 / 15%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.message-input-area {
+  position: relative;
+}
+
+#translation-progress:not([hidden]),
+#text-send-notice:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  color: var(--text-primary);
+}
+
+#translation-progress [role="status"] {
+  flex: 1;
+}
+
+#translation-progress button {
+  min-height: 40px;
+  flex: 0 0 auto;
+}
+
+#translation-progress button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+#translation-progress button,
+#dismiss-send-notice {
+  padding: 8px 10px;
+  color: inherit;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.jump-latest:not([hidden]) {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  right: 14px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  cursor: pointer;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 50%;
+  box-shadow: 0 2px 9px rgb(0 0 0 / 18%);
+}
+
+.jump-latest:hover,
+.jump-latest:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.jump-latest-count {
+  position: absolute;
+  bottom: calc(100% - 9px);
+  min-width: 22px;
+  padding: 3px 6px;
+  border-radius: 14px;
+  color: var(--bg-secondary);
+  background: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
 }
 
 .messages-loading-state {
@@ -365,69 +489,54 @@
 
 /* Location messages */
 .message-location {
-  margin: -4px -8px;
-  margin-bottom: 4px;
-}
-
-.location-link {
-  display: block;
-  text-decoration: none;
-  color: inherit;
-  border-radius: 8px;
-  overflow: hidden;
-  background: rgba(0, 0, 0, 0.15);
-  transition: background 0.15s;
-}
-
-.location-link:hover {
-  background: rgba(0, 0, 0, 0.25);
-}
-
-.location-preview {
-  width: 100%;
-  height: 120px;
-  background: var(--bg-tertiary);
-  overflow: hidden;
-}
-
-.location-preview img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.location-placeholder {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent-color);
-  background: var(--bg-tertiary);
-}
-
-.location-info {
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  gap: 5px;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .location-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.location-address {
-  font-size: 13px;
-  color: var(--text-secondary);
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 15px;
 }
 
 .location-coords {
-  font-size: 11px;
-  color: var(--text-secondary);
-  font-family: "SF Mono", "Menlo", monospace;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.location-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  color: var(--text-primary);
+  background: rgba(var(--accent-rgb), 0.1);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.location-link span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.location-link:hover {
+  background: rgba(var(--accent-rgb), 0.18);
+}
+
+.location-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 /* Fullscreen image view */
@@ -719,10 +828,19 @@
 
 /* Quoted message in replies */
 .quoted-message {
+  position: relative;
+  display: block;
+  text-align: start;
+  font: inherit;
+  color: var(--text-primary);
+  width: 100%;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  border: none;
   background: rgba(0, 0, 0, 0.2);
   border-left: 3px solid var(--accent-color);
   border-radius: 4px;
-  padding: 6px 10px;
+  padding: 6px 30px 6px 10px;
   margin-bottom: 6px;
   cursor: pointer;
 }
@@ -732,28 +850,36 @@
   border-left-color: rgba(255, 255, 255, 0.5);
 }
 
+.quote-jump {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+}
+
+.quoted-message:hover {
+  box-shadow: inset 0 0 0 1px var(--accent-color);
+}
+
+.quoted-message:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .quoted-sender {
+  display: block;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--accent-color);
+  font-weight: 600;
   margin-bottom: 2px;
 }
 
-.message.outgoing .quoted-sender {
-  color: rgba(255, 255, 255, 0.8);
-}
-
 .quoted-text {
+  display: block;
   font-size: 13px;
-  color: var(--text-secondary);
+  opacity: 0.9;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 250px;
-}
-
-.message.outgoing .quoted-text {
-  color: rgba(255, 255, 255, 0.7);
 }
 
 /* Message reactions display */

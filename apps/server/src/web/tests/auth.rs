@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod atomic_logout;
 mod edited_alerts;
 mod notifications;
 mod pending_alerts;

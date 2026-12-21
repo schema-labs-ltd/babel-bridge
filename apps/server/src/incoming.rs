@@ -1,4 +1,5 @@
 //! Two workers consume a persisted queue with bounded concurrency. The bridge loop never waits on AI.
+use crate::storage::{TranslationClaim, TranslationTarget};
 use crate::web::{AppState, WebSocketEvent};
 use std::{
     sync::{atomic::Ordering, Arc},
@@ -18,14 +19,9 @@ pub fn start(state: Arc<AppState>, workers: &mut tokio::task::JoinSet<()>) -> an
                 if *state.shutdown.borrow() {
                     break;
                 }
-                match state.store.claim_translation() {
-                    Ok(Some(id)) => {
-                        if let Err(error) = translate(&state, &id).await {
-                            tracing::warn!("Background translation deferred: {error}");
-                            let _ = state.store.retry_translation(&id);
-                        }
-                    }
-                    Ok(None) => {
+                match translate_next(&state).await {
+                    Ok(true) => {}
+                    Ok(false) => {
                         if state.wait_for_shutdown(Duration::from_millis(500)).await {
                             break;
                         }
@@ -80,68 +76,8 @@ pub(crate) async fn deliver_notification(state: &AppState, id: &str) -> anyhow::
     state.store.finish_notification(id)
 }
 
-async fn translate(state: &AppState, id: &str) -> anyhow::Result<()> {
-    use anyhow::Context;
-    let epoch = state.voice_epoch.load(Ordering::SeqCst);
-    let Some(message) = state.store.get_message_by_id(id)? else {
-        return state.store.discard_translation(id);
-    };
-    let settings = state.store.get_conversation_settings(&message.contact_id)?;
-    if !settings.translation_enabled {
-        return state.store.discard_translation(id);
-    }
-    let text = message
-        .original_text
-        .as_deref()
-        .context("No text to translate")?;
-    let translator = state.translator().context("Translation unavailable")?;
-    let result = tokio::time::timeout(
-        Duration::from_secs(90),
-        translator.process_text(
-            text,
-            settings.language_override.as_deref(),
-            settings.translation_style.as_deref(),
-        ),
-    )
-    .await??;
-    anyhow::ensure!(
-        !result.needs_translation
-            || result
-                .translated_text
-                .as_deref()
-                .is_some_and(|text| !text.trim().is_empty()),
-        "Translation returned no translated text"
-    );
-    if epoch != state.voice_epoch.load(Ordering::SeqCst) {
-        return Ok(());
-    }
-    let applied = state.store.finish_translation(
-        id,
-        result.translated_text.as_deref(),
-        &result.source_language,
-        result.needs_translation,
-        message.original_text.as_deref(),
-        message.edit_revision(),
-    )?;
-    if result.usage.input_tokens > 0 {
-        state.store.record_usage(
-            Some(&message.contact_id),
-            Some(id),
-            &result.usage,
-            if result.needs_translation {
-                "translate_incoming"
-            } else {
-                "detect_language"
-            },
-        )?;
-    }
-    if let Some(message) = state.store.get_message_by_id(id)?.filter(|_| applied) {
-        let _ = state
-            .broadcast_tx
-            .send(WebSocketEvent::MessageUpdated { message });
-    }
-    Ok(())
-}
+mod shared;
+pub(crate) use shared::{manual, translate_next, Failure, Translations};
 
 /// Resolve all automatic outgoing messages using the same direction rules.
 pub async fn outgoing_language(
@@ -149,21 +85,45 @@ pub async fn outgoing_language(
     contact_id: &str,
     reply_id: Option<&str>,
 ) -> anyhow::Result<Option<String>> {
+    outgoing_language_for_epoch(
+        state,
+        contact_id,
+        reply_id,
+        state.voice_epoch.load(Ordering::SeqCst),
+    )
+    .await
+}
+
+// Voice conversion may already have waited for the previous account.
+pub(crate) async fn outgoing_language_for_epoch(
+    state: &AppState,
+    contact_id: &str,
+    reply_id: Option<&str>,
+    epoch: u64,
+) -> anyhow::Result<Option<String>> {
     use anyhow::Context;
-    let reply = if let Some(id) = reply_id {
-        let message = state
-            .store
-            .get_message_by_id(id)?
-            .context("Reply message not found")?;
-        anyhow::ensure!(
-            message.contact_id == contact_id,
-            "Reply belongs to another conversation"
-        );
-        Some(message)
-    } else {
-        None
+    let session = || {
+        state
+            .translation_session(epoch)
+            .context("Session changed while detecting language. Please reconnect.")
     };
-    let settings = state.store.get_conversation_settings(contact_id)?;
+    let (reply, settings) = {
+        let _account = session()?;
+        let reply = if let Some(id) = reply_id {
+            let message = state
+                .store
+                .get_message_by_id(id)?
+                .context("Reply message not found")?;
+            anyhow::ensure!(
+                message.contact_id == contact_id,
+                "Reply belongs to another conversation"
+            );
+            Some(message)
+        } else {
+            None
+        };
+        (reply, state.store.get_conversation_settings(contact_id)?)
+    };
     // Keep reply ownership checks above, but bypass all AI detection and
     // translation for a conversation that has not explicitly opted in.
     if !settings.translation_enabled {
@@ -181,6 +141,7 @@ pub async fn outgoing_language(
                 .translator()
                 .context("Translation is unavailable; message was not sent")?;
             let (language, usage) = translator.source_language(&text).await?;
+            let _account = session()?;
             state.store.record_usage(
                 Some(contact_id),
                 Some(&message.id),
@@ -192,12 +153,15 @@ pub async fn outgoing_language(
             }
         }
     }
-    if let Some(language) = state.store.get_conversation_language(contact_id, 10)? {
-        return Ok(Some(language));
-    }
-    let messages = state
-        .store
-        .get_messages_paginated(contact_id, Some(30), None, None, true)?;
+    let messages = {
+        let _account = session()?;
+        if let Some(language) = state.store.get_conversation_language(contact_id, 10)? {
+            return Ok(Some(language));
+        }
+        state
+            .store
+            .get_messages_paginated(contact_id, Some(30), None, None, true)?
+    };
     for message in messages.iter().rev().filter(|m| !m.is_from_me).take(5) {
         if let Some(text) = message
             .original_text
@@ -208,6 +172,7 @@ pub async fn outgoing_language(
                 .translator()
                 .context("Translation is unavailable; message was not sent")?;
             let (language, usage) = translator.source_language(text).await?;
+            let _account = session()?;
             state.store.record_usage(
                 Some(contact_id),
                 Some(&message.id),

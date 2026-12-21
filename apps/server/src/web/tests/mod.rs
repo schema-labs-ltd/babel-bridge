@@ -5,6 +5,7 @@ use axum::http::Request as HttpRequest;
 use std::path::PathBuf;
 use tower::ServiceExt;
 
+mod ai_reply;
 mod auth;
 mod avatars;
 mod feed;
@@ -19,6 +20,8 @@ mod sending;
 mod settings;
 mod status;
 mod translation;
+mod translation_claims;
+mod translation_overlap;
 
 fn test_state(password: Option<&str>) -> (Arc<AppState>, PathBuf) {
     let data_dir = std::env::temp_dir().join(format!(

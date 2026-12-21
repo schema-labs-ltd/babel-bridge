@@ -16,8 +16,10 @@ use crate::translation::UsageInfo;
 mod identity;
 use crate::identity::canonical_chat_id;
 mod reliability;
+mod translation_jobs;
 pub use read_receipts::ReadElsewhere;
 pub use reliability::OutboxEntry;
+pub(crate) use translation_jobs::{TranslationClaim, TranslationSource, TranslationTarget};
 mod edits;
 mod reactions;
 mod read_receipts;
@@ -195,6 +197,7 @@ impl StyleProfile {
 pub struct MessageStore {
     conn: Arc<Mutex<Connection>>,
     search_slots: Arc<tokio::sync::Semaphore>,
+    translation_sources: Arc<Mutex<Vec<std::sync::Weak<TranslationSource>>>>,
 }
 
 impl MessageStore {
@@ -228,8 +231,14 @@ impl MessageStore {
                 message_id TEXT PRIMARY KEY,
                 status TEXT NOT NULL DEFAULT 'pending',
                 attempts INTEGER NOT NULL DEFAULT 0,
-                retry_at INTEGER NOT NULL DEFAULT 0
+                retry_at INTEGER NOT NULL DEFAULT 0,
+                claim_token TEXT
             );
+            -- Scanning this index backwards gives attempts ASC, rowid DESC.
+            CREATE INDEX IF NOT EXISTS idx_translation_priority
+                ON translation_jobs(attempts DESC) WHERE status='pending' AND retry_at=0;
+            CREATE INDEX IF NOT EXISTS idx_translation_due
+                ON translation_jobs(retry_at) WHERE status='pending' AND retry_at<>0;
             CREATE TABLE IF NOT EXISTS message_edits (
                 message_id TEXT PRIMARY KEY,
                 contact_id TEXT NOT NULL,
@@ -278,6 +287,7 @@ impl MessageStore {
 
         let store = Self {
             conn: Arc::new(Mutex::new(conn)),
+            translation_sources: Default::default(),
             search_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         };
 
@@ -316,10 +326,19 @@ impl MessageStore {
         Ok(())
     }
 
-    /// Clear all data from the database (for logout)
+    /// Full logout is a single local change. The caller can safely leave the
+    /// session running if either group of deletes or the commit fails.
     pub fn clear_all(&self) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().context("Failed to clear data")?;
+        Self::clear_account_rows(&tx).context("Failed to clear data")?;
+        Self::clear_oauth_rows(&tx).context("Failed to clear OAuth tokens")?;
+        tx.commit().context("Failed to clear data")?;
+        info!("All account data cleared from database");
+        Ok(())
+    }
 
+    fn clear_account_rows(conn: &Connection) -> Result<()> {
         conn.execute_batch(
             r#"
             DELETE FROM message_edits;
@@ -343,7 +362,6 @@ impl MessageStore {
             "#,
         )?;
 
-        info!("All data cleared from database");
         Ok(())
     }
 }
@@ -352,6 +370,7 @@ impl Clone for MessageStore {
     fn clone(&self) -> Self {
         Self {
             conn: Arc::clone(&self.conn),
+            translation_sources: self.translation_sources.clone(),
             search_slots: Arc::clone(&self.search_slots),
         }
     }

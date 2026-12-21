@@ -68,7 +68,7 @@ function fixture(t) {
     ...composerAssistMethods,
     currentContactId: 'one',
     chatVisit: Symbol(),
-    photoSession: Symbol(),
+    composerSession: Symbol(),
     demoMode: false,
     replyingTo: null,
     messages: new Map(),
@@ -155,7 +155,7 @@ test('a different chat, reply, session or reply-only policy during file reading 
       app.authExpired = true;
     },
     () => {
-      app.photoSession = Symbol();
+      app.composerSession = Symbol();
     },
     () => {
       app.conversationSettingsClient.get = () => ({ replyOnly: true });
@@ -266,7 +266,7 @@ test('new replies in the same chat survive late success and old sessions cannot 
     await started.promise;
     app.replyingTo = reply('new');
     if (sessionChanges) {
-      app.photoSession = Symbol();
+      app.composerSession = Symbol();
       app.messages.clear();
     }
     pending.resolve(confirmed('one'));

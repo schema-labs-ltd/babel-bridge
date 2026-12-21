@@ -1,5 +1,7 @@
 // Incoming message handling: reactions, notifications, typing and contact list updates.
 
+import { recordArrival, notifyArrival } from './live-arrivals.js';
+
 export const liveMessagesMethods = {
   getMessageContentType(message) {
     return String(
@@ -124,6 +126,17 @@ export const liveMessagesMethods = {
     return true;
   },
 
+  mergeReactionClocks(target, source) {
+    for (const [actor, state] of Object.entries(source.reactionStates || {})) {
+      this.applyReactionToMessage(target, {
+        id: state.id,
+        timestamp: state.timestamp,
+        senderPhone: actor,
+        content: { emoji: state.emoji },
+      });
+    }
+  },
+
   normalizeLoadedMessages(
     contactId,
     rawMessages = [],
@@ -132,15 +145,18 @@ export const liveMessagesMethods = {
     const displayMessages = [];
     const reactionMessages = [];
 
+    const cached = new Map(
+      (this.messages.get(contactId) || []).map((entry) => [entry.id, entry]),
+    );
     for (let message of rawMessages || []) {
-      const current = this.messages
-        .get(contactId)
-        ?.find((value) => value.id === message.id);
+      const current = cached.get(message.id);
       if (
         (current?.content?.edited_at_ms || 0) >
         (message.content?.edited_at_ms || 0)
-      )
+      ) {
+        if (message.reactionStates) this.mergeReactionClocks(current, message);
         message = current;
+      }
       this.prepareMessageForCache(message);
       if (this.isReactionMessage(message)) {
         reactionMessages.push(message);
@@ -177,6 +193,7 @@ export const liveMessagesMethods = {
 
   // Handle new message
   handleNewMessage(message) {
+    if (this.authExpired || this.demoMode) return;
     if (this.liveRecoveryRunning) this.liveRecoveryPending = true;
     this.prepareMessageForCache(message);
 
@@ -201,22 +218,25 @@ export const liveMessagesMethods = {
     }
 
     const messages = this.messages.get(message.contactId);
-    if (!messages.some((m) => m.id === message.id)) {
-      messages.push(message);
-      messages.sort((a, b) => a.timestamp - b.timestamp);
-    }
+    // A replay is not another unread message or a new typing event.
+    // Edits, translations and delivery updates have their own socket events.
+    const incoming = !message.isFromMe && !message.is_from_me;
+    const arrival = incoming && recordArrival(this, message);
+    if (incoming && !arrival) return;
+    if (messages.some((m) => m.id === message.id)) return;
+    messages.push(message);
+    messages.sort((a, b) => a.timestamp - b.timestamp);
 
     this.trimCachedMessages(message.contactId, true);
 
     // Update contact in list
     this.updateContactInList(message);
 
-    this.maybeShowNotification(message);
+    if (arrival) void notifyArrival(this, message, arrival);
 
     // If this contact is currently selected, show the message
     if (this.currentContactId === message.contactId) {
-      this.refreshCurrentConversationView();
-      this.scrollToBottom();
+      this.refreshCurrentConversationView(message);
       this.updateChatHeaderNote();
       this.renderConversationWorkspace();
     }
@@ -332,6 +352,7 @@ export const liveMessagesMethods = {
   },
 
   shouldNotifyForMessage(message) {
+    if (this.authExpired || this.demoMode) return false;
     if (!this.notificationsSupported()) return false;
     if (Notification.permission !== 'granted') return false;
     if (Date.now() < this.notificationsReadyAt) return false;
@@ -341,7 +362,7 @@ export const liveMessagesMethods = {
       message.content?.type || message.contentType || message.content_type;
     if (
       !contentType ||
-      ['reaction', 'protocol', 'unknown'].includes(contentType)
+      ['reaction', 'protocol', 'unknown', 'revoked'].includes(contentType)
     ) {
       return false;
     }
@@ -400,52 +421,6 @@ export const liveMessagesMethods = {
     }
   },
 
-  async maybeShowNotification(message) {
-    if (!this.shouldNotifyForMessage(message)) {
-      return;
-    }
-
-    const title = this.getThreadDisplayName(message);
-    let body = this.getNotificationText(message);
-
-    const isGroup = (message.chatType || message.chat_type) === 'group';
-    const sender =
-      message.senderName ||
-      message.sender_name ||
-      message.senderPhone ||
-      message.sender_phone;
-    if (isGroup && sender) {
-      body = `${sender}: ${body}`;
-    }
-
-    if (!body) {
-      body = 'New message';
-    }
-
-    const sound = (await this.messageTones?.notificationSound(
-      message.contactId,
-    )) ?? { silent: false, filename: null };
-    if (!this.shouldNotifyForMessage(message)) return;
-
-    const notification = new Notification(title, {
-      body,
-      icon: '/icon-192.png',
-      badge: '/icon-192.png',
-      tag: `chat:${message.contactId}`,
-      renotify: false,
-      silent: sound.silent,
-    });
-    this.messageTones?.playNotification(sound.filename);
-
-    notification.addEventListener('click', () => {
-      window.focus();
-      if (message.contactId) {
-        this.selectContact(message.contactId);
-      }
-      notification.close();
-    });
-  },
-
   // Handle incoming reaction message
   handleReactionMessage(reactionMsg) {
     const contactId = reactionMsg.contactId;
@@ -455,6 +430,10 @@ export const liveMessagesMethods = {
       console.warn('Reaction message missing target_message_id');
       return;
     }
+
+    // A snapshot may still be in flight, including the target of this reaction.
+    if (this.conversationLoad?.contactId === contactId)
+      this.conversationLoad.reactions.push(reactionMsg);
 
     // Find the target message in our cache
     const messages = this.messages.get(contactId);
@@ -612,7 +591,7 @@ export const liveMessagesMethods = {
       }
     }
 
-    // Increment unread if not from me and not currently viewing
+    // Displaying a chat alone does not mark individual messages read.
     if (!message.isFromMe && !message.is_from_me) {
       contact.unreadCount = (contact.unreadCount || 0) + 1;
     }

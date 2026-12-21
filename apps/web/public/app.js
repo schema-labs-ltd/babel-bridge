@@ -1,31 +1,31 @@
 import { setupVoiceNotes } from './voice-notes.js';
 import { setupMessageTones } from './message-tones.js';
-import { setupTopics } from './topics.js';
+import { setupTopics } from './topics.js?v=20261220-quote';
 import { setupChatGptSignIn } from './chatgpt-signin.js';
 // WhatsApp Translator Web Client
 
 import { ConversationSettingsClient } from './conversation-settings.js';
 import { resolveAppearanceTheme } from './app-state.js?v=20261103-web-conversation';
 import { workspaceStateMethods } from './app/workspace-state.js';
-import { composerAssistMethods } from './app/composer-assist.js?v=20261220-photo';
-import { inboxMethods } from './app/inbox.js?v=20261103-web-conversation';
-import { commandPaletteMethods } from './app/command-palette.js';
-import { workspacePanelMethods } from './app/workspace-panel.js';
-import { sessionMethods } from './app/session.js?v=20261220-photo';
-import { connectionMethods } from './app/connection.js?v=20261220-photo';
-import { liveMessagesMethods } from './app/live-messages.js';
-import { contactsMethods } from './app/contacts.js?v=20261220-session';
-import { conversationMethods } from './app/conversation.js?v=20261220-photo';
-import { messageRenderMethods } from './app/message-render.js?v=20261103-web-conversation';
-import { messageContentMethods } from './app/message-content.js';
-import { conversationToolsMethods } from './app/conversation-tools.js';
-import { sendingMethods } from './app/sending.js?v=20261220-photo';
-import { translationMethods } from './app/translation.js';
-import { repliesAiMethods } from './app/replies-ai.js?v=20261220-photo';
-import { eventsMethods } from './app/events.js?v=20261220-photo';
-import { menuEventsMethods } from './app/menu-events.js?v=20261220-photo';
+import { composerAssistMethods } from './app/composer-assist.js?v=20261220-drafts';
+import { inboxMethods } from './app/inbox.js?v=20261220-batch';
+import { commandPaletteMethods } from './app/command-palette.js?v=20261220-batch';
+import { workspacePanelMethods } from './app/workspace-panel.js?v=20261220-batch';
+import { sessionMethods } from './app/session.js?v=20261220-batch';
+import { connectionMethods } from './app/connection.js?v=20261220-batch';
+import { liveMessagesMethods } from './app/live-messages.js?v=20261220-alerts';
+import { contactsMethods } from './app/contacts.js?v=20261220-sampling';
+import { conversationMethods } from './app/conversation.js?v=20261220-history';
+import { messageRenderMethods } from './app/message-render.js?v=20261220-quote';
+import { messageContentMethods } from './app/message-content.js?v=20261220-location';
+import { conversationToolsMethods } from './app/conversation-tools.js?v=20261220-history';
+import { sendingMethods } from './app/sending.js?v=20261220-pending';
+import { translationMethods } from './app/translation.js?v=20261220-batch';
+import { repliesAiMethods } from './app/replies-ai.js?v=20261220-pending';
+import { eventsMethods } from './app/events.js?v=20261220-history';
+import { menuEventsMethods } from './app/menu-events.js?v=20261220-context';
 import { formattingMethods } from './app/formatting.js?v=20261103-web-conversation';
-import { messageMediaMethods } from './app/message-media.js';
+import { messageMediaMethods } from './app/message-media.js?v=20261220-history';
 import { settingsModalMethods } from './app/settings-modal.js';
 
 class WhatsAppClient {
@@ -49,7 +49,7 @@ class WhatsAppClient {
     this.contactsRenderTimer = null;
     this.metadataRefreshTimer = null;
     this.messagesHasMore = new Map(); // contactId -> boolean (whether more messages exist)
-    this.messagesLoading = new Map(); // contactId -> boolean (whether currently loading)
+    this.historyCursors = new Map();
     this.avatarCache = new Map(); // JID -> URL
     this.avatarFetching = new Set(); // JIDs currently being fetched
     this.globalUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
@@ -78,8 +78,10 @@ class WhatsAppClient {
     this.conversationSettingsClient = new ConversationSettingsClient({
       request: (path, options) => this.apiFetch(path, options),
       isDemo: () => this.demoMode,
-      onChange: (contactId) => {
+      onChange: (contactId, settings) => {
         if (contactId === this.currentContactId) {
+          if (!settings.translationEnabled)
+            this.resetTranslationWork({ refreshControls: true });
           this.updateChatHeaderNote();
           this.renderComposerAssist();
         }

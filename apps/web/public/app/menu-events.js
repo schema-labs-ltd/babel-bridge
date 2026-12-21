@@ -101,6 +101,18 @@ export const menuEventsMethods = {
       });
 
     document
+      .getElementById('back-to-results')
+      ?.addEventListener('click', () => {
+        this.backToResults();
+      });
+    document
+      .getElementById('chat-context-dismiss')
+      ?.addEventListener('click', () => {
+        this.clearConversationContext();
+        document.getElementById('messages-list').focus({ preventScroll: true });
+      });
+
+    document
       .getElementById('chat-search-clear')
       ?.addEventListener('click', () => {
         this.clearChatSearch();
@@ -118,6 +130,15 @@ export const menuEventsMethods = {
         this.toggleStarredOnly();
         this.closeConversationMenu();
       });
+
+    document
+      .getElementById('translation-action')
+      ?.addEventListener('click', () => this.stopOrDismissTranslation());
+    document
+      .getElementById('translation-retry')
+      ?.addEventListener('click', () =>
+        this.translateUntranslatedIncomingMessages(true),
+      );
 
     document
       .getElementById('chat-translate-all')
@@ -407,6 +428,9 @@ export const menuEventsMethods = {
 
   // Close chat view (mobile)
   closeChat() {
+    this.resetTranslationWork?.();
+    this.resetReading?.();
+    this.cancelConversationLoad?.();
     this.chatVisit = Symbol();
     this.currentContactId = null;
     this.messageSearchQuery = '';

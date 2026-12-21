@@ -1,5 +1,7 @@
 // Core DOM event bindings for the inbox, composer, attachments and message list.
 
+import { changePreview } from './conversation-scroll.js?v=20261220-history';
+
 export const eventsMethods = {
   bindPhotoPicker(buttonId, inputId) {
     const button = document.getElementById(buttonId);
@@ -13,7 +15,7 @@ export const eventsMethods = {
       const picker = input.cloneNode(false);
       input.replaceWith(picker);
       input = picker;
-      let selection = this.photoTarget();
+      let selection = this.composerTarget();
       picker.addEventListener(
         'cancel',
         () => {
@@ -168,6 +170,15 @@ export const eventsMethods = {
     });
 
     document
+      .getElementById('dismiss-send-notice')
+      ?.addEventListener('click', () => {
+        if (!this.textSendFor(this.currentContactId)?.notice) return;
+        this.textSends.delete(this.currentContactId);
+        this.updateSendButton();
+        input.focus();
+      });
+
+    document
       .getElementById('composer-use-suggestion')
       ?.addEventListener('click', () => {
         this.useComposerSuggestedReply();
@@ -240,6 +251,17 @@ export const eventsMethods = {
 
     // Prevent pull-to-refresh on mobile when scrolling messages
     const messagesList = document.getElementById('messages-list');
+    document.getElementById('quote-action')?.addEventListener('click', () => {
+      this.resumeQuote();
+    });
+    document.getElementById('quote-stop')?.addEventListener('click', () => {
+      this.dismissQuote();
+    });
+    document.getElementById('jump-latest')?.addEventListener('click', () => {
+      if (this.quotePoint?.state !== 'found') this.clearQuote();
+      this.scrollToBottom();
+      messagesList.focus({ preventScroll: true });
+    });
     messagesList.addEventListener('click', (e) => {
       this.handleMessagesListClick(e);
     });
@@ -285,9 +307,11 @@ export const eventsMethods = {
         }
 
         if (target.dataset.hideOnError !== undefined) {
-          if (target.parentElement) {
-            target.parentElement.style.display = 'none';
-          }
+          const parent = target.parentElement;
+          if (parent)
+            changePreview(this, target, () => {
+              parent.style.display = 'none';
+            });
           return;
         }
 

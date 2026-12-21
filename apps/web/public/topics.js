@@ -105,11 +105,7 @@ export function setupTopics(app) {
           (topic) => topic.id === state.selectedId,
         )
       ) {
-        state.selectedId = null;
-        state.messages = [];
-        pageGeneration += 1;
-        app.clearReply();
-        app.refreshCurrentConversationView();
+        selectTopic(null);
       }
       error = null;
       render();
@@ -122,7 +118,7 @@ export function setupTopics(app) {
     }
   }
 
-  async function loadPage(older = false) {
+  async function loadPage(older = false, quote) {
     const topic = topicsForChat(state.catalog, app.currentContactId).find(
       (item) => item.id === state.selectedId,
     );
@@ -132,17 +128,31 @@ export function setupTopics(app) {
     error = null;
     render();
     try {
+      const before = older ? state.cursor : null;
       const response = await app.apiFetch(
-        topicPagePath(topic.id, older ? state.messages[0] : null),
+        topicPagePath(topic.id, before),
+        quote ? { signal: quote.controller.signal } : undefined,
       );
       if (!response.ok) throw new Error('Couldn’t load this topic.');
       const page = validateTopicPage(topic, await response.json());
       if (
         generation !== pageGeneration ||
+        (quote && !app.isCurrentQuote(quote)) ||
         state.selectedId !== topic.id ||
         app.currentContactId !== topic.contactId
       )
         return;
+      const first = page.messages[0];
+      if (
+        page.hasMore &&
+        (!first?.id ||
+          !Number.isSafeInteger(first.timestamp) ||
+          (before &&
+            first.timestamp === before.timestamp &&
+            first.id === before.id))
+      )
+        throw new Error('Invalid topic cursor');
+      state.cursor = first && { id: first.id, timestamp: first.timestamp };
       const cached = app.messages.get(topic.contactId) || [];
       const messages = page.messages.filter((message) => {
         const latest = cached.find((item) => item.id === message.id);
@@ -161,6 +171,7 @@ export function setupTopics(app) {
       app.messages.set(topic.contactId, all);
       app.refreshCurrentConversationView();
     } catch {
+      if (quote) return 'retry';
       if (generation === pageGeneration) {
         error = 'Couldn’t load this topic.';
       }
@@ -347,20 +358,23 @@ export function setupTopics(app) {
     dialog.showModal();
   }
 
-  select.onchange = () => {
-    state.selectedId = topicsForChat(state.catalog, app.currentContactId).some(
-      (topic) => topic.id === select.value,
-    )
-      ? select.value
-      : null;
+  function selectTopic(id) {
+    state.selectedId = id;
     pageGeneration += 1;
     loading = false;
+    error = null;
     state.messages = [];
     state.hasMore = false;
     app.clearReply();
-    app.refreshCurrentConversationView();
+    if (app.currentContactId) void app.refreshChatFilters();
     render();
     if (state.selectedId) void loadPage();
+  }
+  select.onchange = () => {
+    const topic = topicsForChat(state.catalog, app.currentContactId).find(
+      (item) => item.id === select.value,
+    );
+    selectTopic(topic?.id ?? null);
   };
   manage.onclick = () => void openManagement();
   earlier.onclick = () => void loadPage(true);
@@ -379,7 +393,10 @@ export function setupTopics(app) {
     load,
     selectChat,
     update,
-    loadOlder: () => loadPage(true),
+    get hasMore() {
+      return state.hasMore;
+    },
+    loadOlder: (quote) => loadPage(true, quote),
     reset: () => {
       lifecycleGeneration += 1;
       catalogGeneration += 1;

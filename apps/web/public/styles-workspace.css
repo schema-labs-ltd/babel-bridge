@@ -51,6 +51,75 @@
   cursor: pointer;
 }
 
+#quote-context:not([hidden]),
+#chat-context:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 12px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+}
+
+#quote-status {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#quote-status,
+#chat-context-status {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.show-in-chat,
+#quote-context button,
+#chat-context button {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  min-height: 40px;
+  border: 1px solid rgba(var(--accent-rgb), 0.24);
+  border-radius: 10px;
+  background: rgba(var(--accent-rgb), 0.08);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.show-in-chat {
+  display: block;
+  margin-top: 8px;
+}
+
+#quote-context #quote-stop,
+#chat-context #chat-context-dismiss {
+  background: transparent;
+  border-color: var(--border-color);
+}
+
+#quote-context button:hover,
+#chat-context button:hover,
+.show-in-chat:hover {
+  background: rgba(var(--accent-rgb), 0.18);
+}
+
+#quote-context button:focus-visible,
+.message.quote-match,
+#chat-context button:focus-visible,
+.show-in-chat:focus-visible,
+.message.context-match {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.message.quote-match,
+.message.context-match {
+  box-shadow: 0 0 0 6px rgba(var(--accent-rgb), 0.14);
+}
+
 .star-toggle.active {
   color: #f6c445;
 }

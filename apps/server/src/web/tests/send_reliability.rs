@@ -550,8 +550,8 @@ async fn incoming_translation_does_not_block_persistence_or_send_confirmations()
     let reopened = MessageStore::new(&dir).unwrap();
     reopened.recover_translations().unwrap();
     assert_eq!(
-        reopened.claim_translation().unwrap().as_deref(),
-        Some("incoming-one")
+        reopened.claim_translation().unwrap().unwrap().message_id,
+        "incoming-one"
     );
     reopened.close().unwrap();
     std::fs::remove_dir_all(dir).unwrap();

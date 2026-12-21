@@ -134,6 +134,10 @@ pub struct AppState {
     pub voice_lock: tokio::sync::Mutex<()>,
     pub gallery_thumbnails: crate::gallery::ThumbnailCache,
     pub voice_queue: Arc<tokio::sync::Semaphore>,
+    /// Serializes short translation commits and claims with logout. Never
+    /// held across provider calls or other awaits.
+    pub(crate) translation_account: std::sync::Mutex<()>,
+    pub(crate) translations: crate::incoming::Translations,
     pub voice_epoch: std::sync::atomic::AtomicU64,
     pub login_budget: tokio::sync::Mutex<crate::access::LoginBudget>,
     /// Cache of profile pictures (JID -> ProfilePicture)

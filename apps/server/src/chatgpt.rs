@@ -28,6 +28,7 @@ const AUTH_ISSUER: &str = "https://auth.openai.com";
 const AUTHORIZE_URL: &str = "https://auth.openai.com/api/accounts/authorize";
 const TOKEN_URL: &str = "https://auth.openai.com/api/accounts/oauth/token";
 const DISCOVERY_URL: &str = "https://auth.openai.com/.well-known/openid-configuration";
+#[cfg(not(test))]
 const MODELS_URL: &str = "https://api.openai.com/v1/models";
 pub const RESOURCE: &str = "https://api.openai.com/v1";
 const SCOPES: &str =
@@ -65,6 +66,9 @@ pub struct ChatGptModel {
 /// One registration: the issued client and, while signed in, its tokens.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Registration {
+    // Local to the running service. No account details leave this lock.
+    #[serde(skip)]
+    plan_revision: u64,
     client_id: String,
     issuer: String,
     subject: String,
@@ -88,6 +92,12 @@ struct Registration {
 impl Registration {
     fn signed_in(&self) -> bool {
         self.access_token.is_some() && self.scopes.iter().any(|scope| scope == PLAN_SCOPE)
+    }
+
+    fn effective_model(&self) -> Option<&str> {
+        self.model
+            .as_deref()
+            .or_else(|| self.models.first().map(|model| model.slug.as_str()))
     }
 
     fn clear_tokens(&mut self) {
@@ -157,6 +167,8 @@ pub struct ChatGptAuth {
     pending: RwLock<HashMap<String, PendingSignIn>>,
     /// Serializes refreshes so two requests never race a rotating refresh token.
     refresh_lock: Mutex<()>,
+    #[cfg(test)]
+    pub(crate) models_url: Option<String>,
 }
 
 fn now() -> i64 {
@@ -263,6 +275,8 @@ impl ChatGptAuth {
             registration: RwLock::new(registration),
             pending: RwLock::new(HashMap::new()),
             refresh_lock: Mutex::new(()),
+            #[cfg(test)]
+            models_url: None,
         })
     }
 
@@ -289,12 +303,48 @@ impl ChatGptAuth {
     }
 
     fn save(&self, registration: &Registration) -> Result<()> {
+        self.save_registration(registration, false)
+    }
+
+    fn save_registration(&self, next: &Registration, new_sign_in: bool) -> Result<()> {
+        let mut current = self.registration.write().unwrap();
+        let mut next = next.clone();
+        let previous = current.as_ref();
+        let changed = new_sign_in || previous.is_none_or(|old| {
+            old.signed_in() != next.signed_in()
+                || old.client_id != next.client_id
+                || old.subject != next.subject
+                // Initial discovery resolves an unknown selection. A request
+                // already sent without a listed model checks that separately.
+                || (old.effective_model().is_some() && old.effective_model() != next.effective_model())
+        });
+        next.plan_revision = previous.map_or(0, |r| r.plan_revision) + u64::from(changed);
         write_private_file(
             &self.data_dir.join(AUTH_FILE),
-            &serde_json::to_vec_pretty(registration)?,
+            &serde_json::to_vec_pretty(&next)?,
         )?;
-        *self.registration.write().unwrap() = Some(registration.clone());
+        *current = Some(next);
         Ok(())
+    }
+
+    /// Reads and guarded writes use the same registration snapshot, without
+    /// holding the read lock over discovery, token refresh or provider calls.
+    pub(crate) fn with_plan_revision<T>(&self, read: impl FnOnce(u64, bool) -> T) -> T {
+        let current = self.registration.read().unwrap();
+        match current.as_ref() {
+            Some(r) => read(
+                r.plan_revision,
+                r.signed_in() && r.effective_model().is_some(),
+            ),
+            None => read(0, false),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn simulate_session_save(&self, new_sign_in: bool) {
+        let mut registration = self.registration.read().unwrap().clone().unwrap();
+        registration.expires_at += 60;
+        self.save_registration(&registration, new_sign_in).unwrap();
     }
 
     pub fn is_signed_in(&self) -> bool {
@@ -309,10 +359,7 @@ impl ChatGptAuth {
     pub fn model(&self) -> Option<String> {
         let registration = self.registration.read().unwrap();
         let registration = registration.as_ref()?;
-        registration
-            .model
-            .clone()
-            .or_else(|| registration.models.first().map(|model| model.slug.clone()))
+        registration.effective_model().map(str::to_owned)
     }
 
     pub fn status(&self) -> ChatGptStatus {
@@ -322,10 +369,7 @@ impl ChatGptAuth {
                 signed_in: true,
                 email: registration.email.clone(),
                 name: registration.name.clone(),
-                model: registration
-                    .model
-                    .clone()
-                    .or_else(|| registration.models.first().map(|m| m.slug.clone())),
+                model: registration.effective_model().map(str::to_owned),
                 models: registration.models.clone(),
             },
             None => ChatGptStatus {

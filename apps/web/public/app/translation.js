@@ -5,7 +5,17 @@ import {
   simulateTranslation,
 } from '../app-state.js?v=20261103-web-conversation';
 
+import {
+  batchMethods,
+  canContinue,
+  requestInProgress,
+  sameSource,
+  sourceFor,
+  translationTarget,
+} from './translation-batch.js?v=20261220-batch';
+
 export const translationMethods = {
+  ...batchMethods,
   getConversationHandoffBrief() {
     if (!this.currentContactId) return '';
 
@@ -49,62 +59,24 @@ export const translationMethods = {
     }
   },
 
-  async translateUntranslatedIncomingMessages() {
-    if (!this.currentContactId) return;
-    if (!this.getContactMetadata(this.currentContactId).translationEnabled) {
-      alert(
-        'Translation is off for this conversation. Enable Translate messages in Conversation settings first.',
-      );
-      return;
-    }
-
-    const messages =
-      this.getUntranslatedIncomingMessagesForCurrentConversation();
-    if (messages.length === 0) {
-      this.updateConversationMenuUI();
-      this.renderConversationWorkspace();
-      return;
-    }
-
-    const buttons = [
-      document.getElementById('chat-translate-all'),
-      document.getElementById('workspace-translate-all'),
-    ].filter(Boolean);
-    buttons.forEach((button) => {
-      button.disabled = true;
-      button.textContent = 'Translating...';
-    });
-
-    try {
-      for (const message of messages) {
-        await this.translateMessage(message.id, {
-          silent: true,
-          rerender: false,
-        });
-      }
-      this.refreshCurrentConversationView();
-      this.renderConversationWorkspace();
-    } finally {
-      this.updateConversationMenuUI();
-      this.renderConversationWorkspace();
-    }
-  },
-
   // Translate a message manually
   async translateMessage(messageId, options = {}) {
     const { silent = false, rerender = true } = options;
-    if (!this.getContactMetadata(this.currentContactId).translationEnabled) {
+    const target = translationTarget(this);
+    const { contactId } = target;
+    if (!contactId || this.authExpired) return;
+    if (!canContinue(this, target)) {
       if (!silent)
         alert(
           'Translation is off for this conversation. Enable Translate messages in Conversation settings first.',
         );
       return;
     }
-    const messages = this.messages.get(this.currentContactId);
+    const messages = this.messages.get(contactId);
     if (!messages) return;
 
     const message = messages.find((m) => m.id === messageId);
-    if (!message) return;
+    if (!message || message.isFromMe || message.is_from_me) return;
 
     if (
       ['audio', 'voice note'].includes(
@@ -127,11 +99,9 @@ export const translationMethods = {
     }
 
     // Get the text to translate
-    const text =
-      message.content?.body ||
-      message.content?.caption ||
-      message.content?.text;
-    if (!text) {
+    const source = sourceFor(message);
+    const { text } = source;
+    if (!String(text || '').trim()) {
       if (!silent) alert('No text to translate in this message.');
       return;
     }
@@ -154,9 +124,49 @@ export const translationMethods = {
         this.renderConversationWorkspace();
         this.updateConversationMenuUI();
       }
-      return;
+      return 'checked';
     }
 
+    const running = requestInProgress(this, source);
+    if (running) return running;
+    const queued = this.translationBatch?.items.get(messageId);
+    const sameItem = sameSource(queued?.source, source);
+    if (sameItem && queued.result) return queued.result;
+    const pending = (this.manualTranslations ??= new Map());
+    const result = this.requestTranslation(target, source, {
+      silent,
+      rerender,
+    });
+    const task = { target, source, result };
+    pending.set(messageId, task);
+    if (sameItem) queued.result = result;
+    try {
+      return await result;
+    } finally {
+      if (pending.get(messageId) === task) pending.delete(messageId);
+    }
+  },
+
+  async requestTranslation(target, source, { silent, rerender }) {
+    const { contactId } = target;
+    const { id: messageId, text } = source;
+    const current = () => {
+      if (!canContinue(this, target)) return;
+      const row = this.messages.get(contactId)?.find((m) => m.id === messageId);
+      if (
+        row &&
+        !row.isFromMe &&
+        !row.is_from_me &&
+        sameSource(source, sourceFor(row))
+      )
+        return row;
+    };
+    // The server may have already published a result, including a decision
+    // that the text is in the reader’s language, while HTTP was in flight.
+    const resolved = (row) =>
+      row.isTranslated ||
+      row.is_translated ||
+      (!source.language && (row.sourceLanguage || row.source_language));
     try {
       // Call the translation API
       const response = await this.apiFetch('/api/translate', {
@@ -168,11 +178,14 @@ export const translationMethods = {
         body: JSON.stringify({
           text: text,
           messageId: messageId,
-          contactId: this.currentContactId,
+          contactId,
         }),
       });
 
       const result = await response.json();
+      const message = current();
+      if (!message) return;
+      if (resolved(message)) return 'checked';
       if (!response.ok || !result.success) {
         throw new Error(result.error || 'Translation failed');
       }
@@ -200,9 +213,14 @@ export const translationMethods = {
         this.renderConversationWorkspace();
         this.updateConversationMenuUI();
       }
-    } catch (err) {
-      console.error('Translation failed:', err);
-      if (!silent) alert('Translation failed: ' + err.message);
+      return 'checked';
+    } catch {
+      const row = current();
+      if (!row) return;
+      if (resolved(row)) return 'checked';
+      if (!silent)
+        alert('Translation failed. Check this conversation and try again.');
+      return 'failed';
     }
   },
 

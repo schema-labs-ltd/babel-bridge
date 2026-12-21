@@ -224,16 +224,35 @@ export function messageSnippet(message, maxLength = 140) {
   return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
 }
 
+export function needsIncomingTranslation(message) {
+  // The server records the detected language even when no translation is
+  // needed. A later edit clears it. An explicit single translation is separate.
+  if (
+    !message?.id ||
+    message.isFromMe ||
+    message.is_from_me ||
+    message.isTranslated ||
+    message.is_translated ||
+    message.sourceLanguage ||
+    message.source_language
+  )
+    return false;
+  const content = message.content || {};
+  const type = String(
+    content.type || message.contentType || message.content_type || 'text',
+  ).toLowerCase();
+  return (
+    ['text', 'image', 'video', 'document'].includes(type) &&
+    Boolean(
+      String(content.body || content.caption || content.text || '').trim(),
+    )
+  );
+}
+
 export function getUntranslatedIncomingMessages(messages = []) {
-  return (Array.isArray(messages) ? messages : []).filter((message) => {
-    const isOutgoing = Boolean(message?.isFromMe || message?.is_from_me);
-    const isTranslated = Boolean(
-      message?.isTranslated || message?.is_translated,
-    );
-    const content = message?.content || {};
-    const hasText = Boolean(content.body || content.caption || content.text);
-    return !isOutgoing && !isTranslated && hasText;
-  });
+  return (Array.isArray(messages) ? messages : []).filter(
+    needsIncomingTranslation,
+  );
 }
 
 export function isMessageStarred(starredLookup, messageId) {

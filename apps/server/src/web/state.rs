@@ -19,6 +19,18 @@ impl Drop for AvatarLookup<'_> {
 }
 
 impl AppState {
+    /// Capture a worker's inputs and account together. Recheck this epoch
+    /// before reading more inputs or saving results after an await.
+    pub(crate) fn translation_snapshot<T>(&self, read: impl FnOnce() -> T) -> (u64, T) {
+        let _guard = self.translation_account.lock().unwrap();
+        (self.voice_epoch.load(Ordering::SeqCst), read())
+    }
+
+    pub(crate) fn translation_session(&self, epoch: u64) -> Option<std::sync::MutexGuard<'_, ()>> {
+        let guard = self.translation_account.lock().unwrap();
+        (epoch == self.voice_epoch.load(Ordering::SeqCst)).then_some(guard)
+    }
+
     /// The AI service when it has a usable credential: API key or ChatGPT.
     pub fn translator(&self) -> Option<&Arc<TranslationService>> {
         self.ai_service
@@ -59,6 +71,8 @@ impl AppState {
             voice_lock: tokio::sync::Mutex::new(()),
             gallery_thumbnails: crate::gallery::ThumbnailCache::default(),
             voice_queue: Arc::new(tokio::sync::Semaphore::new(4)),
+            translation_account: std::sync::Mutex::new(()),
+            translations: Default::default(),
             voice_epoch: std::sync::atomic::AtomicU64::new(0),
             login_budget: tokio::sync::Mutex::new(crate::access::LoginBudget::default()),
             request_id_counter: AtomicI32::new(next_request_id),

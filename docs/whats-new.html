@@ -53,6 +53,17 @@
       <section class="release" aria-labelledby="dec-20-2026">
         <h2 id="dec-20-2026"><time datetime="2026-12-20">20 December 2026</time></h2>
         <div>
+          <article id="show-in-chat" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#show-in-chat">Read the messages around a search result</a></h3>
+            <p>Choose <strong>Show in chat</strong> on a search result or starred message to see the conversation around it. Choose <strong>Back to results</strong> to return to the same place, or <strong>Stay in chat</strong> to keep reading.</p>
+            <p>Select a quote to see the original message and its neighbours. Choose <strong>Back to reply</strong> to return to your place. If a chat is too short to scroll, choose <strong>Earlier messages</strong> to read more.</p>
+          </article>
+          <article id="maps" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#maps">Read locations privately</a></h3>
+            <p>Google gets coordinates only if you choose Open in Google Maps.</p>
+          </article>
           <article id="share-updates" data-platform="web">
             <span class="platform">Web</span>
             <h3><a href="#share-updates">Bookmark updates for your platform</a></h3>
@@ -85,10 +96,46 @@
             <h3><a href="#sign-in-recovery">Keep your draft when you sign back in</a></h3>
             <p>If your session expires, the inbox keeps your draft and pauses read receipts until you sign back in. We also fixed a bug that could send your reply twice.</p>
           </article>
+          <article id="ai-reply-drafts" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#ai-reply-drafts">Keep your edits while AI drafts a reply</a></h3>
+            <p>If you type, change the quoted message or switch chats while AI is writing, the late reply leaves your draft alone. You can still review and edit a finished reply before sending it.</p>
+          </article>
+          <article id="apple-reply-drafts" data-platform="apple">
+            <span class="platform">iPhone, iPad and Mac</span>
+            <span class="preview">In testing</span>
+            <h3><a href="#apple-reply-drafts">Keep typing while an AI reply loads</a></h3>
+            <p>In Chats and Messages, a late suggestion leaves your draft alone if you’ve typed, changed the quote or left the conversation.</p>
+          </article>
+          <article id="chat-history" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#chat-history">Switch chats while messages load</a></h3>
+            <p>Your draft now switches with the chat. Older messages stay in their conversation, and new messages and reactions stay visible when a slow history request finishes.</p>
+          </article>
+          <article id="translation-progress" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#translation-progress">Stop and retry incoming translations</a></h3>
+            <p>Use the chat menu to translate loaded messages and captions. Follow progress above the message box, choose <strong>Stop</strong> to finish after the current message, or use <strong>Retry failed</strong> to check only the ones that failed.</p>
+          </article>
+          <article id="jump-to-latest" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#jump-to-latest">Read older messages without losing your place</a></h3>
+            <p>New messages stay below while you read. The down arrow shows how many have arrived. Select <strong>Jump to latest</strong> to catch up.</p>
+          </article>
           <article id="photo-destination" data-platform="web">
             <span class="platform">Web</span>
             <h3><a href="#photo-destination">Keep photos in the intended chat</a></h3>
             <p>If you change chats or replies while choosing a photo, select it again to send it. A photo already uploading stays in the original conversation and leaves your new reply alone.</p>
+          </article>
+          <article id="pending-text" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#pending-text">Keep writing while a message sends</a></h3>
+            <p>You can start your next reply or switch chats while a message sends. The first send keeps its original chat and quote. If delivery is uncertain, you’ll see a notice in that chat.</p>
+          </article>
+          <article id="logout-retry" data-platform="server">
+            <span class="platform">Server</span>
+            <h3><a href="#logout-retry">Keep your chats if database cleanup fails</a></h3>
+            <p>If the server can’t finish clearing its local database during logout, your chats and settings stay intact. You stay signed in and can try again.</p>
           </article>
           <article id="private-pairing" data-platform="web">
             <span class="platform">Web</span>
@@ -110,15 +157,36 @@
             <h3><a href="#cancelled-alerts">Fewer alerts for messages you’ve already read</a></h3>
             <p>Servers with Apple push enabled now check again before sending to each device. If the server has recorded that you read or deleted the message, it skips the queued alert. It also skips devices that are no longer registered. Alerts already sent to Apple can still arrive.</p>
           </article>
+          <article id="reply-source" data-platform="server web apple">
+            <span class="platform">Server · Web · Apple</span>
+            <h3><a href="#reply-source">Get a reply to the latest message edit</a></h3>
+            <p>If someone edits or deletes a message while AI is drafting your reply, the server discards the outdated suggestion. Choose the edited message again to draft a new reply.</p>
+          </article>
           <article id="linked-device-reads" data-platform="server web apple">
             <span class="platform">Server · Web · Apple</span>
             <h3><a href="#linked-device-reads">Keep new arrivals unread after catching up on another device</a></h3>
             <p>When WhatsApp tells the server how far you read, newer messages keep their unread badge. Servers with Apple push enabled also skip queued alerts for the messages you read.</p>
           </article>
+          <article id="browser-alerts" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#browser-alerts">Avoid repeat alerts after reconnecting</a></h3>
+            <p>If the same recent message arrives again, it won’t add another unread count or play the sound twice. Pending browser alerts stop when you sign out or read the message on another device.</p>
+          </article>
+          <article id="reading-performance" data-platform="web">
+            <span class="platform">Web</span>
+            <h3><a href="#reading-performance">Read long conversations with less browser work</a></h3>
+            <p>While you read, the web app now checks which messages are on screen without measuring the whole chat. Messages still need to stay in view before they count as read.</p>
+          </article>
           <article id="history-sync" data-platform="server">
             <span class="platform">Server</span>
             <h3><a href="#history-sync">Sync long chats faster</a></h3>
             <p>When WhatsApp sends older messages, the server can now check unread counts without going through the whole chat for every message.</p>
+          </article>
+          <article id="translation-queue" data-platform="server">
+            <span class="platform">Server</span>
+            <h3><a href="#translation-queue">Open long chats faster while translations catch up</a></h3>
+            <p>When you open a chat or the unified feed, the server queues translations in small batches. New messages still get priority over retries. If someone edits a message, a late translation of the old text can no longer delay or replace the new one.</p>
+            <p>If you translate a message while another device or the server is already translating it, you share one result and avoid duplicate AI charges.</p>
           </article>
           <article id="edited-previews" data-platform="server apple">
             <span class="platform">Server</span>

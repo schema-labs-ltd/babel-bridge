@@ -28,8 +28,10 @@ impl MessageStore {
             "DELETE FROM pending_notifications WHERE message_id NOT IN (SELECT id FROM messages)",
             [],
         )?;
+        // CROSS JOIN keeps SQLite on the pending queue first. Otherwise it can
+        // scan the entire message timestamp index even when the queue is empty.
         let mut query = conn.prepare(&format!(
-            "SELECT n.message_id FROM pending_notifications n JOIN messages m ON m.id=n.message_id
+            "SELECT n.message_id FROM pending_notifications n CROSS JOIN messages m ON m.id=n.message_id
              WHERE {NOTIFICATION_READY}
              ORDER BY m.timestamp, n.rowid LIMIT 20",
         ))?;
@@ -278,85 +280,6 @@ impl MessageStore {
             "UPDATE messages SET delivery_status=? WHERE id=?",
             params![status, id],
         )?;
-        Ok(())
-    }
-    pub fn enqueue_translation(&self, message_id: &str) -> Result<()> {
-        self.conn.lock().unwrap().execute(
-            "INSERT OR IGNORE INTO translation_jobs(message_id) SELECT m.id FROM messages m JOIN contacts c ON c.id=m.contact_id WHERE m.id=? AND m.source_language IS NULL AND c.translation_enabled=1",
-            params![message_id],
-        )?;
-        Ok(())
-    }
-    pub fn recover_translations(&self) -> Result<()> {
-        self.conn.lock().unwrap().execute(
-            "UPDATE translation_jobs SET status='pending' WHERE status IN ('processing','failed')",
-            [],
-        )?;
-        Ok(())
-    }
-    pub fn claim_translation(&self) -> Result<Option<String>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
-        tx.execute("DELETE FROM translation_jobs WHERE NOT EXISTS(SELECT 1 FROM messages m JOIN contacts c ON c.id=m.contact_id WHERE m.id=translation_jobs.message_id AND c.translation_enabled=1)", [])?;
-        let id = tx.query_row("SELECT message_id FROM translation_jobs WHERE status='pending' AND retry_at<=? ORDER BY attempts ASC, rowid DESC LIMIT 1", params![chrono::Utc::now().timestamp()], |row| row.get::<_, String>(0)).optional()?;
-        if let Some(id) = &id {
-            tx.execute("UPDATE translation_jobs SET status='processing', attempts=attempts+1 WHERE message_id=?", params![id])?;
-        }
-        tx.commit()?;
-        Ok(id)
-    }
-    pub fn retry_translation(&self, id: &str) -> Result<()> {
-        self.conn.lock().unwrap().execute("UPDATE translation_jobs SET status='pending', retry_at=? + MIN(3600, 10 * (1 << MIN(attempts, 8))) WHERE message_id=?", params![chrono::Utc::now().timestamp(),id])?;
-        Ok(())
-    }
-    pub fn finish_translation(
-        &self,
-        id: &str,
-        translated: Option<&str>,
-        language: &str,
-        needs_translation: bool,
-        expected_original: Option<&str>,
-        expected_edit_revision: i64,
-    ) -> Result<bool> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
-        let updated = tx.execute(
-            "UPDATE messages SET translated_text=?, source_language=?, is_translated=? WHERE id=? AND original_text IS ? AND COALESCE(json_extract(content_json,'$.edited_at_ms'),0)=? AND EXISTS(SELECT 1 FROM contacts c WHERE c.id=messages.contact_id AND c.translation_enabled=1)",
-            params![translated, language, needs_translation, id, expected_original, expected_edit_revision],
-        )?;
-        if updated == 0 {
-            return Ok(false);
-        }
-        let contact: Option<String> = tx
-            .query_row(
-                "SELECT contact_id FROM messages WHERE id=?",
-                params![id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(contact) = contact {
-            Self::refresh_contact_last_message(&tx, &contact)?;
-        }
-        tx.execute(
-            "DELETE FROM translation_jobs WHERE message_id=?",
-            params![id],
-        )?;
-        tx.commit()?;
-        Ok(true)
-    }
-
-    pub fn discard_translation(&self, id: &str) -> Result<()> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
-        tx.execute(
-            "DELETE FROM translation_jobs WHERE message_id=?",
-            params![id],
-        )?;
-        tx.execute(
-            "UPDATE pending_notifications SET requires_translation=0 WHERE message_id=?",
-            params![id],
-        )?;
-        tx.commit()?;
         Ok(())
     }
 }

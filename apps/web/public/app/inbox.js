@@ -225,8 +225,16 @@ export const inboxMethods = {
   },
 
   startDemoWorkspace() {
+    this.cancelAiDraft?.();
+    this.cancelConversationLoad?.();
+    this.messagesHasMore?.clear();
+    this.historyCursors?.clear();
+    this.fullyLoadedContacts?.clear();
     const demo = createDemoWorkspace();
     this.demoMode = true;
+    this.textSends?.clear();
+    this.recentArrivals?.clear();
+    this.resetTranslationWork?.();
     this.connected = true;
     this.setLiveReconnectBanner(false);
 
@@ -257,6 +265,7 @@ export const inboxMethods = {
     this.quickReplies =
       this.quickReplies.length > 0 ? this.quickReplies : demo.quickReplies;
     this.globalUsage = demo.globalUsage;
+    this.resetReading?.();
     this.currentContactId = null;
 
     document.getElementById('password-overlay')?.classList.add('hidden');

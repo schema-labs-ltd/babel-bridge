@@ -260,6 +260,20 @@ async fn voice_pipeline_converts_audio_and_translates_into_default_language() {
     let translated = cached_received(&state, &incoming.id).unwrap().unwrap();
     let again = translate_received(State(state.clone()), Path(incoming.id.clone())).await;
     assert_eq!(again.status(), StatusCode::OK);
+    // A caller queued before an account change must not return the new
+    // account's cached note, even if its message ID matches.
+    let stale_epoch = state.voice_epoch.fetch_add(1, Ordering::SeqCst);
+    assert!(translate_received_inner(&state, &incoming.id, stale_epoch)
+        .await
+        .is_err_and(|error| error.to_string().contains("Session changed")));
+    assert!(crate::incoming::outgoing_language_for_epoch(
+        &state,
+        &incoming.contact_id,
+        None,
+        stale_epoch
+    )
+    .await
+    .is_err_and(|error| error.to_string().contains("Session changed")));
     assert_eq!(translated.target_language, "English");
     assert_eq!(translated.source_language, "Hungarian");
     assert_eq!(translated.transcript, "Jó reggelt");
@@ -282,9 +296,15 @@ async fn voice_pipeline_converts_audio_and_translates_into_default_language() {
         reply_to_sender: None,
         reply_to_text: None,
     };
-    let outgoing = build_note(&state, request(), false, uuid::Uuid::new_v4().to_string())
-        .await
-        .unwrap();
+    let outgoing = build_note(
+        &state,
+        request(),
+        false,
+        uuid::Uuid::new_v4().to_string(),
+        state.voice_epoch.load(Ordering::SeqCst),
+    )
+    .await
+    .unwrap();
     assert_eq!(outgoing.voice, "onyx");
     assert_eq!(outgoing.target_language, "Hungarian");
     assert!(B64

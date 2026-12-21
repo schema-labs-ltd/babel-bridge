@@ -1,9 +1,10 @@
 // Contact list, avatars, previews and viewed-message tracking.
 
+import { markArrivalsViewed } from './live-arrivals.js';
 import {
   ViewedMessageTracker,
-  isMessageVisible,
-} from '../read-receipts.js?v=20261220-session';
+  visibleIncoming,
+} from '../read-receipts.js?v=20261220-sampling';
 import {
   describeMessageForPreview,
   getDraftPreview,
@@ -311,6 +312,7 @@ export const contactsMethods = {
     const result = await response.json();
     if (!result.success) throw new Error('Unable to record viewed messages');
     if (tracker !== this.viewedMessageTracker) return;
+    markArrivalsViewed(this, contactId, messageIds);
     const contact = this.contacts.find((c) => c.id === contactId);
     if (contact) {
       contact.unreadCount = result.unreadCount;
@@ -351,7 +353,7 @@ export const contactsMethods = {
         chatView &&
         !chatView.classList.contains('hidden') &&
         !!this.currentContactId;
-      const visible = [];
+      let visible = [];
       if (active) {
         const clip = root.getBoundingClientRect();
         const viewport = {
@@ -360,16 +362,12 @@ export const contactsMethods = {
           left: Math.max(0, clip.left),
           right: Math.min(window.innerWidth, clip.right),
         };
-        for (const node of root.querySelectorAll(
-          '.message.incoming[data-message-id]',
-        )) {
-          if (!isMessageVisible(node.getBoundingClientRect(), viewport))
-            continue;
-          const message = (this.messages.get(this.currentContactId) || []).find(
-            (m) => m.id === node.dataset.messageId,
-          );
-          if (message) visible.push(message);
-        }
+        visible = visibleIncoming(
+          root.getElementsByClassName('message incoming'),
+          viewport,
+          this.messages.get(this.currentContactId),
+          this.currentContactId,
+        );
       }
       const now = Date.now();
       tracker.sample(visible, { active, now });

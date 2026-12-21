@@ -79,6 +79,7 @@ final class AppSession {
     var demoConversationTones: [String: MessageTone] = [:]
     var voiceReadyIDs: Set<String> = []
     var activeMessageActionIDs: Set<String> = []
+    @ObservationIgnored var aiReplyOwners: [String: UUID] = [:]
     var messageImages: [String: PlatformImage] = [:]
     var messageMediaURLs: [String: URL] = [:]
     /// Sizes of photos and stickers seen before, for messages the server sent without dimensions.

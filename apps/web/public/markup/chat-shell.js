@@ -21,11 +21,49 @@ export default `
                   </button>
                 </div>
 
-                <div id="messages-list" class="messages-list">
+                <div id="chat-context" hidden>
+                  <button id="back-to-results" type="button" aria-controls="messages-list">
+                    <span aria-hidden="true">←</span> Back to results
+                  </button>
+                  <span id="chat-context-status" role="status"></span>
+                  <button id="chat-context-dismiss" type="button">Stay in chat</button>
+                </div>
+
+                <div id="quote-context" hidden>
+                  <span id="quote-status" role="status"></span>
+                  <button id="quote-action" type="button" aria-controls="messages-list"></button>
+                  <button id="quote-stop" type="button"></button>
+                </div>
+
+                <div id="messages-list" class="messages-list" role="region" aria-label="Messages" tabindex="0">
                   <!-- Messages will be inserted here -->
                 </div>
 
                 <footer class="message-input-area">
+                  <button
+                    class="jump-latest"
+                    id="jump-latest"
+                    type="button"
+                    aria-controls="messages-list"
+                    aria-label="Jump to latest"
+                    title="Jump to latest"
+                    hidden
+                  >
+                    <span class="jump-latest-count" aria-hidden="true" hidden></span>
+                    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="m6 6 6 6 6-6m-12 6 6 6 6-6" />
+                    </svg>
+                  </button>
+                  <div id="translation-progress" class="form-hint" hidden>
+                    <span role="status" aria-atomic="true"></span>
+                    <button id="translation-retry" type="button" hidden>Retry failed</button>
+                    <button id="translation-action" type="button">Stop</button>
+                  </div>
+                  <div id="text-send-notice" class="form-hint" hidden>
+                    <span role="status"></span>
+                    <button id="dismiss-send-notice" type="button">Dismiss</button>
+                  </div>
                   <p
                     id="reply-only-hint"
                     class="form-hint"

@@ -6,7 +6,7 @@ import {
   getUntranslatedIncomingMessages,
   messageSnippet,
   normalizeText,
-} from './app-state-core.js';
+} from './app-state-core.js?v=20261220-batch';
 import { getContactActionSnapshot } from './app-state-contacts.js';
 
 function getLatestDirectionalMessage(messages = [], isFromMe) {

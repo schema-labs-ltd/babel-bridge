@@ -271,6 +271,12 @@ impl MessageStore {
             .optional()?
             .is_some();
 
+        if temp_message_id != confirmed_message_id {
+            tx.execute(
+                "DELETE FROM translation_jobs WHERE message_id=?",
+                [temp_message_id],
+            )?;
+        }
         if confirmed_exists && temp_message_id != confirmed_message_id {
             tx.execute(
                 "DELETE FROM messages WHERE id = ?",
@@ -310,9 +316,14 @@ impl MessageStore {
             return Ok(false);
         };
 
+        tx.execute(
+            "DELETE FROM translation_jobs WHERE message_id=?",
+            [message_id],
+        )?;
         let deleted = tx.execute("DELETE FROM messages WHERE id = ?", params![message_id])?;
         Self::refresh_contact_last_message(&tx, &contact_id)?;
         tx.commit()?;
+        self.invalidate_translations(|input| input.key.id == message_id);
         Ok(deleted > 0)
     }
 

@@ -73,7 +73,7 @@ export const messageRenderMethods = {
     const contactId =
       message.contactId || message.contact_id || this.currentContactId;
     const starred = isMessageStarred(this.starredMessages, messageId);
-    const messageIdAttr = this.escapeHtml(messageId);
+    const messageIdAttr = this.escapeHtml(messageId).replaceAll('"', '&quot;');
     const senderJidAttr = this.escapeHtml(senderJid);
     const contactIdAttr = this.escapeHtml(contactId);
 
@@ -147,13 +147,15 @@ export const messageRenderMethods = {
 
     // Quoted message (reply context)
     let quotedMessage = '';
-    if (message.replyContext) {
-      const ctx = message.replyContext;
+    const ctx = message.replyContext ?? message.content?.reply_context;
+    if (ctx) {
       quotedMessage = `
-        <div class="quoted-message">
-          <div class="quoted-sender">${this.escapeHtml(ctx.senderName || 'Unknown')}</div>
-          <div class="quoted-text">${this.escapeHtml(ctx.text || '')}</div>
-        </div>
+        <button class="quoted-message" type="button" data-message-action="follow-quote" title="Show original message">
+          <svg class="quote-jump" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 11V4h7M4 4l12 12"/></svg>
+          <span class="visually-hidden">Show original message from </span>
+          <span class="quoted-sender">${this.escapeHtml(ctx.senderName || ctx.sender_name || 'Unknown')}</span>
+          <span class="quoted-text">${this.escapeHtml(ctx.text || '')}</span>
+        </button>
       `;
     }
 
@@ -163,13 +165,27 @@ export const messageRenderMethods = {
       ? '<span class="message-starred-badge" title="Starred">★</span>'
       : '';
 
+    const showInChat =
+      this.messageSearchQuery?.trim() || this.starredOnly
+        ? '<button type="button" class="show-in-chat" data-message-action="show-in-chat">Show in chat</button>'
+        : '';
+    const highlight =
+      this.quotePoint?.state === 'found'
+        ? this.quotePoint.target === messageId
+          ? ' quote-match'
+          : ''
+        : this.chatContext?.id === messageId
+          ? ' context-match'
+          : '';
+
     return `
-      <div class="message ${isOutgoing ? 'outgoing' : 'incoming'}" data-message-id="${messageIdAttr}">
+      <div class="message ${isOutgoing ? 'outgoing' : 'incoming'}${highlight}" data-message-id="${messageIdAttr}">
         ${forwarded}
         ${sender}
         ${quotedMessage}
         ${content}
         ${reactionsHtml}
+        ${showInChat}
         <div class="message-footer">
           <span class="message-time">${time}</span>
           ${isOutgoing && message.deliveryStatus === 'uncertain' ? '<span class="delivery-uncertain">Delivery uncertain</span>' : ''}

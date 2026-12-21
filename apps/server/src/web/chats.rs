@@ -279,6 +279,8 @@ pub(super) async fn update_openai_settings(
         model,
         reasoning_effort,
     };
+    // Registration and completion must see the same saved and live model.
+    let _account = state.translation_account.lock().unwrap();
     if let Err(error) = state.store.update_openai_settings(&settings) {
         return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
     }
@@ -327,6 +329,14 @@ pub(crate) fn present_message_page(
     }
 }
 
+fn queue_page_translations(state: &AppState, messages: &[StoredMessage]) {
+    if state.translator().is_some() {
+        if let Err(error) = state.store.enqueue_page_translations(messages) {
+            warn!("Could not queue message translations: {error}");
+        }
+    }
+}
+
 pub(super) async fn get_unified_messages(
     State(state): State<Arc<AppState>>,
     Query(params): Query<MessagesQuery>,
@@ -341,22 +351,7 @@ pub(super) async fn get_unified_messages(
             if has_more {
                 messages.remove(0);
             }
-            if state.translator().is_some() {
-                for message in &messages {
-                    if !message.is_from_me
-                        && !message.is_audio()
-                        && message.source_language.is_none()
-                        && message
-                            .original_text
-                            .as_deref()
-                            .is_some_and(|text| !text.trim().is_empty())
-                    {
-                        if let Err(error) = state.store.enqueue_translation(&message.id) {
-                            warn!("Could not queue feed translation: {error}");
-                        }
-                    }
-                }
-            }
+            queue_page_translations(&state, &messages);
             present_message_page(&state.store, messages, has_more)
         }
         Err(error) => {
@@ -397,22 +392,7 @@ pub(super) async fn get_messages(
             if has_more {
                 messages.remove(0);
             }
-            if state.translator().is_some() {
-                for message in &messages {
-                    if !message.is_from_me
-                        && !message.is_audio()
-                        && message.source_language.is_none()
-                        && message
-                            .original_text
-                            .as_deref()
-                            .is_some_and(|text| !text.trim().is_empty())
-                    {
-                        if let Err(error) = state.store.enqueue_translation(&message.id) {
-                            warn!("Could not queue conversation translation: {error}");
-                        }
-                    }
-                }
-            }
+            queue_page_translations(&state, &messages);
             present_message_page(&state.store, messages, has_more)
         }
         Err(e) => {
