@@ -145,7 +145,9 @@ final class WatchReplyUITests: XCTestCase {
             if reply.exists && reply.isEnabled && reply.isHittable {
                 let frame = reply.frame
                 let center = CGPoint(x: frame.midX, y: frame.midY)
-                if previous == frame && !frame.isEmpty && band.contains(frame) &&
+                if previous == frame && !frame.isEmpty &&
+                    frame.minX >= band.minX && frame.maxX <= band.maxX &&
+                    frame.minY >= band.minY && frame.maxY <= band.maxY &&
                     row.contains(center) && center.x > row.midX {
                     app.coordinate(withNormalizedOffset: CGVector(
                         dx: (center.x - screen.minX) / screen.width,
