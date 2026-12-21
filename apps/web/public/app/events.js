@@ -153,7 +153,7 @@ export const eventsMethods = {
       this.autoResizeTextarea(input);
       this.handleDraftInput();
     });
-    observeComposer(this, input);
+    if (typeof ResizeObserver === 'function') observeComposer(this, input);
 
     // Send on Cmd+Enter (Mac) or Ctrl+Enter (Windows/Linux)
     // Plain Enter creates newlines (like WhatsApp desktop)
@@ -302,9 +302,7 @@ export const eventsMethods = {
         }
 
         if (target.dataset.avatarFallback !== undefined) {
-          const fallback = document.createElement('span');
-          fallback.textContent = target.dataset.avatarFallback || '?';
-          target.parentElement?.replaceChildren(fallback);
+          this.avatarFailed(target);
           return;
         }
 
