@@ -147,6 +147,10 @@ final class ImagePasteUITests: XCTestCase {
         let editor = app.textViews["message-composer-input"].firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         paste(into: editor, in: app)
+        let pasted = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Copied text\nsecond line"), object: editor
+        )
+        wait(for: [pasted], timeout: 10)
         XCTAssertEqual(editor.value as? String, "Copied text\nsecond line")
         XCTAssertFalse(app.navigationBars["Send photo"].exists)
         let pastedText = XCTAttachment(screenshot: app.screenshot())
