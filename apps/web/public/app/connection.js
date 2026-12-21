@@ -96,7 +96,7 @@ export const connectionMethods = {
         this.fullyLoadedContacts?.clear();
         this.messages.clear();
         this.topics?.reset();
-        this.avatarCache.clear();
+        this.resetAvatars?.();
         this.currentContactId = null;
         this.composerSession = Symbol();
         this.textSends?.clear();
@@ -440,6 +440,7 @@ export const connectionMethods = {
 
   // Show QR code
   showQRCode(qrData) {
+    this.resetAvatars?.();
     this.connectionRevision = (this.connectionRevision || 0) + 1;
     this.connected = false;
     this.qrData = qrData;
@@ -472,6 +473,12 @@ export const connectionMethods = {
   handleConnected(data) {
     this.connectionRevision = (this.connectionRevision || 0) + 1;
     // A password-free server may relink without a sign-in in between.
+    if (
+      !this.avatarSession ||
+      (data.phone && this.avatarPhone && data.phone !== this.avatarPhone)
+    )
+      this.resetAvatars?.(true);
+    if (data.phone) this.avatarPhone = data.phone;
     this.startViewedMessageTracking();
     this.connectionState = 'connected';
     this.connected = true;
@@ -513,6 +520,7 @@ export const connectionMethods = {
       return;
     }
     if (this.connectionState === 'linking_required') {
+      this.resetAvatars?.();
       this.showConnecting();
       return;
     }
