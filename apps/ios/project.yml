@@ -316,6 +316,10 @@ targets:
     platform: iOS
     sources:
       - path: WhatsAppTranslatorTests
+      - path: WhatsAppTranslatorNotificationService/NotificationService.swift
+      - path: Shared/NotificationPersonIdentity.swift
+      - path: Fixtures/communication-notification.apns
+        buildPhase: resources
       - path: SharedTests/MessageToneTests.swift
       - path: SharedTests/ConversationTranslationTests.swift
       - path: SharedTests/EmoticonsTests.swift

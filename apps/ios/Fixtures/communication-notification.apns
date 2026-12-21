@@ -2,23 +2,25 @@
   "Simulator Target Bundle": "com.vultuk.whatsapptranslator",
   "aps": {
     "alert": {
-      "title": "Sample Sender",
+      "body": "This is a sample notification message.",
       "subtitle": "Sample Group",
-      "body": "This is a sample notification message."
+      "title": "Sample Sender"
     },
-    "sound": "default",
     "badge": 3,
-    "thread-id": "sample-group@g.us",
+    "category": "MESSAGE_CATEGORY",
+    "content-available": 1,
     "mutable-content": 1,
-    "category": "MESSAGE_CATEGORY"
+    "sound": "default",
+    "summary-arg": "Sample Group",
+    "thread-id": "sample-group@g.us"
   },
-  "contactId": "sample-group@g.us",
-  "messageId": "notification-preview-1",
-  "senderId": "447700900123",
-  "senderName": "Sample Sender",
-  "conversationName": "Sample Group",
   "chatType": "group",
+  "contactId": "sample-group@g.us",
+  "conversationName": "Sample Group",
   "messageBody": "This is a sample notification message.",
+  "messageBodyIncludesGroup": false,
+  "messageId": "notification-preview-1",
   "recipientCount": 3,
-  "messageBodyIncludesGroup": false
+  "senderId": "sample-sender@lid",
+  "senderName": "Sample Sender"
 }

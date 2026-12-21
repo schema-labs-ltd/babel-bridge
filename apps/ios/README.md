@@ -178,12 +178,26 @@ production-like check from issue #138. It makes unsigned Release archives of
 three extensions are embedded), `BabelBridgeMac` and `BabelBridgeWatch`. A failure
 specific to Release builds now fails the pull request. The check also
 runs `ConversationTranslationUITests` on an iPhone 17 and an iPad on iOS 26.5,
-and `BabelBridgeWatchUITests` on an Apple Watch simulator. Set
-`VERIFY_IOS_PART` to `archive-ios`, `archive-mac`, `archive-watch`, `ui-iphone`,
+and `BabelBridgeWatchUITests` on an Apple Watch Series 11 (46mm) simulator
+running watchOS 26.4. The watchOS 26.5 simulator repeatedly crashed its
+`dasd` process during tests. Only the Watch UI tests use the older runtime.
+The workflow still uses Xcode 26.6 and the watchOS 26.5 SDK.
+
+Set `VERIFY_IOS_PART` to `archive-ios`, `archive-mac`, `archive-watch`, `ui-iphone`,
 `ui-ipad` or `ui-watch` to run one part, as the `apple` workflow's `ios` jobs
 do. Logs and result bundles go to `output/verify/ios/`. The iPad and watch
 simulators retry a failed test once. The job summary identifies every test
 that needed a retry. The iPhone runs each test once.
+
+The iPhone job also installs the app and uses `xcrun simctl push` with
+`Fixtures/communication-notification.apns`. Simulator delivery can bypass the
+Notification Service, so a separate test runs the extension handler with the
+same payload and checks the displayed text, tap destination and completion.
+This uses a synthetic group message without an avatar and never contacts APNs.
+After a deliberate server payload change, run
+`UPDATE_FIXTURES=1 cargo test communication_notification_fixture` at the
+repository root and review the fixture diff. Only the simulator needs the
+extra `Simulator Target Bundle` field.
 
 ## Xcode Cloud
 

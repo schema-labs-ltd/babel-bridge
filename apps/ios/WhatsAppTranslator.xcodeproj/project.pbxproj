@@ -91,6 +91,7 @@
 		4CBDCA554096ABD4B1A2D407 /* Emoticons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D9CCB87C15746D500995286 /* Emoticons.swift */; };
 		4F67653AC5FD6F57A790DB4F /* bb-aurora.wav in Resources */ = {isa = PBXBuildFile; fileRef = 9E87C9E4F398515570CD85A0 /* bb-aurora.wav */; };
 		4F820DFBDE4BA1057D269D93 /* AppIconTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9A390E80F8AFC9FE843727A /* AppIconTests.swift */; };
+		507960432F020051CAC9ECA3 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAD2CD0E43F260CE9AB24195 /* NotificationService.swift */; };
 		50F97E759E6291021E1A3EE2 /* MessageEditDeliveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE8A65C7E1D75E6963BEC9E1 /* MessageEditDeliveryTests.swift */; };
 		5277F679F5387039D6EC96AB /* WhatsAppTranslatorIntents.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E0E1B6DD2CC4727A47717ED2 /* WhatsAppTranslatorIntents.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5368B815E43F01B02DB14691 /* WatchMessageTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CBA87C139F1434E927B8415 /* WatchMessageTransport.swift */; };
@@ -149,7 +150,9 @@
 		7F22CE7025A6990870230FAD /* APIModels+Requests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB88978BD5B25E6E9F5E9291 /* APIModels+Requests.swift */; };
 		7F84E3537A6CA594E2BC06B6 /* ServerConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E191235093F4FC4348DD04 /* ServerConfiguration.swift */; };
 		7F876FF4AD177F040992061A /* bb-aurora.wav in Resources */ = {isa = PBXBuildFile; fileRef = 9E87C9E4F398515570CD85A0 /* bb-aurora.wav */; };
+		80CC6D833A11B6D808035B67 /* NotificationPersonIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB8E2F4B70ED44CF81F07EC8 /* NotificationPersonIdentity.swift */; };
 		80E75E9490195CA6A3909825 /* Emoticons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D9CCB87C15746D500995286 /* Emoticons.swift */; };
+		81027A6229D39E501A2546AF /* communication-notification.apns in Resources */ = {isa = PBXBuildFile; fileRef = 9D111302ED91B2A07CB33946 /* communication-notification.apns */; };
 		8461B10F00A6F81518D4E920 /* PhotoSendActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2FF9435EF1375702E6017C4 /* PhotoSendActivityAttributes.swift */; };
 		85017A1C231C2943482A64BB /* PhotoSendActivityCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B96107FB7C9C2242E21B679A /* PhotoSendActivityCoordinator.swift */; };
 		8549FAAA6E77B7D063568355 /* UnifiedMessagesView+Content.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9C63F0E42CD4297C19DB419 /* UnifiedMessagesView+Content.swift */; };
@@ -479,6 +482,7 @@
 		9ABCA3D87C4A7D188D37B476 /* IntentHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentHandler.swift; sourceTree = "<group>"; };
 		9C50B692881CE31B8045A859 /* VoicePlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePlaybackTests.swift; sourceTree = "<group>"; };
 		9C87A75BF6020544068175DB /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		9D111302ED91B2A07CB33946 /* communication-notification.apns */ = {isa = PBXFileReference; lastKnownFileType = text; path = "communication-notification.apns"; sourceTree = "<group>"; };
 		9E1F293A98F9CF5DBD135082 /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
 		9E87C9E4F398515570CD85A0 /* bb-aurora.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "bb-aurora.wav"; sourceTree = "<group>"; };
 		A087BB866B922E2AD7803431 /* MacConversationHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacConversationHeader.swift; sourceTree = "<group>"; };
@@ -788,6 +792,7 @@
 				7287C182C1365B13F20DAA03 /* BabelBridgeWatchComplications */,
 				0A04D78AF2BDC1A8C8B67047 /* BabelBridgeWatchUITests */,
 				B5ACA539F6B713B5A2C2DD22 /* ConversationTranslationUITests */,
+				F050D71C9C044CA3C9B6BCC7 /* Fixtures */,
 				79EDE821BD354313D43E4C34 /* Shared */,
 				6D1447DDDD363A36EDB76ACD /* SharedTests */,
 				9F605A48C8778AC93FD249A0 /* sounds */,
@@ -925,6 +930,14 @@
 				AA427F451FCCC2F453CC8AAC /* TimezonePickerView.swift */,
 			);
 			path = Settings;
+			sourceTree = "<group>";
+		};
+		F050D71C9C044CA3C9B6BCC7 /* Fixtures */ = {
+			isa = PBXGroup;
+			children = (
+				9D111302ED91B2A07CB33946 /* communication-notification.apns */,
+			);
+			path = Fixtures;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1259,6 +1272,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				81027A6229D39E501A2546AF /* communication-notification.apns in Resources */,
 				89ABDC1893C8650BD36F01BE /* playback-fixture.mp3 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1580,6 +1594,8 @@
 				B6E5C1CDA3B535B700F97024 /* LiveReactionTests.swift in Sources */,
 				50F97E759E6291021E1A3EE2 /* MessageEditDeliveryTests.swift in Sources */,
 				644DBFBD20B07F78BB3B4A11 /* MessageToneTests.swift in Sources */,
+				80CC6D833A11B6D808035B67 /* NotificationPersonIdentity.swift in Sources */,
+				507960432F020051CAC9ECA3 /* NotificationService.swift in Sources */,
 				C06D88AEFBEE71C12870A09E /* PhotoGalleryTests.swift in Sources */,
 				A20A4B5F6E271BBF953540DC /* PushRegistrationTests.swift in Sources */,
 				9E8FF7255A0349C585345260 /* ReactionDeliveryTests.swift in Sources */,

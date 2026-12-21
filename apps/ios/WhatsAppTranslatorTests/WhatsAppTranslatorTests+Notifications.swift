@@ -5,6 +5,66 @@ import UserNotifications
 @testable import WhatsAppTranslator
 
 extension WhatsAppTranslatorTests {
+    func testServerNotificationReachesServiceExtension() throws {
+        let url = try XCTUnwrap(Bundle(for: WhatsAppTranslatorTests.self)
+            .url(forResource: "communication-notification", withExtension: "apns"))
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+        var info = try XCTUnwrap(json as? [String: Any])
+        XCTAssertEqual(info.removeValue(forKey: "Simulator Target Bundle") as? String, "com.vultuk.whatsapptranslator")
+        // Never let a fixture start a network request from the extension.
+        guard info["avatarUrl"] == nil else { return XCTFail("Expected an offline payload") }
+        let aps = try XCTUnwrap(info["aps"] as? [String: Any])
+        let alert = try XCTUnwrap(aps["alert"] as? [String: String])
+        XCTAssertEqual(aps["mutable-content"] as? Int, 1)
+        XCTAssertEqual(aps["content-available"] as? Int, 1)
+        XCTAssertEqual(aps["sound"] as? String, "default")
+        XCTAssertEqual(info["recipientCount"] as? Int, 3)
+
+        let content = UNMutableNotificationContent()
+        content.userInfo = info
+        content.title = try XCTUnwrap(alert["title"])
+        content.subtitle = try XCTUnwrap(alert["subtitle"])
+        content.body = try XCTUnwrap(alert["body"])
+        content.categoryIdentifier = try XCTUnwrap(aps["category"] as? String)
+        content.threadIdentifier = try XCTUnwrap(aps["thread-id"] as? String)
+        content.badge = try XCTUnwrap(aps["badge"] as? NSNumber)
+        content.sound = .default
+        XCTAssertEqual(content.title, "Sample Sender")
+        XCTAssertEqual(content.subtitle, "Sample Group")
+        XCTAssertEqual(content.body, "This is a sample notification message.")
+
+        // Also exercise the service's restoration of the translated body and
+        // group line. Passing the input straight through must fail this test.
+        // Long previews can omit messageBody to keep the encoded alert
+        // within Apple's byte limit. The extension must then use the alert.
+        for (restore, compact) in [(false, false), (true, false), (false, true)] {
+            content.userInfo = info
+            if compact { content.userInfo.removeValue(forKey: "messageBody") }
+            content.subtitle = restore ? "" : "Sample Group"
+            content.body = restore ? "Fallback" : "This is a sample notification message."
+            let request = UNNotificationRequest(identifier: "preview", content: content, trigger: nil)
+            let service = NotificationService()
+            var received: [UNNotificationContent] = []
+            service.didReceive(request) { received.append($0) }
+            // Without an avatar the handler should finish immediately, once.
+            XCTAssertEqual(received.count, 1)
+            service.serviceExtensionTimeWillExpire()
+            XCTAssertEqual(received.count, 1)
+            let displayed = try XCTUnwrap(received.first)
+            XCTAssertEqual(displayed.title, "Sample Sender")
+            XCTAssertEqual(displayed.subtitle, "Sample Group")
+            XCTAssertEqual(displayed.body, "This is a sample notification message.")
+            XCTAssertEqual(displayed.threadIdentifier, "sample-group@g.us")
+            XCTAssertEqual(displayed.categoryIdentifier, MessagingNotificationContract.categoryIdentifier)
+            XCTAssertEqual(displayed.badge?.intValue, 3)
+            XCTAssertNotNil(displayed.sound)
+            let routing = try XCTUnwrap(MessagingNotificationRouting(userInfo: displayed.userInfo))
+            XCTAssertTrue(routing.isGroup)
+            XCTAssertEqual(routing.contactID, displayed.threadIdentifier)
+            XCTAssertEqual(routing.messageID, "notification-preview-1")
+        }
+    }
+
     func testNotificationSenderUsesExactPhoneNumberIdentity() {
         let identity = NotificationPersonIdentity.sender(
             senderID: "447700900123",
@@ -56,6 +116,9 @@ extension WhatsAppTranslatorTests {
         content.userInfo["messageBodyIncludesGroup"] = false
         content.userInfo["messageBody"] = "[Family] Hello"
         XCTAssertEqual(NotificationMessagePresentation.preparedContent(content).body, "[Family] Hello")
+        content.userInfo.removeValue(forKey: "messageBody")
+        content.body = "[Family] " + String(repeating: "👋", count: 491)
+        XCTAssertEqual(NotificationMessagePresentation.preparedContent(content).body, content.body)
         content.userInfo["messageBody"] = "Hello"
 
         content.userInfo.removeValue(forKey: "recipientCount")

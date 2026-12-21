@@ -156,6 +156,55 @@ async fn provider_token_cache_invalidates_only_the_rejected_token() {
 }
 
 #[test]
+fn communication_notification_fixture() {
+    let content = json!({"type": "text", "body": "Ez egy mintaüzenet."});
+    let message = StoredMessage {
+        id: "notification-preview-1".into(),
+        contact_id: "sample-group@g.us".into(),
+        timestamp: 1_700_000_000_000,
+        is_from_me: false,
+        is_forwarded: false,
+        sender_name: Some("Sample Sender".into()),
+        sender_phone: Some("sample-sender@lid".into()),
+        contact_name: Some("Sample Group".into()),
+        contact_phone: None,
+        chat_type: "group".into(),
+        content_type: "Text".into(),
+        content_json: content.to_string(),
+        content: Some(content),
+        original_text: Some("Ez egy mintaüzenet.".into()),
+        translated_text: Some("This is a sample notification message.".into()),
+        source_language: Some("Hungarian".into()),
+        is_translated: true,
+        delivery_status: None,
+    };
+    let bytes = PushNotification::from_message_with_context(&message, 3, None, None)
+        .with_recipient_count(Some(3))
+        .with_message_tone(MessageTone::Default)
+        .apns_body()
+        .expect("encode the final HTTP body");
+    let mut payload: Value = serde_json::from_slice(&bytes).expect("valid APNs JSON");
+    // Only simctl needs the target. This field is never sent to Apple.
+    assert!(payload.get("Simulator Target Bundle").is_none());
+    payload["Simulator Target Bundle"] = json!("com.vultuk.whatsapptranslator");
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ios/Fixtures/communication-notification.apns");
+    if std::env::var("UPDATE_FIXTURES").as_deref() == Ok("1") {
+        let json = serde_json::to_string_pretty(&payload).unwrap();
+        std::fs::write(&path, format!("{json}\n")).expect("write iOS notification fixture");
+    }
+    let actual = std::fs::read(&path).expect("read iOS notification fixture");
+    // A mismatch should name the regeneration command without dumping
+    // the payload or any values introduced by a future fixture change.
+    let stored = serde_json::from_slice::<Value>(&actual).expect("valid iOS notification JSON");
+    assert!(
+        stored == payload,
+        "Review the payload change, then run UPDATE_FIXTURES=1 cargo test communication_notification_fixture"
+    );
+}
+
+#[test]
 fn translated_message_payload_contains_chat_navigation_and_badge() {
     let content = json!({"type": "text", "body": "Szia"});
     let message = StoredMessage {

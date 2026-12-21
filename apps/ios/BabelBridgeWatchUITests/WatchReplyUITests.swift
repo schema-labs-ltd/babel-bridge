@@ -15,6 +15,10 @@ final class WatchReplyUITests: XCTestCase {
         screenshot.name = "Watch live launch without reachable phone"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+        // Finish the live session here so the demo launch does not have
+        // to terminate the previous process within its launch timeout.
+        app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 30))
     }
 
     @MainActor
@@ -35,7 +39,16 @@ final class WatchReplyUITests: XCTestCase {
         // Validate the row again after it, then perform one visible tap.
         guard tapVisible(latest, in: app) else { return XCTFail("Latest reply button is not ready") }
         let heading = app.staticTexts["Reply to Studio team"]
-        XCTAssertTrue(heading.waitForExistence(timeout: 30))
+        guard heading.waitForExistence(timeout: 30) else {
+            let state = app.state
+            guard state == .runningForeground else {
+                return XCTFail("Latest reply heading missing (state \(state.rawValue))")
+            }
+            let hasCancel = app.buttons["Cancel"].exists
+            let hasField = app.textFields["watch-reply-text"].exists
+            return XCTFail("Latest reply heading missing (state \(state.rawValue), " +
+                "latest \(latest.exists), cancel \(hasCancel), field \(hasField))")
+        }
         // Reply sheet controls are in a ScrollView. XCTest's element tap
         // scrolls them into view and computes a hit point, including Cancel
         // at the bottom. Waiting for an onscreen point first can stall here.
@@ -80,9 +93,27 @@ final class WatchReplyUITests: XCTestCase {
         // hardware keyboard attached, only the editor controls may appear.
         let done = app.buttons["Done"].firstMatch
         let keyboard = app.keyboards.firstMatch
-        let opened = Date().addingTimeInterval(25)
-        while !keyboard.exists && !(done.exists && done.isHittable) {
-            guard Date() < opened else { return XCTFail("The Watch reply editor did not open") }
+        let editorDeadline = Date().addingTimeInterval(90)
+        while true {
+            guard app.state != .notRunning else {
+                return XCTFail("Watch app exited before the reply editor opened")
+            }
+            let hasKeyboard = keyboard.exists
+            let hasDone = !hasKeyboard && done.exists
+            let doneHittable = hasDone && done.isHittable
+            // A snapshot requested before the deadline can arrive after it.
+            guard Date() < editorDeadline else {
+                let state = app.state
+                if state == .runningForeground && app.launchArguments.contains("-demo") {
+                    let screenshot = XCTAttachment(screenshot: app.screenshot())
+                    screenshot.name = "Watch demo reply editor timeout"
+                    add(screenshot)
+                }
+                let controls = hasKeyboard ? "keyboard present" :
+                    "keyboard absent, Done exists \(hasDone), Done hittable \(doneHittable)"
+                return XCTFail("Watch editor timed out (state \(state.rawValue), \(controls))")
+            }
+            if hasKeyboard || doneHittable { break }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
         app.typeText("Thanks")
