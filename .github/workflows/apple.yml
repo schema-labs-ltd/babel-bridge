@@ -1,5 +1,5 @@
 # Required-check pattern: `changes` asks Nx which Apple tasks a change affects
-# (tools/scripts/verify-affected.mjs, as verify.yml does), `build` and `ios` do
+# (tools/scripts/verify-affected.mjs, as verify.yml does), the macOS jobs do
 # the expensive work, and `apple` always reports a status. Require
 # `apple / apple`. There is no workflow-level paths filter, because that leaves
 # the check pending. A job for an Apple verify task is named by its task key
@@ -96,7 +96,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Free disk if the runner is low on space
+      - &free-disk
+        name: Free disk if the runner is low on space
         run: |
           set -eu
           avail_kb=$(df -Pk / | awk 'NR==2 { print $4 }')
@@ -114,7 +115,8 @@ jobs:
             echo "Disk available after cleanup: $((avail_kb / 1024 / 1024)) GiB"
           fi
 
-      - name: Select Xcode 26.6
+      - &select-xcode
+        name: Select Xcode 26.6
         run: |
           set -eu
           xcode_app="/Applications/Xcode_26.6.app"
@@ -145,13 +147,15 @@ jobs:
               ;;
           esac
 
-      - name: Cache XcodeGen
+      - &cache-xcodegen
+        name: Cache XcodeGen
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/xcodegen-2.45.4
           key: xcodegen-2.45.4-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Install XcodeGen 2.45.4
+      - &install-xcodegen
+        name: Install XcodeGen 2.45.4
         run: |
           set -eu
           version=2.45.4
@@ -466,9 +470,52 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  ios-live:
+    name: ios-live (${{ matrix.platform }})
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.tasks), 'ios-live')
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [iphone, mac]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - *free-disk
+      - *select-xcode
+      - *cache-xcodegen
+      - *install-xcodegen
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/wa-bridge/go.mod
+          cache-dependency-path: apps/wa-bridge/go.sum
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: apple-native
+      - name: Run ios:verify-live
+        env:
+          LIVE_PLATFORM: ${{ matrix.platform }}
+        run: npx nx run ios:verify-live --outputStyle=stream
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verify-live-${{ matrix.platform }}
+          path: output/verify/ios-live/journey.log
+          if-no-files-found: error
+          retention-days: 14
+
   apple:
     name: apple
-    needs: [changes, build, ios]
+    needs: [changes, build, ios, ios-live]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

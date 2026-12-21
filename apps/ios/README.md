@@ -199,6 +199,28 @@ After a deliberate server payload change, run
 repository root and review the fixture diff. Only the simulator needs the
 extra `Simulator Target Bundle` field.
 
+### Live iPhone and Mac tests
+
+`ios:verify-live` runs on a fresh GitHub-hosted Mac for each platform. The
+job builds the Go bridge and the release Rust server natively, enables the
+fake WhatsApp and AI providers, and binds the server to loopback. XcodeGen
+uses `live-project.yml` in a private copy of the app to add two test schemes.
+The unsigned apps use the default Keychain group for this run.
+
+XCTest enters the temporary URL and password on the connection screen,
+checks the three chats, sends a message, sees its read receipt, turns on
+translation and translates a received message. The first API snapshot must
+already contain that translation because reading the conversation can
+start automatic translation. The runner also requires confirmation from
+the manual Translate step. A separate authenticated listener stops the process
+and starts a new one on the same data. The app must show a new message from
+another session without a tap or relaunch, then complete a second send.
+The runner checks both sends and the saved translation through the API.
+
+The `verify-live-iphone` and `verify-live-mac` artifacts contain phase names
+and results. The raw XCTest log and screen recordings can include keystrokes
+or chat details and stay in private temporary storage until cleanup.
+
 ## Xcode Cloud
 
 `apps/ios/ci_scripts/ci_post_clone.sh` is the repo-side hook. It downloads XcodeGen

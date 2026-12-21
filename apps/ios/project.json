@@ -28,6 +28,23 @@
         "{workspaceRoot}/.github/workflows/apple.yml",
         "{workspaceRoot}/tools/scripts/verify-affected.mjs"
       ]
+    },
+    "verify-live": {
+      "command": "apps/ios/verify/live.sh",
+      "inputs": [
+        "{projectRoot}/**/*",
+        "{workspaceRoot}/apps/web/public/sounds/**/*",
+        "{workspaceRoot}/.github/workflows/apple.yml",
+        "{workspaceRoot}/tools/scripts/verify-affected.mjs",
+        "{workspaceRoot}/tools/verify/lib/**/*",
+        "{workspaceRoot}/fixtures/api/**/*",
+        "{workspaceRoot}/apps/server/src/web/**/*",
+        "{workspaceRoot}/apps/wa-bridge/**/*",
+        "{workspaceRoot}/apps/server/Cargo.toml",
+        "{workspaceRoot}/Cargo.toml",
+        "{workspaceRoot}/Cargo.lock",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     }
   }
 }

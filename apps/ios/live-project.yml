@@ -1,0 +1,58 @@
+# XcodeGen overlay for disposable CI runners. The shipping project and
+# schemes stay unchanged. With no signing team, use CredentialStore's
+# default Keychain group instead of requesting the shared device entitlement.
+include:
+  - project.yml
+name: LiveVerification
+targets:
+  WhatsAppTranslator:
+    info:
+      properties:
+        KeychainAccessGroup: ""
+  BabelBridgeMac:
+    info:
+      properties:
+        KeychainAccessGroup: ""
+  PhoneLiveTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: verify/LiveBridgeUITests.swift
+    dependencies:
+      - target: WhatsAppTranslator
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vultuk.whatsapptranslator.phone-live-tests
+        GENERATE_INFOPLIST_FILE: true
+        TEST_TARGET_NAME: WhatsAppTranslator
+  MacLiveTests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: verify/LiveBridgeUITests.swift
+    dependencies:
+      - target: BabelBridgeMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vultuk.whatsapptranslator.mac-live-tests
+        GENERATE_INFOPLIST_FILE: true
+        TEST_TARGET_NAME: BabelBridgeMac
+schemes:
+  VerifyLivePhone:
+    build:
+      targets:
+        WhatsAppTranslator: all
+        PhoneLiveTests: [test]
+    test:
+      targets:
+        - name: PhoneLiveTests
+          parallelizable: false
+  VerifyLiveMac:
+    build:
+      targets:
+        BabelBridgeMac: all
+        MacLiveTests: [test]
+    test:
+      targets:
+        - name: MacLiveTests
+          parallelizable: false

@@ -1,0 +1,106 @@
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { closeSync, openSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { withLiveServer } from "./live-server.mjs";
+
+const [release, directory, ...args] = process.argv.slice(2);
+const bundle = join(directory, "live.xcresult");
+const log = join(directory, "test.log");
+
+// XCTest echoes typed text and can include whole accessibility trees and
+// screenshots in a failure. Only export known phase names, line numbers and
+// counts. Neither the raw result bundle nor the console log leaves the runner.
+function reportPhases() {
+  const raw = readFileSync(log, "utf8");
+  let translated = false;
+  for (const match of raw.matchAll(
+    /BABEL-LIVE (setup|authentication|chats|first-send|receipt|translation|translated|restart|recovery|complete)(?=\s|$)|LiveBridgeUITests\.swift:(\d{1,4}):(?:\d+:)? error:/g,
+  )) {
+    if (match[1] === "translated") translated = true;
+    console.log(
+      match[1]
+        ? "UI: " + match[1]
+        : "UI failure at LiveBridgeUITests.swift line " + match[2],
+    );
+  }
+  return translated;
+}
+
+async function suite(settings) {
+  const file = openSync(log, "wx", 0o600);
+  let code, translated;
+  try {
+    const test = spawn(
+      "xcodebuild",
+      [
+        "test-without-building",
+        ...args,
+        "-parallel-testing-enabled",
+        "NO",
+        "-resultBundlePath",
+        bundle,
+      ],
+      {
+        env: { ...process.env, ...settings },
+        stdio: ["ignore", file, file],
+        timeout: 600_000,
+      },
+    );
+    [code] = await once(test, "close");
+  } finally {
+    closeSync(file);
+    translated = reportPhases();
+  }
+  if (code !== 0) throw new Error("native UI test failed");
+  // Refreshing an enabled chat can translate automatically. Require the
+  // marker from the manual menu action as well as the stored translation.
+  if (!translated) throw new Error("missing manual translation confirmation");
+  const result = JSON.parse(
+    execFileSync(
+      "xcrun",
+      [
+        "xcresulttool",
+        "get",
+        "test-results",
+        "summary",
+        "--path",
+        bundle,
+        "--compact",
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    ),
+  );
+  if (
+    result.passedTests !== 1 ||
+    result.failedTests !== 0 ||
+    result.skippedTests !== 0 ||
+    (result.totalTestCount !== undefined && result.totalTestCount !== 1)
+  ) {
+    throw new Error("expected exactly one passing UI test");
+  }
+  console.log("XCTest: 1 passed, 0 failed, 0 skipped");
+}
+
+try {
+  await withLiveServer(release, suite, console.log);
+} catch (error) {
+  // Underlying HTTP errors may include contact paths. Don't log them.
+  const known = [
+    "native UI test failed",
+    "missing manual translation confirmation",
+    "expected exactly one passing UI test",
+    "UI test did not restart the server",
+    "native server did not stop cleanly",
+    "native server exited at startup",
+    "/api/status does not match the API fixture",
+    "expected a running, password-protected server",
+    "expected a saved translation before checking receipts",
+  ];
+  console.log(
+    known.includes(error.message)
+      ? error.message
+      : "Native journey failed. See the last verified step above.",
+  );
+  process.exitCode = 1;
+}
