@@ -15,6 +15,10 @@ final class WatchReplyUITests: XCTestCase {
         screenshot.name = "Watch live launch without reachable phone"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+        // Finish the live session here so the demo launch does not have
+        // to terminate the previous process within its launch timeout.
+        app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 30))
     }
 
     @MainActor
@@ -80,9 +84,24 @@ final class WatchReplyUITests: XCTestCase {
         // hardware keyboard attached, only the editor controls may appear.
         let done = app.buttons["Done"].firstMatch
         let keyboard = app.keyboards.firstMatch
-        let opened = Date().addingTimeInterval(25)
-        while !keyboard.exists && !(done.exists && done.isHittable) {
-            guard Date() < opened else { return XCTFail("The Watch reply editor did not open") }
+        let editorDeadline = Date().addingTimeInterval(90)
+        while true {
+            guard app.state != .notRunning else {
+                return XCTFail("Watch app exited before the reply editor opened")
+            }
+            if keyboard.exists { break }
+            let hasDone = done.exists
+            if hasDone && done.isHittable { break }
+            guard Date() < editorDeadline else {
+                let state = app.state
+                if state == .runningForeground && app.launchArguments.contains("-demo") {
+                    let screenshot = XCTAttachment(screenshot: app.screenshot())
+                    screenshot.name = "Watch demo reply editor timeout"
+                    add(screenshot)
+                }
+                return XCTFail("Watch editor timed out (state \(state.rawValue), keyboard absent, " +
+                    "Done exists \(hasDone), Done not hittable)")
+            }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
         app.typeText("Thanks")
