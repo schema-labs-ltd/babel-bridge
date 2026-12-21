@@ -13,6 +13,7 @@ mod images;
 mod linked_reads;
 mod live_events;
 mod mcp;
+mod message_search;
 mod oauth;
 mod read_receipts;
 mod send_reliability;

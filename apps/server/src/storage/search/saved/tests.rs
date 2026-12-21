@@ -1,0 +1,212 @@
+use super::*;
+use crate::storage::tests::{test_message, test_store};
+use serde_json::json;
+
+const CHAT: &str = "chat@example.test";
+
+async fn find(store: &MessageStore, query: &str) -> Vec<Hit> {
+    store
+        .search_saved(query.into(), None)
+        .await
+        .unwrap()
+        .matches
+}
+
+fn target(id: &str, query: &str) -> Target {
+    Target {
+        contact_id: CHAT.into(),
+        message_id: id.into(),
+        timestamp: 10,
+        edited_at_ms: None,
+        query: Some(query.into()),
+    }
+}
+
+#[tokio::test]
+async fn only_visible_current_fields_match_and_caption_sources_are_distinct() {
+    let (store, dir) = test_store();
+    for contact in [CHAT, "status@broadcast"] {
+        store.upsert_contact(contact, None, None, None, 0).unwrap();
+    }
+    let mut status = test_message("private-status", 10);
+    status.contact_id = "status@broadcast".into();
+    store.add_message(&status).unwrap();
+    for (i, (declared, kind)) in [
+        ("text", "reVOked"),
+        ("revoked", "text"),
+        ("reaction", "reaction"),
+        ("text", "reaction"),
+        ("protocol", "text"),
+        ("unknown", "unknown"),
+        ("text", "hidden"),
+        ("location", "location"),
+        ("audio", "audio"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut msg = test_message(&format!("hidden-{i}"), 10);
+        msg.content_type = declared.to_string();
+        msg.content_json = json!({"type":kind, "body":"private","caption":"private"}).to_string();
+        msg.original_text = Some("private".into());
+        msg.translated_text = Some("private".into());
+        store.add_message(&msg).unwrap();
+    }
+    for (id, kind, body, original, translation) in [
+        (
+            "out",
+            "image",
+            "Paraguas",
+            Some("Umbrella"),
+            Some("Paraguas"),
+        ),
+        ("doc", "document", "Paper", None, None),
+        ("film", "VIDEO", "Film", None, None),
+        ("words", "text", "Café", Some("Café"), Some("Coffee")),
+        ("dup", "text", "Double", Some("Double"), Some("Double")),
+    ] {
+        let mut msg = test_message(id, 10);
+        msg.content_type = kind.to_ascii_lowercase();
+        msg.is_from_me = id == "out";
+        msg.original_text = original.map(str::to_owned);
+        msg.translated_text = translation.map(str::to_owned);
+        let field = if kind == "text" { "body" } else { "caption" };
+        msg.content_json = json!({"type":kind,field:body,"file_name":"private","media_data":"private","reply_context":{"text":"private"}}).to_string();
+        msg.sender_phone = Some("private".into());
+        msg.sender_name = Some("private".into());
+        store.add_message(&msg).unwrap();
+    }
+    // Legacy imports can contain missing contacts or corrupt content.
+    store.conn.lock().unwrap().execute_batch(r#"
+        PRAGMA foreign_keys=OFF;
+        INSERT INTO messages(id,contact_id,timestamp,is_from_me,content_type,content_json,original_text)
+        VALUES ('no-contact','absent',10,0,'text','{"type":"text","body":"private"}','private'),
+               ('corrupt','chat@example.test',10,0,'text','{','private'),
+               ('bad-type','chat@example.test',10,0,'text','{"type":"text","body":42}','private');
+        PRAGMA foreign_keys=ON;"#).unwrap();
+
+    for (term, id, source) in [
+        ("UMBRELLA", "out", "caption"),
+        ("PARAGUAS", "out", "translatedCaption"),
+        ("paper", "doc", "caption"),
+        ("film", "film", "caption"),
+        ("CAFÉ", "words", "original"),
+        ("coFFee", "words", "translation"),
+        ("double", "dup", "original"),
+    ] {
+        let hits = find(&store, term).await;
+        assert_eq!(hits.len(), 1, "{term}");
+        assert_eq!((hits[0].message_id.as_str(), hits[0].source), (id, source));
+    }
+    for term in ["private", "café coffee", "umbrella paraguas"] {
+        assert!(find(&store, term).await.is_empty(), "{term}");
+    }
+    let window = store
+        .saved_context(target("out", "paraguas"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(window.messages.len(), 7);
+    assert!(!serde_json::to_string(&window).unwrap().contains("private"));
+    assert!(store
+        .saved_context(target("hidden-0", "private"))
+        .await
+        .unwrap()
+        .is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn long_literal_unicode_hit_and_context_keep_the_actual_matching_window() {
+    let (store, dir) = test_store();
+    store.upsert_contact(CHAT, None, None, None, 0).unwrap();
+    let text = format!(
+        "{}ΣΟΣ 🌲 [x] %_* 中{}",
+        "İ".repeat(14000),
+        "🌞".repeat(14000)
+    );
+    let mut message = test_message("large", 10);
+    message.content_json = json!({"type":"text","body":text}).to_string();
+    message.original_text = None;
+    store.add_message(&message).unwrap();
+    let term = "σος 🌲 [x] %_* 中";
+    let hits = find(&store, term).await;
+    assert_eq!(hits.len(), 1);
+    let part = &hits[0].excerpt;
+    assert!(part.chars().count() <= 218 && part.contains("ΣΟΣ 🌲 [x] %_* 中"));
+    let window = store
+        .saved_context(target("large", term))
+        .await
+        .unwrap()
+        .unwrap();
+    let line = window.messages[0].original_text.as_ref().unwrap();
+    assert!(line.starts_with('…') && line.ends_with('…') && line.chars().count() <= 1024);
+    assert!(line.contains("ΣΟΣ 🌲 [x] %_* 中"));
+    assert!(store
+        .saved_context(target("large", "gone"))
+        .await
+        .unwrap()
+        .is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn hidden_rows_consume_scan_budget_and_tied_keys_advance_without_gaps() {
+    let (store, dir) = test_store();
+    store.upsert_contact(CHAT, None, None, None, 0).unwrap();
+    for i in 0..41 {
+        store
+            .add_message(&test_message(&format!("hit-{i:02}"), 10))
+            .unwrap();
+    }
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute_batch(
+            r#"
+        WITH RECURSIVE batch(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM batch WHERE n<1000)
+        INSERT INTO messages(id,contact_id,timestamp,is_from_me,content_type,content_json)
+        SELECT printf('z%04d',n),'chat@example.test',10,0,'revoked','{"type":"revoked"}' FROM batch;
+        INSERT INTO messages(id,contact_id,timestamp,is_from_me,content_type,content_json)
+        VALUES ('hit-20-removed','chat@example.test',10,0,'reaction','{"type":"reaction"}');"#,
+        )
+        .unwrap();
+    let page = store.search_saved("hit".into(), None).await.unwrap();
+    assert!(page.matches.is_empty());
+    assert_eq!(page.next_cursor.as_ref().unwrap().message_id, "z0001");
+    let mut cursor = page.next_cursor;
+    let mut ids = Vec::new();
+    for size in [20, 20, 1] {
+        let page = store.search_saved("hit".into(), cursor).await.unwrap();
+        assert_eq!(page.matches.len(), size);
+        ids.extend(page.matches.into_iter().map(|hit| hit.message_id));
+        cursor = page.next_cursor;
+        if size == 20 && ids.len() == 20 {
+            store.add_message(&test_message("hit-newer", 11)).unwrap();
+        }
+    }
+    assert!(cursor.is_none());
+    assert_eq!(
+        ids,
+        (0..41)
+            .rev()
+            .map(|i| format!("hit-{i:02}"))
+            .collect::<Vec<_>>()
+    );
+    let window = store
+        .saved_context(target("hit-20", "hit"))
+        .await
+        .unwrap()
+        .unwrap();
+    let actual = window
+        .messages
+        .into_iter()
+        .map(|line| line.message_id)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        actual,
+        (14..=26).map(|i| format!("hit-{i:02}")).collect::<Vec<_>>()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

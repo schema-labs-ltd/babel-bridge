@@ -1,0 +1,26 @@
+{
+  "contactId": "447700900123@s.whatsapp.net",
+  "messageId": "me-reply",
+  "messages": [
+    {
+      "editedAtMs": null,
+      "isFromMe": false,
+      "kind": "text",
+      "messageId": "ana-hello",
+      "originalText": "Hola, ¿cómo estás?",
+      "senderName": null,
+      "timestamp": 1767225600000,
+      "translatedText": null
+    },
+    {
+      "editedAtMs": 1767225700000,
+      "isFromMe": true,
+      "kind": "text",
+      "messageId": "me-reply",
+      "originalText": "Very well, thank you!",
+      "senderName": null,
+      "timestamp": 1767225660000,
+      "translatedText": null
+    }
+  ]
+}

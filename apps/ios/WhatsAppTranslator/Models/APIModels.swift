@@ -63,6 +63,51 @@ struct MessagesResponse: Decodable, Sendable {
     let hasMore: Bool
 }
 
+struct SavedMessageCursor: Codable, Sendable {
+    let timestamp: Int64
+    let messageId: String
+}
+
+struct SavedMessageSearch: Encodable, Sendable {
+    let query: String
+    let cursor: SavedMessageCursor?
+}
+
+struct SavedMessageResults: Decodable, Sendable {
+    struct Match: Decodable, Sendable {
+        enum Source: String, Decodable, Sendable {
+            case original, translation, caption, translatedCaption
+        }
+        let contactId, messageId: String
+        let timestamp: Int64
+        let editedAtMs: Int64?
+        let excerpt: String
+        let source: Source
+    }
+    let matches: [Match]
+    let nextCursor: SavedMessageCursor?
+}
+
+struct SavedMessageTarget: Encodable, Sendable {
+    let contactId, messageId: String
+    let timestamp: Int64
+    let editedAtMs: Int64?
+    let query: String?
+}
+
+struct SavedMessageContext: Decodable, Sendable {
+    struct Line: Decodable, Sendable {
+        let messageId: String
+        let timestamp: Int64
+        let editedAtMs: Int64?
+        let isFromMe: Bool
+        let kind: String
+        let originalText, translatedText, senderName: String?
+    }
+    let contactId, messageId: String
+    let messages: [Line]
+}
+
 enum MessageMediaKind: String, Equatable, Sendable {
     case image
     case video

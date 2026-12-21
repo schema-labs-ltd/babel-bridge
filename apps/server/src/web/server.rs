@@ -6,6 +6,14 @@ use super::*;
 pub fn create_router(state: Arc<AppState>) -> Router {
     // Serve static files from the web directory
     let serve_dir = ServeDir::new(&state.web_dir);
+    let search_state = state.clone();
+    let saved = Router::new()
+        .route("/api/message-search", post(message_search::search))
+        .route("/api/message-context", post(message_search::context))
+        .layer(DefaultBodyLimit::max(4096))
+        .route_layer(middleware::from_fn(move |req: Request, next: Next| {
+            message_search::authenticated(search_state.clone(), req, next)
+        }));
     let auth_state = state.clone();
 
     let protected_api = Router::new()
@@ -147,6 +155,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/api/auth", post(auth_login))
         .route("/api/auth/session", delete(delete_auth_session))
         .merge(protected_api)
+        .merge(saved)
         // MCP (Model Context Protocol) endpoint - HTTP transport
         .route("/mcp", post(mcp_handler))
         // Serve static files

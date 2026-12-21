@@ -44,6 +44,7 @@ mod auth;
 mod chats;
 mod images;
 mod mcp_http;
+mod message_search;
 mod oauth;
 mod send;
 mod server;
