@@ -41,6 +41,26 @@ case "$LIVE_PLATFORM" in
     # The setup screen writes credentials to Keychain before it opens Chats.
     # Give the simulator app its own ad hoc identity, without shared groups.
     signing=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
+    # Startup calls INPreferences.requestSiriAuthorization. Keep just its
+    # entitlement in this private XcodeGen copy, with no shared Keychain.
+    python3 - "$ios" <<'PYTHON'
+import plistlib, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+app = root / "WhatsAppTranslator"
+info = plistlib.loads((app / "Info.plist").read_bytes())
+usage = info.get("NSSiriUsageDescription")
+if not isinstance(usage, str) or not usage.strip() or info.get("KeychainAccessGroup") != "":
+    sys.exit("Invalid simulator settings")
+for target, entitlements in [
+    ("WhatsAppTranslator", {"com.apple.developer.siri": True}),
+    ("WhatsAppTranslatorIntents", {}),
+]:
+    path = root / target / (target + ".entitlements")
+    if not path.is_file():
+        sys.exit("Missing simulator entitlements")
+    path.write_bytes(plistlib.dumps(entitlements))
+PYTHON
     report "Start the iPhone simulator"
     udid=$(xcrun simctl list devices available --json | python3 -c '
 import json, sys
@@ -55,7 +75,7 @@ print(next((d for d in phones if d["name"] == "iPhone 17"), phones[0])["udid"])
     ;;
   mac)
     scheme=VerifyLiveMac
-    signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=)
+    signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= CODE_SIGN_ENTITLEMENTS=)
     destination="platform=macOS,arch=arm64"
     ;;
   *) report "Expected LIVE_PLATFORM=iphone or mac"; exit 1 ;;
@@ -64,7 +84,7 @@ args=(
   -project "$ios/LiveVerification.xcodeproj" -scheme "$scheme"
   -destination "$destination" -configuration Debug
   -derivedDataPath "$private/build"
-  "${signing[@]}" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS=
+  "${signing[@]}" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
   ENABLE_HARDENED_RUNTIME=NO COMPILER_INDEX_STORE_ENABLE=NO ENABLE_PREVIEWS=NO
 )
 report "Build $scheme"
@@ -78,9 +98,48 @@ if ! xcodebuild build-for-testing "${args[@]}" >"$private/compile.log" 2>&1; the
   exit 1
 fi
 report "Starting $scheme with the local server at $SECONDS s"
+if [[ "$LIVE_PLATFORM" == iphone ]]; then touch "$private/test-start"; fi
 if ! node apps/ios/verify/live-runner.mjs "$release" "$private" "${args[@]}" |
   tee -a "$out/journey.log" >&3; then
   if [[ "$LIVE_PLATFORM" == iphone ]]; then
+    if grep -qx "UI: app-exited" "$out/journey.log"; then
+      # Inspect only a fresh report for our app on this simulator. Report
+      # a clue from the crash itself, never names, paths or the raw report.
+      clue=$(python3 - "$udid" "$private/test-start" <<'PYTHON'
+import json, sys, time
+from pathlib import Path
+device = f"/Devices/{sys.argv[1]}/"
+start = Path(sys.argv[2]).stat().st_mtime
+reports = Path.home() / "Library/Logs/DiagnosticReports"
+for path in reports.glob("WhatsAppTranslator-*.ips"):
+    try:
+        if not start <= path.stat().st_mtime <= time.time():
+            continue
+        with path.open() as report:
+            report.readline()  # IPS metadata header
+            crash = json.load(report)
+        if (crash.get("procName") != "WhatsAppTranslator"
+                or crash.get("bundleInfo", {}).get("CFBundleIdentifier") != "com.vultuk.whatsapptranslator"
+                or device not in crash.get("procPath", "")):
+            continue
+        evidence = [crash.get(k) for k in ("termination", "exception", "asi", "lastExceptionBacktrace")]
+        evidence.extend(t.get("frames") for t in crash.get("threads", []) if t.get("triggered"))
+        text = json.dumps(evidence).lower()
+        if any(term in text for term in ("requestsiriauthorization", "nssiriusagedescription", "com.apple.developer.siri")):
+            print("siri")
+        elif "entitlement" in text:
+            print("entitlement")
+        elif "assertion" in text:
+            print("assertion")
+        elif crash.get("termination"):
+            print("termination")
+        break
+    except (OSError, ValueError, TypeError, AttributeError):
+        continue
+PYTHON
+      ) || clue=""
+      report "App exit evidence: ${clue:-unknown}"
+    fi
     # The alert message can contain request details. Extract only a known
     # AppLog.kind from this app's connection failure, never the description.
     kind=$(xcrun simctl spawn "$udid" log show --last 12m --style ndjson \
