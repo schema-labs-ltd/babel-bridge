@@ -5,10 +5,10 @@ import { setupChatGptSignIn } from './chatgpt-signin.js';
 // WhatsApp Translator Web Client
 
 import { ConversationSettingsClient } from './conversation-settings.js';
-import { resolveAppearanceTheme } from './app-state.js?v=20261103-web-conversation';
+import { resolveAppearanceTheme } from './app-state.js?v=20261220-inbox';
 import { workspaceStateMethods } from './app/workspace-state.js';
 import { composerAssistMethods } from './app/composer-assist.js?v=20261220-drafts';
-import { inboxMethods } from './app/inbox.js?v=20261220-batch';
+import { inboxMethods } from './app/inbox.js?v=20261220-inbox';
 import { commandPaletteMethods } from './app/command-palette.js?v=20261220-batch';
 import { workspacePanelMethods } from './app/workspace-panel.js?v=20261220-batch';
 import { sessionMethods } from './app/session.js?v=20261220-batch';
