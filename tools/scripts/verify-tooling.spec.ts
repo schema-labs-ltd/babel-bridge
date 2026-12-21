@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkIndex, checkTools } from "./verify-tooling.mjs";
+import { checkIndex, checkTools, reportOutput } from "./verify-tooling.mjs";
 
 const env = { GITHUB_REPOSITORY: "example/test", GITHUB_TOKEN: "test-only" };
 const paths = [
@@ -91,4 +91,85 @@ test("missing workflows, GitHub configuration, invalid reports and tool failures
       /tool failed/,
     );
   }
+});
+
+test("only fixed merge read diagnostics reach verification evidence", () => {
+  function evidence(stderr: string, error?: Error) {
+    const events: string[] = [];
+    const log = (message: string) => events.push(message);
+    try {
+      checkTools(
+        (command: string) => {
+          if (command === "git") return paths.join("\0");
+          if (command === process.execPath)
+            return reportOutput({
+              status: 1,
+              stdout: "private PR subject",
+              stderr,
+              error,
+            });
+          return "";
+        },
+        log,
+        env,
+      );
+    } catch (failure) {
+      assert.ok(failure instanceof Error);
+      log("Failed. " + failure.message);
+    }
+    const lines = events.join("\n");
+    assert.doesNotMatch(
+      lines,
+      /private|test-only|::|https:|header|comment body/,
+    );
+    return events.at(-1);
+  }
+
+  for (const detail of [
+    "search: HTTP 403",
+    "reviews: HTTP 503",
+    "batch: timeout",
+    "batch: GraphQL error",
+    "comments: network error",
+    "search: incomplete result",
+    "batch: invalid response",
+  ]) {
+    const [operation, reason] = detail.split(": ");
+    assert.equal(
+      evidence("merge-health failed: " + detail + "\n"),
+      `Failed. Merge report failed during ${operation} (${reason}).`,
+    );
+  }
+
+  const allowed = "merge-health failed: batch: HTTP 503";
+  for (const message of [
+    allowed + " private header",
+    "::error::" + allowed,
+    allowed + "\ncomment body",
+    "merge-health failed: https://example.invalid: HTTP 500",
+    "merge-health failed: batch: HTTP 999",
+    "merge-health failed: batch: test-only",
+    "merge-health failed: comment: HTTP 404",
+  ]) {
+    assert.equal(
+      evidence(message),
+      "Failed. Merge report failed. Check read access to pull requests and issues.",
+    );
+  }
+  assert.equal(
+    evidence(
+      allowed,
+      Object.assign(new Error("private"), { code: "ETIMEDOUT" }),
+    ),
+    "Failed. Merge report timed out.",
+  );
+  assert.equal(
+    reportOutput({
+      status: 0,
+      error: undefined,
+      stdout: "ok",
+      stderr: "private",
+    }),
+    "ok",
+  );
 });
