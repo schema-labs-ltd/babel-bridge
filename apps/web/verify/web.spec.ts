@@ -47,6 +47,30 @@ test("a wrong password is refused and the right one opens the inbox", async ({
   for (const name of FAKE.chatNames) {
     await expect(names.filter({ hasText: name })).toHaveCount(1);
   }
+
+  const filters = page.getByRole("group", { name: "Filter chats" });
+  const choose = async (name: string) => {
+    const chip = filters.getByRole("button", { name, exact: true });
+    if (test.info().project.use.hasTouch) await chip.tap();
+    else await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+  };
+  const unread = await page
+    .locator(".contact-item.has-unread .contact-name")
+    .allTextContents();
+  await choose("Unread");
+  await expect(names).toHaveText(unread);
+  await choose("Groups");
+  await expect(names).toHaveText(["Family"]);
+  const search = page.locator("#inbox-search-input");
+  await search.fill("luCÍA");
+  await expect(names).toHaveText(["Lucía"]);
+  await search.clear();
+  await expect(names).toHaveText(["Family"]);
+  await choose("All");
+  await expect(names).toHaveCount(FAKE.chatNames.length);
+  await openChat(page, FAKE.lucia);
+  await expect(page.locator("#chat-name")).toHaveText("Lucía");
 });
 
 test("global settings links to What’s new without sharing the inbox address", async ({

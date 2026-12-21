@@ -1,5 +1,6 @@
 // Core DOM event bindings for the inbox, composer, attachments and message list.
 
+import { observeComposer } from './composer-layout.js?v=20261220-composer';
 import { changePreview } from './conversation-scroll.js?v=20261220-history';
 
 export const eventsMethods = {
@@ -152,6 +153,7 @@ export const eventsMethods = {
       this.autoResizeTextarea(input);
       this.handleDraftInput();
     });
+    observeComposer(this, input);
 
     // Send on Cmd+Enter (Mac) or Ctrl+Enter (Windows/Linux)
     // Plain Enter creates newlines (like WhatsApp desktop)
@@ -338,7 +340,7 @@ export const eventsMethods = {
       }
       // Close emoji picker when clicking outside
       if (!e.target.closest('.emoji-button-container')) {
-        document.getElementById('emoji-picker')?.classList.add('hidden');
+        this.closeEmojiPicker();
       }
       // Close conversation actions menu when clicking outside
       if (!e.target.closest('.chat-actions')) {

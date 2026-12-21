@@ -132,9 +132,10 @@ export const connectionMethods = {
     if (input) {
       const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
       const shortcut = isMac ? '⌘+Enter' : 'Ctrl+Enter';
-      input.placeholder = this.isMobile()
-        ? 'Type a message'
-        : `Type a message (${shortcut} to send)`;
+      input.placeholder =
+        this.isMobile() || window.matchMedia('(pointer: coarse)').matches
+          ? 'Type a message'
+          : `Type a message (${shortcut} to send)`;
     }
   },
 

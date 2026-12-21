@@ -8,12 +8,15 @@ export const menuEventsMethods = {
     const emojiButton = document.getElementById('emoji-button');
     const emojiPicker = document.getElementById('emoji-picker');
 
-    emojiButton?.addEventListener('click', (e) => {
+    emojiButton.setAttribute('aria-controls', 'emoji-picker');
+    emojiButton.setAttribute('aria-expanded', 'false');
+    emojiButton.addEventListener('click', (e) => {
       e.stopPropagation();
-      emojiPicker?.classList.toggle('hidden');
-      if (!emojiPicker?.classList.contains('hidden')) {
-        this.renderEmojiCategory(this.currentEmojiCategory);
-      }
+      if (!emojiPicker.classList.contains('hidden'))
+        return this.closeEmojiPicker();
+      emojiPicker.classList.remove('hidden');
+      emojiButton.setAttribute('aria-expanded', 'true');
+      this.renderEmojiCategory(this.currentEmojiCategory);
     });
 
     // Emoji tab clicks
@@ -34,12 +37,8 @@ export const menuEventsMethods = {
     document
       .getElementById('emoji-picker-content')
       ?.addEventListener('click', (e) => {
-        const emojiSpan = e.target.closest('.emoji-item');
-        if (emojiSpan) {
-          const emoji = emojiSpan.textContent;
-          this.insertEmoji(emoji);
-          this.addRecentEmoji(emoji);
-        }
+        const option = e.target.closest('.emoji-item');
+        if (option) this.insertEmoji(option.textContent);
       });
 
     // Send dropdown toggle
@@ -403,6 +402,11 @@ export const menuEventsMethods = {
     // Close modal on Escape key
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (!emojiPicker.classList.contains('hidden')) {
+          this.closeEmojiPicker();
+          emojiButton.focus();
+          return;
+        }
         if (this.commandPaletteOpen) {
           this.closeCommandPalette();
           return;

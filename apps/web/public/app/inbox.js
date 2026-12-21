@@ -5,11 +5,9 @@ import {
   createDemoWorkspace,
   getContactActionSnapshot,
   normalizeInboxFilters,
-  getDraftText,
-  getReminderStatus,
   getVisibleContacts,
   tidyServerPreview,
-} from '../app-state.js?v=20261103-web-conversation';
+} from '../app-state.js?v=20261220-inbox';
 
 export const inboxMethods = {
   syncInboxControls() {
@@ -114,58 +112,19 @@ export const inboxMethods = {
       controlsAvailable: this.inboxFilterControlsAvailable(),
       visibleFilters: this.visibleInboxFilterKeys(),
     });
+    const searchQuery = String(this.sidebarSearchQuery || '').trim();
     return getVisibleContacts({
+      inboxOrder: true,
       contacts: this.contacts,
       drafts: this.drafts,
-      searchQuery: this.sidebarSearchQuery,
+      searchQuery,
       filters: effectiveFilters,
-      messagePreviewByContact: this.buildMessagePreviewLookup(),
+      messagePreviewByContact: searchQuery
+        ? this.buildMessagePreviewLookup()
+        : undefined,
       metadataByContact: this.contactMetadata,
       messagesByContact,
       now,
-    }).sort((a, b) => {
-      const aMeta = this.getContactMetadata(a.id);
-      const bMeta = this.getContactMetadata(b.id);
-      const aPinned = a.pinnedAt != null;
-      const bPinned = b.pinnedAt != null;
-      if (aPinned && !bPinned) return -1;
-      if (!aPinned && bPinned) return 1;
-      if (aPinned && bPinned) return a.pinnedAt - b.pinnedAt;
-
-      const aPriority = this.getPriorityInfo(a.id);
-      const bPriority = this.getPriorityInfo(b.id);
-      if (aPriority.rank !== bPriority.rank)
-        return aPriority.rank - bPriority.rank;
-
-      const aChecklist = this.getChecklistSummary(a.id);
-      const bChecklist = this.getChecklistSummary(b.id);
-      if (aChecklist.open > 0 && bChecklist.open === 0) return -1;
-      if (aChecklist.open === 0 && bChecklist.open > 0) return 1;
-
-      const aReminder = getReminderStatus(aMeta, now);
-      const bReminder = getReminderStatus(bMeta, now);
-      if (aReminder === 'due' && bReminder !== 'due') return -1;
-      if (aReminder !== 'due' && bReminder === 'due') return 1;
-      if (aReminder === 'upcoming' && bReminder === 'none') return -1;
-      if (aReminder === 'none' && bReminder === 'upcoming') return 1;
-
-      const replyRank = {
-        drafting: 0,
-        'needs-reply': 1,
-        waiting: 2,
-        idle: 3,
-        snoozed: 4,
-      };
-      const aReplyRank = replyRank[this.getReplyState(a.id, now)] ?? 99;
-      const bReplyRank = replyRank[this.getReplyState(b.id, now)] ?? 99;
-      if (aReplyRank !== bReplyRank) return aReplyRank - bReplyRank;
-
-      const aDraft = getDraftText(this.drafts, a.id);
-      const bDraft = getDraftText(this.drafts, b.id);
-      if (aDraft && !bDraft) return -1;
-      if (!aDraft && bDraft) return 1;
-
-      return (b.lastMessageTime || 0) - (a.lastMessageTime || 0);
     });
   },
 

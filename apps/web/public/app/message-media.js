@@ -358,15 +358,30 @@ export const messageMediaMethods = {
       emojis = this.emojiData[category] || [];
     }
 
-    container.innerHTML = emojis
-      .map((emoji) => `<span class="emoji-item">${emoji}</span>`)
-      .join('');
+    container.replaceChildren(
+      ...emojis.map((emoji) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'emoji-item';
+        button.textContent = emoji;
+        return button;
+      }),
+    );
+  },
+
+  closeEmojiPicker() {
+    const picker = document.getElementById('emoji-picker');
+    if (picker.classList.contains('hidden')) return;
+    picker.classList.add('hidden');
+    document
+      .getElementById('emoji-button')
+      .setAttribute('aria-expanded', 'false');
   },
 
   // Insert emoji at cursor position in message input
   insertEmoji(emoji) {
     const input = document.getElementById('message-input');
-    if (!input) return;
+    if (!input || input.disabled) return this.closeEmojiPicker();
 
     const start = input.selectionStart;
     const end = input.selectionEnd;
@@ -385,8 +400,8 @@ export const messageMediaMethods = {
     // Trigger input event to update send button state
     input.dispatchEvent(new Event('input', { bubbles: true }));
 
-    // Close the picker
-    document.getElementById('emoji-picker')?.classList.add('hidden');
+    this.addRecentEmoji(emoji);
+    this.closeEmojiPicker();
   },
 
   // Add emoji to recent list
