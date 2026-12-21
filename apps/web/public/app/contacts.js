@@ -1,5 +1,6 @@
 // Contact list, avatars, previews and viewed-message tracking.
 
+import { avatarMethods } from './avatars.js?v=20261221-avatars';
 import { markArrivalsViewed } from './live-arrivals.js';
 import {
   ViewedMessageTracker,
@@ -12,20 +13,34 @@ import {
 } from '../app-state.js?v=20261103-web-conversation';
 
 export const contactsMethods = {
+  ...avatarMethods,
   // Load contacts from server
   async loadContacts() {
+    const session = this.avatarSession;
+    if (!session || this.demoMode || this.authExpired) return false;
     try {
       const response = await this.apiFetch('/api/contacts', {
-        headers: this.getAuthHeaders(),
+        signal: session.signal,
       });
-      this.contacts = (await response.json()).map((contact) =>
+      if (!response.ok) return false;
+      const contacts = await response.json();
+      if (session !== this.avatarSession || session.signal.aborted)
+        return false;
+      this.contacts = contacts.map((contact) =>
         this.applyStoredContactMetadata(contact),
       );
+      this.avatarContactsReady = true;
       this.syncInboxControls();
       this.renderContacts();
+      if (
+        this.currentContactId &&
+        this.contacts.some((c) => c.id === this.currentContactId)
+      )
+        this.fetchAvatar(this.currentContactId);
       return true;
     } catch (err) {
-      console.error('Failed to load contacts:', err);
+      if (session === this.avatarSession)
+        console.error('Failed to load contacts:', err);
       return false;
     }
   },
@@ -39,71 +54,9 @@ export const contactsMethods = {
     }, 50);
   },
 
-  // Fetch avatar for a contact
-  async fetchAvatar(jid) {
-    if (this.demoMode) return;
-
-    // Skip if already cached or being fetched
-    if (this.avatarCache.has(jid) || this.avatarFetching.has(jid)) {
-      return;
-    }
-
-    this.avatarFetching.add(jid);
-
-    try {
-      const response = await this.apiFetch(
-        `/api/avatar/${encodeURIComponent(jid)}`,
-        {
-          headers: this.getAuthHeaders(),
-        },
-      );
-      const data = await response.json();
-
-      if (data.url) {
-        this.avatarCache.set(jid, data.url);
-        // Update any visible avatars for this contact
-        this.updateAvatarDisplay(jid, data.url);
-      }
-    } catch (err) {
-      console.error('Failed to fetch avatar:', err);
-    } finally {
-      this.avatarFetching.delete(jid);
-    }
-  },
-
-  // Update avatar display for a specific JID
-  updateAvatarDisplay(jid, url) {
-    const initial = this.getInitial(jid);
-
-    // Update in contacts list
-    const contactItem = document.querySelector(
-      `.contact-item[data-contact-id="${jid}"] .avatar`,
-    );
-    if (contactItem) {
-      contactItem.innerHTML = this.renderAvatarImage(url, initial);
-    }
-
-    // Update in chat header if this is the current contact
-    if (this.currentContactId === jid) {
-      const chatAvatar = document.querySelector('.chat-header .avatar');
-      if (chatAvatar) {
-        chatAvatar.innerHTML = this.renderAvatarImage(url, initial);
-      }
-    }
-  },
-
-  // Get initial for a contact by JID
-  getInitial(jid) {
-    const contact = this.contacts.find((c) => c.id === jid);
-    return (contact?.name || contact?.phone || '?').charAt(0).toUpperCase();
-  },
-
-  renderAvatarImage(url, initial) {
-    return `<img src="${this.escapeHtml(url)}" alt="" data-avatar-fallback="${this.escapeHtml(initial)}">`;
-  },
-
   // Render contacts list
   renderContacts() {
+    this.stopWatchingAvatars?.();
     const container = document.getElementById('contacts-list');
     this.renderVisitorDashboard();
 
@@ -135,6 +88,7 @@ export const contactsMethods = {
 
     container.innerHTML = sorted
       .map((contact) => {
+        const idAttr = this.escapeHtml(contact.id).replaceAll('"', '&quot;');
         const isGroup = contact.type === 'group';
         const isPinned = contact.pinnedAt != null;
         const displayName = this.getContactDisplayName(contact);
@@ -172,12 +126,6 @@ export const contactsMethods = {
           preview = tidyServerPreview(contact.lastMessagePreview);
         }
 
-        // Check for cached avatar
-        const avatarUrl = this.avatarCache.get(contact.id);
-        const avatarContent = avatarUrl
-          ? this.renderAvatarImage(avatarUrl, initial)
-          : `<span>${this.escapeHtml(initial)}</span>`;
-
         // Group indicator (fold mark in corner)
         const groupIndicator = isGroup
           ? '<div class="group-indicator"></div>'
@@ -188,7 +136,7 @@ export const contactsMethods = {
         <button class="pin-button ${isPinned ? 'pinned' : ''}" 
                 type="button"
                 data-contact-action="toggle-pin"
-                data-contact-id="${this.escapeHtml(contact.id)}"
+                data-contact-id="${idAttr}"
                 title="${isPinned ? 'Unpin' : 'Pin'}">
           <svg viewBox="0 0 24 24" width="14" height="14">
             <path fill="currentColor" d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/>
@@ -197,10 +145,10 @@ export const contactsMethods = {
       `;
 
         return `
-        <div class="contact-item ${isActive ? 'active' : ''} ${isGroup ? 'is-group' : ''} ${isPinned ? 'is-pinned' : ''} ${contact.unreadCount > 0 ? 'has-unread' : ''}" data-contact-id="${contact.id}">
+        <div class="contact-item ${isActive ? 'active' : ''} ${isGroup ? 'is-group' : ''} ${isPinned ? 'is-pinned' : ''} ${contact.unreadCount > 0 ? 'has-unread' : ''}" data-contact-id="${idAttr}">
           <div class="avatar-container">
             <div class="avatar">
-              ${avatarContent}
+              <span>${this.escapeHtml(initial)}</span>
               ${groupIndicator}
             </div>
             ${pinButton}
@@ -222,15 +170,7 @@ export const contactsMethods = {
       })
       .join('');
 
-    // Fetch avatars lazily for just the visible contact rows after the list renders.
-    const visibleContacts = Array.from(
-      container.querySelectorAll('.contact-item[data-contact-id]'),
-    )
-      .slice(0, 24)
-      .map((el) => el.dataset.contactId)
-      .filter(Boolean);
-
-    visibleContacts.forEach((contactId) => this.fetchAvatar(contactId));
+    this.watchAvatars(container);
     this.scheduleMetadataRefresh();
   },
 

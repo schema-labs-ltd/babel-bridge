@@ -191,6 +191,7 @@ export const inboxMethods = {
     this.fullyLoadedContacts?.clear();
     const demo = createDemoWorkspace();
     this.demoMode = true;
+    this.resetAvatars?.();
     this.textSends?.clear();
     this.recentArrivals?.clear();
     this.resetTranslationWork?.();

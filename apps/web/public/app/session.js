@@ -33,6 +33,7 @@ export const sessionMethods = {
   startApp() {
     this.cancelAiDraft?.();
     this.authExpired = false;
+    this.resetAvatars?.(true);
     this.composerSession = Symbol();
     this.textSends?.clear();
     this.recentArrivals?.clear();
@@ -49,6 +50,9 @@ export const sessionMethods = {
     // make every tap run twice, so Send would post the message twice.
     if (this.appStarted) {
       if (this.currentContactId) this.updateReplyOnlyControls();
+      // An open socket won't run its onopen recovery on sign-in.
+      if (this.ws && this.ws.readyState === WebSocket.OPEN)
+        void this.loadContacts();
       return;
     }
     this.appStarted = true;
@@ -94,6 +98,7 @@ export const sessionMethods = {
     this.resetReading?.();
     this.cancelConversationLoad?.();
     this.authExpired = true;
+    this.resetAvatars?.();
     this.textSends?.clear();
     this.recentArrivals?.clear();
     this.resetTranslationWork?.();
@@ -184,6 +189,7 @@ export const sessionMethods = {
     // A delayed response from an expired session cannot sign out the new one.
     if (
       response.status === 401 &&
+      !options.signal?.aborted &&
       (!this.authToken || token === this.authToken)
     ) {
       this.showPasswordOverlay();

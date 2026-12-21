@@ -69,6 +69,18 @@ struct APIContractCheck {
             check.equal(reaction.isReaction, true, "reaction message")
             check.equal(reaction.content?.targetMessageId, "me-reply", "reaction target")
         }
+        check.response("message-search", SavedMessageResults.self) { page in
+            check.equal(page.matches.map(\.messageId), ["me-reply"], "search finds the edited message")
+            check.equal(page.matches.first?.source, .original, "match is in the original")
+            check.equal(page.matches.first?.editedAtMs, 1767225700000, "match includes revision")
+            check.expect(page.nextCursor == nil, "search reached the end")
+        }
+        check.response("message-context", SavedMessageContext.self) { window in
+            check.equal(window.contactId, ana, "context belongs to Ana")
+            check.expect(!window.earlierIncomplete && !window.laterIncomplete, "context is complete")
+            check.equal(window.messages.map(\.messageId), ["ana-hello", window.messageId], "ordered context")
+            check.equal(window.messages.last?.originalText, "Very well, thank you!", "current text")
+        }
         check.response("feed", MessagesResponse.self) { page in
             let byID = Dictionary(page.messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             check.expect(byID["ana-reaction"] == nil, "feed leaves reactions out")
@@ -198,6 +210,10 @@ struct APIContractCheck {
         check.request("push-device", PushDeviceRegistration(
             installationId: "sample-phone", token: String(repeating: "ab", count: 32), environment: "sandbox"
         ))
+        check.request("message-search", SavedMessageSearch(
+            query: "very well", cursor: SavedMessageCursor(timestamp: 1767312000000, messageId: "ben-photo-0", boundary: nil)))
+        check.request("message-context", SavedMessageTarget(
+            contactId: ana, messageId: "me-reply", timestamp: 1767225660000, editedAtMs: 1767225700000, query: "very well"))
         check.request("send-message", SendMessageRequest(
             replyOnlyIfNotLatest: true, contactId: ana, text: "Muy bien, gracias", replyTo: "ana-hello",
             replyToSender: ana, replyToText: "Hola, ¿cómo estás?", replyToSenderName: "Ana"))

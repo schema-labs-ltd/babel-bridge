@@ -386,7 +386,7 @@ pub(super) async fn logout(State(state): State<Arc<AppState>>) -> impl IntoRespo
     .into_response()
 }
 
-fn bearer_token(headers: &HeaderMap) -> Option<String> {
+pub(super) fn bearer_token(headers: &HeaderMap) -> Option<String> {
     let header = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let token = header.strip_prefix("Bearer ")?;
     if token.is_empty() {

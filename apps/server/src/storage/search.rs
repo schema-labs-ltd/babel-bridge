@@ -1,8 +1,10 @@
-//! Read-only message search for the MCP tool. Counting exact matches
+//! Read-only message search. Counting exact matches for the MCP tool
 //! requires scanning text, but only the requested page needs to survive it.
 use super::*;
 use rusqlite::{OpenFlags, Transaction};
 use std::sync::Weak;
+
+pub(crate) mod saved;
 
 pub(crate) struct MessageSearch {
     pub contact: Option<String>,
@@ -24,6 +26,13 @@ impl MessageStore {
         &self,
         search: MessageSearch,
     ) -> Result<Option<SearchPage>> {
+        self.search_snapshot(move |tx| search.run(tx)).await
+    }
+
+    async fn search_snapshot<T: Send + 'static>(
+        &self,
+        run: impl FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         // Wait in the existing request future. Only active scans occupy
         // a blocking thread or open a snapshot.
         let permit = self.search_slots.clone().acquire_owned().await?;
@@ -34,7 +43,7 @@ impl MessageStore {
             let _permit = permit;
             let mut reader = store.search_reader(active)?;
             let snapshot = reader.transaction()?;
-            search.run(&snapshot)
+            run(&snapshot)
         })
         .await?;
         drop(client);
@@ -153,6 +162,12 @@ mod tests {
     use super::*;
     use crate::storage::tests::{test_message, test_store};
 
+    impl MessageStore {
+        pub(crate) fn hold_search_slots(&self) -> tokio::sync::SemaphorePermit<'_> {
+            self.search_slots.try_acquire_many(2).unwrap()
+        }
+    }
+
     fn search() -> MessageSearch {
         MessageSearch {
             contact: None,
@@ -203,7 +218,7 @@ mod tests {
         store
             .upsert_contact(&item.contact_id, None, None, None, 0)
             .unwrap();
-        let slots = store.search_slots.try_acquire_many(2).unwrap();
+        let slots = store.hold_search_slots();
         let other = store.clone();
         let pending = other.search_messages(search());
         tokio::pin!(pending);
