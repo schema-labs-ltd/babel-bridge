@@ -212,7 +212,7 @@ async fn hidden_rows_consume_scan_budget_and_tied_keys_advance_without_gaps() {
 }
 
 #[tokio::test]
-async fn voice_note_search_reads_saved_text_only_and_requires_an_explicit_voice_marker() {
+async fn unprocessed_audio_needs_an_explicit_voice_marker_to_match_saved_text() {
     let (store, dir) = test_store();
     store.upsert_contact(CHAT, None, None, None, 0).unwrap();
     for (id, declared, flag, marker) in [
@@ -256,6 +256,66 @@ async fn voice_note_search_reads_saved_text_only_and_requires_an_explicit_voice_
     assert_eq!(voice.original_text.as_deref(), Some("Transcript"));
     assert_eq!(voice.translated_text.as_deref(), Some("Traduction"));
     assert!(!serde_json::to_string(&window).unwrap().contains("excluded"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn processed_audio_matches_saved_transcripts_even_without_a_voice_marker() {
+    let (store, dir) = test_store();
+    store.upsert_contact(CHAT, None, None, None, 0).unwrap();
+    for id in ["absent", "false", "unprocessed", "blank", "mismatch"] {
+        let mut msg = test_message(id, 10);
+        msg.content_type = "Audio".into();
+        let mut content = json!({
+            "type": if id == "mismatch" { "text" } else { "audio" },
+            "body": "excluded body", "caption": "excluded caption", "media_data": "excluded audio"
+        });
+        if id == "false" {
+            content["is_voice_note"] = json!(false);
+        }
+        msg.content_json = content.to_string();
+        msg.original_text = None;
+        store.add_message(&msg).unwrap();
+        match id {
+            "unprocessed" => (),
+            "blank" => store.update_voice_transcript(id, " ", "\n", "es").unwrap(),
+            _ => store
+                .update_voice_transcript(id, "Plan del viernes", "Friday plan", "es")
+                .unwrap(),
+        }
+    }
+
+    for (term, source) in [
+        ("viernes", "original"),
+        ("Friday", "translation"),
+        ("plan", "original"),
+    ] {
+        let hits = find(&store, term).await;
+        assert_eq!(
+            hits.iter()
+                .map(|hit| hit.message_id.as_str())
+                .collect::<Vec<_>>(),
+            ["false", "absent"]
+        );
+        for hit in hits {
+            assert_eq!(hit.source, source);
+            let window = store
+                .saved_context(target(&hit.message_id, term))
+                .await
+                .unwrap()
+                .unwrap();
+            let line = window
+                .messages
+                .iter()
+                .find(|line| line.message_id == hit.message_id)
+                .unwrap();
+            assert_eq!(line.kind, "audio");
+            assert_eq!(line.original_text.as_deref(), Some("Plan del viernes"));
+            assert_eq!(line.translated_text.as_deref(), Some("Friday plan"));
+            assert!(!serde_json::to_string(&window).unwrap().contains("excluded"));
+        }
+    }
+    assert!(find(&store, "excluded").await.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

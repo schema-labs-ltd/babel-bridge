@@ -151,7 +151,8 @@ const COLUMNS: &str = r#"SELECT m.timestamp,m.id,c.id,m.is_from_me,lower(m.conte
     CASE WHEN json_valid(m.content_json) THEN json_extract(m.content_json,
       '$.type','$.edited_at_ms','$.body','$.caption','$.is_voice_note','$.isVoiceNote') END,
     m.original_text,m.translated_text,
-    CASE WHEN lower(m.chat_type)='group' AND NOT m.is_from_me THEN substr(m.sender_name,1,80) END
+    CASE WHEN lower(m.chat_type)='group' AND NOT m.is_from_me THEN substr(m.sender_name,1,80) END,
+    m.is_translated IS 1
     FROM messages m"#;
 const CONTACT: &str = "LEFT JOIN contacts c ON c.id=m.contact_id";
 
@@ -186,12 +187,17 @@ fn visible(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<(String, Line)>> 
     if declared != kind && !(declared == "voice note" && kind == "audio") {
         return Ok(None);
     }
-    let voice_note =
-        kind == "audio" && (declared == "voice note" || voice == true || camel_voice == true);
-    let (original_text, translated_text) = if voice_note
+    // The incoming audio worker can save a transcript even when the
+    // bridge did not mark the recording as a voice note.
+    let searchable_audio = kind == "audio"
+        && (declared == "voice note"
+            || voice == true
+            || camel_voice == true
+            || row.get::<_, bool>(9)?);
+    let (original_text, translated_text) = if searchable_audio
         || matches!(kind.as_str(), "text" | "image" | "video" | "document")
     {
-        // Only persisted transcript fields are searchable for voice notes.
+        // Only persisted transcript fields are searchable for audio.
         let field = match kind.as_str() {
             "audio" => None,
             "text" => body,
