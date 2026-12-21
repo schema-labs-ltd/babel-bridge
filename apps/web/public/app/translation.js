@@ -198,6 +198,7 @@ export const translationMethods = {
         );
       }
 
+      this.savedSearch?.changed(messageId);
       // Update the local message with translation
       message.translated_text = result.translatedText;
       message.translatedText = result.translatedText;
