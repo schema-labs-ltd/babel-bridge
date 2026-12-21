@@ -61,7 +61,7 @@ xcb() {
 
 # The simulator UDID of the first available device named $2 (or, with $3 set
 # to "prefix", whose name starts with $2), on the runtime whose identifier
-# contains $1 (such as iOS-26-5).
+# contains $1 (such as iOS-26-5). Match the watchOS runtime exactly.
 simulator() {
   xcrun simctl list devices available -j | python3 -c '
 import json, sys
@@ -70,6 +70,8 @@ matches = (lambda name: name.startswith(wanted)) if mode == "prefix" else (lambd
 devices = json.load(sys.stdin)["devices"]
 for key in sorted(devices, reverse=True):
     if runtime not in key:
+        continue
+    if runtime.startswith("watchOS-") and key.rsplit(".", 1)[-1] != runtime:
         continue
     for device in devices[key]:
         if device["isAvailable"] and matches(device["name"]):
@@ -253,13 +255,11 @@ report_retries() {
   fi
 }
 
-# The watchOS 26.5 simulator's dasd daemon keeps crashing (an unrecognized
-# selector inside the runtime, in the crash reports the result bundle holds),
-# and while it restarts the simulator can kill or fail to stop the app under
-# test. So a failed watch test runs once more; a real failure fails twice.
+# Crash reports show repeated dasd failures in the watchOS 26.5 simulator.
+# Run only the Watch UI tests on 26.4. Keep the SDK and archives unchanged.
 ui_watch() {
-  local watch
-  watch=$(simulator "watchOS" "Apple Watch" prefix) || fail "no Apple Watch simulator is installed"
+  local watch model="Apple Watch Series 11 (46mm)"
+  watch=$(simulator "watchOS-26-4" "$model") || fail "no available $model simulator on watchOS 26.4"
   local udid=${watch%%$'\t'*}
   local app="${derived}/ui-watch/Build/Products/Debug-watchsimulator/BabelBridgeWatch.app"
   step "Boot the watch simulator before the UI build"

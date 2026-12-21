@@ -178,8 +178,12 @@ production-like check from issue #138. It makes unsigned Release archives of
 three extensions are embedded), `BabelBridgeMac` and `BabelBridgeWatch`. A failure
 specific to Release builds now fails the pull request. The check also
 runs `ConversationTranslationUITests` on an iPhone 17 and an iPad on iOS 26.5,
-and `BabelBridgeWatchUITests` on an Apple Watch simulator. Set
-`VERIFY_IOS_PART` to `archive-ios`, `archive-mac`, `archive-watch`, `ui-iphone`,
+and `BabelBridgeWatchUITests` on an Apple Watch Series 11 (46mm) simulator
+running watchOS 26.4. The watchOS 26.5 simulator repeatedly crashed its
+`dasd` process during tests. Only the Watch UI tests use the older runtime.
+The workflow still uses Xcode 26.6 and the watchOS 26.5 SDK.
+
+Set `VERIFY_IOS_PART` to `archive-ios`, `archive-mac`, `archive-watch`, `ui-iphone`,
 `ui-ipad` or `ui-watch` to run one part, as the `apple` workflow's `ios` jobs
 do. Logs and result bundles go to `output/verify/ios/`. The iPad and watch
 simulators retry a failed test once. The job summary identifies every test

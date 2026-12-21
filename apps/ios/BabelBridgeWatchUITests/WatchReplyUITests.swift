@@ -39,7 +39,16 @@ final class WatchReplyUITests: XCTestCase {
         // Validate the row again after it, then perform one visible tap.
         guard tapVisible(latest, in: app) else { return XCTFail("Latest reply button is not ready") }
         let heading = app.staticTexts["Reply to Studio team"]
-        XCTAssertTrue(heading.waitForExistence(timeout: 30))
+        guard heading.waitForExistence(timeout: 30) else {
+            let state = app.state
+            guard state == .runningForeground else {
+                return XCTFail("Latest reply heading missing (state \(state.rawValue))")
+            }
+            let hasCancel = app.buttons["Cancel"].exists
+            let hasField = app.textFields["watch-reply-text"].exists
+            return XCTFail("Latest reply heading missing (state \(state.rawValue), " +
+                "latest \(latest.exists), cancel \(hasCancel), field \(hasField))")
+        }
         // Reply sheet controls are in a ScrollView. XCTest's element tap
         // scrolls them into view and computes a hit point, including Cancel
         // at the bottom. Waiting for an onscreen point first can stall here.
