@@ -7,12 +7,12 @@ import { setupChatGptSignIn } from './chatgpt-signin.js';
 import { ConversationSettingsClient } from './conversation-settings.js';
 import { resolveAppearanceTheme } from './app-state.js?v=20261220-inbox';
 import { workspaceStateMethods } from './app/workspace-state.js';
-import { composerAssistMethods } from './app/composer-assist.js?v=20261220-drafts';
+import { composerAssistMethods } from './app/composer-assist.js?v=20261220-composer';
 import { inboxMethods } from './app/inbox.js?v=20261220-inbox';
 import { commandPaletteMethods } from './app/command-palette.js?v=20261220-batch';
 import { workspacePanelMethods } from './app/workspace-panel.js?v=20261220-batch';
 import { sessionMethods } from './app/session.js?v=20261220-batch';
-import { connectionMethods } from './app/connection.js?v=20261220-batch';
+import { connectionMethods } from './app/connection.js?v=20261220-composer';
 import { liveMessagesMethods } from './app/live-messages.js?v=20261220-alerts';
 import { contactsMethods } from './app/contacts.js?v=20261220-sampling';
 import { conversationMethods } from './app/conversation.js?v=20261220-history';
@@ -22,10 +22,10 @@ import { conversationToolsMethods } from './app/conversation-tools.js?v=20261220
 import { sendingMethods } from './app/sending.js?v=20261220-pending';
 import { translationMethods } from './app/translation.js?v=20261220-batch';
 import { repliesAiMethods } from './app/replies-ai.js?v=20261220-pending';
-import { eventsMethods } from './app/events.js?v=20261220-history';
-import { menuEventsMethods } from './app/menu-events.js?v=20261220-context';
+import { eventsMethods } from './app/events.js?v=20261220-composer';
+import { menuEventsMethods } from './app/menu-events.js?v=20261220-composer';
 import { formattingMethods } from './app/formatting.js?v=20261103-web-conversation';
-import { messageMediaMethods } from './app/message-media.js?v=20261220-history';
+import { messageMediaMethods } from './app/message-media.js?v=20261220-composer';
 import { settingsModalMethods } from './app/settings-modal.js';
 
 class WhatsAppClient {

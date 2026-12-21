@@ -57,6 +57,7 @@ export const composerAssistMethods = {
     for (const id of [
       'message-input',
       'send-button',
+      'emoji-button',
       'attach-button',
       'camera-button',
       'voice-record-button',
@@ -66,7 +67,9 @@ export const composerAssistMethods = {
         control.disabled =
           blocked ||
           (this.aiDraft?.kind === 'compose' &&
-            (id === 'message-input' || id === 'send-button')) ||
+            (id === 'message-input' ||
+              id === 'emoji-button' ||
+              id === 'send-button')) ||
           (uploading && (id === 'attach-button' || id === 'camera-button')) ||
           (id === 'send-button' &&
             !document.getElementById('message-input')?.value.trim());
