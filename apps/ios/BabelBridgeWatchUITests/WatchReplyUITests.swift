@@ -23,7 +23,8 @@ final class WatchReplyUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
         app.launch()
-        let latest = app.buttons["watch-reply-latest"]
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
+        let latest = app.buttons.matching(identifier: "watch-reply-latest").firstMatch
         XCTAssertTrue(latest.waitForExistence(timeout: 30))
         XCTAssertNotNil(interactionFrame(latest, in: app))
         let feed = XCTAttachment(screenshot: app.screenshot())
@@ -43,7 +44,7 @@ final class WatchReplyUITests: XCTestCase {
         XCTAssertTrue(cancel.isEnabled)
         cancel.tap()
         XCTAssertTrue(heading.wait(for: \.exists, toEqual: false, timeout: 10))
-        let older = app.buttons["watch-message-one"]
+        let older = app.buttons.matching(identifier: "watch-message-one").firstMatch
         guard let visible = interactionFrame(older, in: app, swipe: true) else {
             return XCTFail("No stable, visible swipe area on the older Watch message")
         }
@@ -56,10 +57,13 @@ final class WatchReplyUITests: XCTestCase {
                 dy: (visible.midY - screen.minY) / screen.height
             ))
         }
-        point(0.8).press(forDuration: 0.1, thenDragTo: point(0.25))
-        let reply = app.buttons["Reply"]
+        // Expose the trailing action without committing a full swipe.
+        point(0.8).press(forDuration: 0.1, thenDragTo: point(0.42), withVelocity: .slow, thenHoldForDuration: 0.3)
+        let reply = app.buttons["Reply"].firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 10))
-        reply.tap()
+        guard tapRevealedReply(reply, over: visible, in: app) else {
+            return XCTFail("Reply did not settle on the older Watch message")
+        }
         XCTAssertTrue(app.staticTexts["Reply to Jordan"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Shall we meet by the café at six?"].exists)
         let field = app.textFields["watch-reply-text"]
@@ -125,12 +129,45 @@ final class WatchReplyUITests: XCTestCase {
         return true
     }
 
+    private func interactionBand(_ bounds: CGRect) -> CGRect {
+        bounds.insetBy(dx: 0, dy: bounds.height * 0.21).offsetBy(dx: 0, dy: bounds.height * 0.05)
+    }
+
+    // Scrolling or targeting the transient swipe button through XCTest's
+    // element tap can dismiss it. Only tap a settled action on the chosen row.
+    @MainActor
+    private func tapRevealedReply(_ reply: XCUIElement, over row: CGRect, in app: XCUIApplication) -> Bool {
+        let screen = app.frame
+        let band = interactionBand(screen)
+        let deadline = Date().addingTimeInterval(10)
+        var previous: CGRect?
+        while Date() < deadline && app.state == .runningForeground {
+            if reply.exists && reply.isEnabled && reply.isHittable {
+                let frame = reply.frame
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                if previous == frame && !frame.isEmpty && band.contains(frame) &&
+                    row.contains(center) && center.x > row.midX {
+                    app.coordinate(withNormalizedOffset: CGVector(
+                        dx: (center.x - screen.minX) / screen.width,
+                        dy: (center.y - screen.minY) / screen.height
+                    )).tap()
+                    return true
+                }
+                previous = frame
+            } else {
+                previous = nil
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        return false
+    }
+
     // A watchOS List can snap straight from one row to the next.
     // Check a stable, usable part of the row before scrolling further.
     @MainActor
     private func interactionFrame(_ element: XCUIElement, in app: XCUIApplication, swipe: Bool = false) -> CGRect? {
         let bounds = app.frame
-        let target = bounds.insetBy(dx: 0, dy: bounds.height * 0.21).offsetBy(dx: 0, dy: bounds.height * 0.05)
+        let target = interactionBand(bounds)
         var previous: CGRect?
         var drags = 0
         var lastDown: Bool?
@@ -140,8 +177,13 @@ final class WatchReplyUITests: XCTestCase {
             let frame = element.exists ? element.frame : nil
             if let frame, !frame.isEmpty {
                 let visible = frame.intersection(target)
-                let centered = target.contains(CGPoint(x: frame.midX, y: frame.midY))
-                let canSwipe = visible.width >= bounds.width * 0.5 && visible.height >= 20
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                let centered = target.contains(center)
+                // The 56-point Reply action is centered on the whole row,
+                // even when only a strip of that row is currently visible.
+                let actionHeight: CGFloat = 56
+                let canSwipe = visible.width >= bounds.width * 0.5 && visible.height >= actionHeight &&
+                    target.insetBy(dx: 0, dy: actionHeight / 2).contains(center)
                 if swipe ? canSwipe : (centered || bounds.contains(frame)) {
                     guard let last = previous, abs(last.minY - frame.minY) < 1, abs(last.maxY - frame.maxY) < 1 else {
                         previous = frame
@@ -160,7 +202,7 @@ final class WatchReplyUITests: XCTestCase {
             guard drags < 12 else { return nil }
             drags += 1
             previous = nil
-            let down = frame.map { !$0.isEmpty && $0.midY < target.minY } ?? false
+            let down = frame.map { !$0.isEmpty && $0.midY < (swipe ? target.midY : target.minY) } ?? false
             if let lastDown, down != lastDown { distance = max(0.12, distance * 0.5) }
             lastDown = down
             if swipe {
