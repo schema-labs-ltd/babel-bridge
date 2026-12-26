@@ -1,4 +1,4 @@
-import { setupVoiceNotes } from './voice-notes.js';
+import { setupVoiceNotes } from './voice-notes.js?v=20261226-voice';
 import { setupMessageTones } from './message-tones.js';
 import { setupTopics } from './topics.js?v=20261220-quote';
 import { setupChatGptSignIn } from './chatgpt-signin.js';
@@ -7,7 +7,7 @@ import { setupChatGptSignIn } from './chatgpt-signin.js';
 import { ConversationSettingsClient } from './conversation-settings.js';
 import { resolveAppearanceTheme } from './app-state.js?v=20261220-inbox';
 import { workspaceStateMethods } from './app/workspace-state.js';
-import { composerAssistMethods } from './app/composer-assist.js?v=20261220-composer';
+import { composerAssistMethods } from './app/composer-assist.js?v=20261226-voice';
 import { inboxMethods } from './app/inbox.js?v=20261221-avatars';
 import { commandPaletteMethods } from './app/command-palette.js?v=20261226-keys';
 import { workspacePanelMethods } from './app/workspace-panel.js?v=20261220-batch';

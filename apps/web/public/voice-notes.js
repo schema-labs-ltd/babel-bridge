@@ -1,3 +1,6 @@
+import { setupVoiceRecorder } from './voice-recorder.js?v=20261226-voice';
+export { voicePayload } from './voice-recorder.js?v=20261226-voice';
+
 // Translation previews stay separate from the send action. Prepared IDs survive HTTP retries.
 export const VOICE_OPTIONS = [
   ['auto', 'Automatic · match pitch'],
@@ -5,18 +8,9 @@ export const VOICE_OPTIONS = [
   ['feminine', 'Feminine'],
   ['neutral', 'Neutral'],
 ];
-export function voicePayload(contactId, mediaData, reply) {
-  return {
-    contactId,
-    mediaData,
-    replyTo: reply?.messageId || null,
-    replyToSender: reply?.senderJid || null,
-    replyToText: reply?.text || null,
-  };
-}
 export function setupVoiceNotes(app) {
   const demoPreferences = new Map();
-  const api = async (path, body, method = 'POST') => {
+  const api = async (path, body, method = 'POST', options = {}) => {
     if (app.demoMode) {
       if (path.startsWith('/api/voice/settings/')) {
         if (body) demoPreferences.set(path, body);
@@ -27,6 +21,7 @@ export function setupVoiceNotes(app) {
       );
     }
     const response = await app.apiFetch(path, {
+      ...options,
       method,
       headers: { 'Content-Type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -182,202 +177,7 @@ export function setupVoiceNotes(app) {
         ),
       );
   }
-  const dialog = el('dialog', null, 'voice-dialog');
-  dialog.setAttribute('aria-label', 'Voice note');
-  document.body.append(dialog);
-  let recorder,
-    stream,
-    timer,
-    chunks = [],
-    busy = false;
-  const cleanRecording = () => {
-    clearInterval(timer);
-    if (recorder?.state === 'recording') {
-      recorder.onstop = null;
-      recorder.stop();
-    }
-    stream?.getTracks().forEach((track) => track.stop());
-    stream = null;
-    recorder = null;
-  };
-  dialog.addEventListener('cancel', (event) => {
-    if (busy) event.preventDefault();
-  });
-  dialog.addEventListener('close', () => {
-    cleanRecording();
-    dialog.querySelectorAll('audio').forEach((player) => player.pause());
-  });
-  const recordButton = button('Record voice note', async () => {
-    if (!app.currentContactId) return;
-    const contactId = app.currentContactId;
-    const reply = app.replyingTo ? { ...app.replyingTo } : null;
-    let settings;
-    try {
-      settings = await app.conversationSettingsClient.load(contactId);
-    } catch (error) {
-      alert(error.message);
-      return;
-    }
-    if (settings.replyOnly && (!reply || reply.isFromMe !== false)) {
-      alert(
-        'Reply only · Choose an incoming message and tap Reply before recording.',
-      );
-      return;
-    }
-    dialog.replaceChildren(el('h3', 'Voice note'));
-    if (settings.translationEnabled) {
-      const prefs = el('div');
-      dialog.append(prefs);
-      await preference(prefs, 'outgoing');
-    }
-    const status = el(
-      'p',
-      settings.translationEnabled
-        ? 'Record up to three minutes. Listen to the translation before sending.'
-        : 'Translation is off. Record up to three minutes and review your original recording before sending.',
-    );
-    status.setAttribute('role', 'status');
-    const content = el('div', null, 'voice-preview');
-    const controls = el('div', null, 'voice-actions');
-    const close = button('Close', () => dialog.close());
-    const record = button('Start recording', async () => {
-      if (recorder?.state === 'recording') {
-        recorder.stop();
-        return;
-      }
-      try {
-        if (
-          !navigator.mediaDevices?.getUserMedia ||
-          typeof MediaRecorder === 'undefined'
-        )
-          throw new Error(
-            'Recording requires HTTPS or localhost and a browser with microphone support.',
-          );
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!dialog.open) {
-          cleanRecording();
-          return;
-        }
-        const mimeType = [
-          'audio/webm;codecs=opus',
-          'audio/mp4',
-          'audio/ogg;codecs=opus',
-        ].find((type) => MediaRecorder.isTypeSupported(type));
-        recorder = new MediaRecorder(
-          stream,
-          mimeType ? { mimeType } : undefined,
-        );
-        chunks = [];
-        recorder.ondataavailable = (event) => {
-          if (event.data.size) chunks.push(event.data);
-        };
-        recorder.onerror = () => {
-          cleanRecording();
-          record.textContent = 'Start recording';
-          status.textContent = 'Recording failed. Please try again.';
-        };
-        recorder.onstop = async () => {
-          clearInterval(timer);
-          stream?.getTracks().forEach((track) => track.stop());
-          busy = true;
-          record.disabled = close.disabled = true;
-          status.textContent = 'Preparing voice note…';
-          try {
-            const blob = new Blob(chunks, { type: recorder.mimeType });
-            if (blob.size > 16 * 1024 * 1024)
-              throw new Error(
-                'Recording is too large. Please use a shorter note.',
-              );
-            const encoded = await new Promise((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onload = () =>
-                resolve(String(reader.result).split(',')[1]);
-              reader.onerror = reject;
-              reader.readAsDataURL(blob);
-            });
-            const note = await api(
-              '/api/voice/prepare',
-              voicePayload(contactId, encoded, reply),
-            );
-            preview(content, note);
-            record.hidden = true;
-            status.textContent =
-              'Listen to the recording, then send when ready.';
-            const send = button(
-              note.isTranslated === false
-                ? 'Send voice note'
-                : 'Send translated voice note',
-              async () => {
-                busy = true;
-                send.disabled = close.disabled = true;
-                again.disabled = true;
-                status.textContent = 'Sending…';
-                try {
-                  const result = await api('/api/voice/send', {
-                    preparationId: note.id,
-                  });
-                  status.textContent = result.warning || 'Voice note sent';
-                  if (
-                    app.currentContactId === contactId &&
-                    app.replyingTo?.messageId === reply?.messageId
-                  )
-                    app.clearReply();
-                  send.remove();
-                  again.remove();
-                  await app.loadContacts();
-                  if (app.currentContactId === contactId)
-                    await app.loadMessages(contactId);
-                } catch (error) {
-                  status.textContent = error.message;
-                  send.textContent = 'Check send result';
-                  send.disabled = false;
-                } finally {
-                  busy = false;
-                  close.disabled = false;
-                }
-              },
-            );
-            const again = button('Record again', () => {
-              content.replaceChildren();
-              send.remove();
-              again.remove();
-              record.hidden = false;
-              record.textContent = 'Start recording';
-              status.textContent = 'Ready to record';
-            });
-            controls.prepend(send, again);
-          } catch (error) {
-            status.textContent = error.message;
-            record.textContent = 'Record again';
-          } finally {
-            busy = false;
-            record.disabled = close.disabled = false;
-          }
-        };
-        recorder.start();
-        record.textContent = 'Stop and review';
-        let seconds = 0;
-        status.textContent = 'Recording · 0s / 180s';
-        timer = setInterval(() => {
-          seconds++;
-          status.textContent = `Recording · ${seconds}s / 180s`;
-          if (seconds >= 180 && recorder?.state === 'recording')
-            recorder.stop();
-        }, 1000);
-      } catch (error) {
-        status.textContent = error.message;
-        cleanRecording();
-      }
-    });
-    controls.append(record, close);
-    dialog.append(status, content, controls);
-    dialog.showModal();
-  });
-  recordButton.id = 'voice-record-button';
-  recordButton.title = 'Record a voice note';
-  recordButton.textContent = '🎙';
-  recordButton.setAttribute('aria-label', 'Record voice note');
-  document.getElementById('message-input')?.before(recordButton);
+  setupVoiceRecorder(app, { el, button, api, preference, preview });
 
   window.addEventListener('voice-preference-saved', (event) => {
     if (event.detail !== app.currentContactId) return;
