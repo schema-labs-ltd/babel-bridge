@@ -45,8 +45,20 @@ const files = new Map([
   ["/", Buffer.from("index")],
   ["/index.html", Buffer.from("index")],
   ["/app.js", Buffer.from("app")],
+  ["/app/events.js", Buffer.from("events")],
+  ["/lib/helper.mjs", Buffer.from("helper")],
+  ["/styles.css", Buffer.from("sheet")],
   ["/sounds/alert.wav", Buffer.from([0, 255, 42])],
 ]);
+
+const types: Record<string, string> = {
+  "/": "text/html; charset=utf-8",
+  "/index.html": "text/html",
+  "/app.js": 'text/javascript; example="one,two"',
+  "/app/events.js": "Application/JavaScript; charset=UTF-8",
+  "/lib/helper.mjs": "application/x-javascript",
+  "/styles.css": "Text/Css ; charset=utf-8",
+};
 
 function simulate(overrides: Record<string, () => Response> = {}, elapsed = 1) {
   const calls: string[] = [];
@@ -64,7 +76,12 @@ function simulate(overrides: Record<string, () => Response> = {}, elapsed = 1) {
     calls.push(pathname);
     if (overrides[pathname]) return overrides[pathname]();
     if (pathname === "/api/status") return new Response(null, { status: 401 });
-    if (files.has(pathname)) return new Response(files.get(pathname));
+    if (files.has(pathname)) {
+      const type = types[pathname];
+      return new Response(files.get(pathname), {
+        headers: type ? { "Content-Type": type } : {},
+      });
+    }
     return Response.json(documents[pathname as keyof typeof documents]);
   }
   return { result: checkProduction({ origin, files, request, now }), calls };
@@ -116,7 +133,7 @@ test("reads nested assets from the checkout and rejects links and private routes
 
 test("only makes the expected GETs with no credentials or redirects", async () => {
   const { result, calls } = simulate({}, 1999);
-  assert.match(await result, /Health 1999 ms.*3 files/);
+  assert.match(await result, /Health 1999 ms.*6 files/);
   assert.deepEqual(calls, [
     "/api/health",
     "/api/status",
@@ -232,5 +249,34 @@ test("detects stale, missing, truncated and oversized static responses including
       simulate({ [name]: () => new Response(Buffer.alloc(20000)) }).result,
       /size/,
     );
+  }
+});
+
+test("matching bytes cannot hide an unusable page, module or stylesheet type", async () => {
+  for (const [path, expected, wrong] of [
+    ["/", "text/html", "text/plain"],
+    ["/index.html", "text/html", "text/html-extra"],
+    ["/app.js", "JavaScript", "text/javascript-broken"],
+    ["/app/events.js", "JavaScript", "text/html; private=secret"],
+    [
+      "/app/events.js",
+      "JavaScript",
+      "text/javascript; charset=utf-8, text/plain",
+    ],
+    ["/lib/helper.mjs", "JavaScript", "application/octet-stream"],
+    ["/styles.css", "text/css", "text/html"],
+  ]) {
+    for (const type of [wrong, null]) {
+      const { result } = simulate({
+        [path]: () =>
+          new Response(files.get(path), {
+            headers: type ? { "Content-Type": type } : {},
+          }),
+      });
+      // Never repeat arbitrary response header values in a report.
+      await assert.rejects(result, {
+        message: path + " expected a " + expected + " Content-Type",
+      });
+    }
   }
 });

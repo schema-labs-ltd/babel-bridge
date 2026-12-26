@@ -59,6 +59,30 @@ export function publicFiles(directory) {
   return files;
 }
 
+// Match the MIME essence, ignoring parameters like charset. A proxy can
+// change the type without changing a byte of the script or stylesheet.
+// https://mimesniff.spec.whatwg.org/#javascript-mime-type
+const javascript =
+  /^(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|text\/(?:javascript1\.[0-5]|jscript|livescript))$/;
+
+function checkAssetType(path, headers) {
+  let expected;
+  if (path === "/" || /\.html$/i.test(path)) expected = "text/html";
+  else if (/\.css$/i.test(path)) expected = "text/css";
+  else if (/\.m?js$/i.test(path)) expected = "JavaScript";
+  else return;
+  const value = headers.get("content-type") ?? "";
+  const type = value.split(";", 1)[0].trim().toLowerCase();
+  // Fetch joins duplicate headers with a comma. Browsers can disagree
+  // about the effective type. Ignore commas inside quoted parameters.
+  const combined = value.replace(/"(?:[^"\\]|\\.)*"/g, "").includes(",");
+  requireCheck(
+    !combined &&
+      (expected === "JavaScript" ? javascript.test(type) : type === expected),
+    path + " expected a " + expected + " Content-Type",
+  );
+}
+
 async function get(
   request,
   origin,
@@ -104,6 +128,7 @@ async function get(
         bytes.equals(body),
         path + " differs from the checked-out commit",
       );
+      checkAssetType(path, response.headers);
       return;
     }
     requireCheck(
