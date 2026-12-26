@@ -163,26 +163,25 @@ final class ConversationTranslationUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         if UIDevice.current.userInterfaceIdiom == .phone {
             XCUIDevice.shared.orientation = .landscapeLeft
+            player.waitUntilStill()
             XCTAssertGreaterThan(app.frame.width, app.frame.height)
         }
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Video full screen"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        // The 60-second fixture plays once. AVKit hides controls in less
-        // time than a busy simulator can take to deliver a tap. Let the
-        // clip finish before looking up Close. At the end some versions
-        // show Play or Replay automatically and others hide all controls.
-        let idle = player.buttons.matching(NSPredicate(format: "label IN %@", ["Play", "Replay"])).firstMatch
-        _ = idle.waitForExistence(timeout: 70)
+        // A tap on the final, frozen frame can leave AVKit's controls hidden.
+        // Use Close during playback. Rotation and the screenshot can outlast
+        // the first overlay, so reveal it away from the transport buttons if
+        // needed. Only tap a measured, hittable Close, and only tap it once.
         let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close", "Exit Full Screen"])).firstMatch
         if !done.exists || !done.isHittable {
-            player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+            player.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.32)).tap()
+            guard done.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+                return XCTFail("Missing the full-screen close control\n\(app.debugDescription)")
+            }
         }
-        guard done.wait(for: \.isHittable, toEqual: true, timeout: 10) else {
-            return XCTFail("Missing the full-screen close control\n\(app.debugDescription)")
-        }
-        done.tap()
+        app.center(of: done).tap()
         XCTAssertTrue(player.waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(caption.wait(for: \.isHittable, toEqual: true, timeout: 5),
                       "Closing the player must return to the same message\n\(app.debugDescription)")
