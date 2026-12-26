@@ -158,7 +158,7 @@ async fn push_stream_delivers_filtered_incoming_messages_until_revoked() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn idle_push_stream_heartbeats_and_ends_when_the_token_expires_or_is_revoked() {
     let fixture = FeedFixture::new();
     let state = fixture.state.clone();
@@ -175,8 +175,7 @@ async fn idle_push_stream_heartbeats_and_ends_when_the_token_expires_or_is_revok
     stream.expect_closed().await;
 
     // A token that expires while the stream is open also ends delivery.
-    let expires_at = chrono::Utc::now().timestamp() + 2;
-    feed_oauth_token(&state, "soon-expired", "whatsapp.read", expires_at);
+    feed_oauth_token(&state, "soon-expired", "whatsapp.read", i64::MAX);
     let mut expiring = open_stream(
         &state,
         "soon-expired",
@@ -185,13 +184,23 @@ async fn idle_push_stream_heartbeats_and_ends_when_the_token_expires_or_is_revok
     )
     .await;
     expiring.expect("notifications/events/active").await;
-    loop {
-        let message = expiring.next().await.expect("stream ended early");
-        if message["method"] == "notifications/events/terminated" {
-            break;
-        }
-        assert_eq!(message["method"], "notifications/events/heartbeat");
-    }
+    // SQLite validation uses wall time, independent of Tokio's heartbeat timer.
+    // Expire only this fixture's grant after the subscription is active. Even
+    // a long scheduling pause before open_stream cannot turn this into a 401.
+    let db = rusqlite::Connection::open_with_flags(
+        fixture.dir.join("messages.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )
+    .unwrap();
+    let expired = db
+        .execute(
+            "UPDATE oauth_access_tokens SET expires_at = 0 WHERE client_id = ?1",
+            ["soon-expired"],
+        )
+        .unwrap();
+    assert_eq!(expired, 1);
+    let terminated = expiring.expect("notifications/events/terminated").await;
+    assert_eq!(terminated["error"]["message"], "Forbidden");
     expiring.expect_closed().await;
 }
 
