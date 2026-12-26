@@ -156,8 +156,12 @@
           <h2>Review your message</h2>
         </div>
         <p class="muted">Nothing is sent until you confirm.</p>
-        <small>TO</small><strong id="confirm-recipient"></strong
-        ><small>MESSAGE TO SEND</small>
+        <small>TO</small><strong id="confirm-recipient"></strong>
+        <div id="confirm-reply" hidden>
+          <small id="confirm-reply-label"></small>
+          <blockquote id="confirm-quote" class="quoted" dir="auto"></blockquote>
+        </div>
+        <small>MESSAGE TO SEND</small>
         <p id="confirm-text" class="final-text"></p>
         <details id="confirm-original">
           <summary>Original message</summary>

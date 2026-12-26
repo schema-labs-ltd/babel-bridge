@@ -2,11 +2,22 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps";
-import { $, app, call, clearError, error, extensions, state } from "./state";
+import {
+  $,
+  app,
+  call,
+  clearError,
+  dateLabel,
+  error,
+  extensions,
+  state,
+  time,
+} from "./state";
 import {
   controls,
   drawMessages,
   invalidatePreparation,
+  quoteText,
   rememberDraft,
 } from "./chats";
 import { loadMessages, selectChat } from "./views";
@@ -59,9 +70,22 @@ export async function prepare() {
   const contact = state.selected;
   const text = $<HTMLTextAreaElement>("draft").value.trim();
   if (!text) return;
+  const reply = state.reply;
+  if (reply && (!reply.id?.trim() || reply.contactId !== contact.id)) {
+    error("Choose a message in this conversation before preparing a reply.");
+    return;
+  }
   const generation = state.chatGeneration;
   const revision = state.draftRevision;
   const action = ++state.actionGeneration;
+  const current = () =>
+    generation === state.chatGeneration &&
+    revision === state.draftRevision &&
+    action === state.actionGeneration &&
+    state.send &&
+    contact.id === state.selected?.id &&
+    reply === state.reply;
+  state.preparing = action;
   state.busy = true;
   clearError();
   controls();
@@ -70,14 +94,13 @@ export async function prepare() {
       contact_id: contact.id,
       text,
       translation_mode: "auto",
-      ...(state.reply ? { reply_to_message_id: state.reply.id } : {}),
+      ...(reply ? { reply_to_message_id: reply.id } : {}),
     });
-    if (
-      generation !== state.chatGeneration ||
-      revision !== state.draftRevision ||
-      contact.id !== state.selected?.id
-    )
-      return;
+    if (!current()) return;
+    if ((result.replyToMessageId ?? null) !== (reply?.id ?? null))
+      throw Error(
+        "The prepared reply did not match your selection. Nothing was sent.",
+      );
     if (
       !result.preparationToken ||
       !result.finalText ||
@@ -90,6 +113,11 @@ export async function prepare() {
     state.idempotencyKey = crypto.randomUUID();
     $("confirm-recipient").textContent =
       `${result.recipient.name || result.recipient.phone || contact.id} · ${result.recipient.phone || contact.id}`;
+    $("confirm-reply").hidden = !reply;
+    $("confirm-reply-label").textContent = reply
+      ? `Replying to · ${dateLabel(reply.timestamp)} · ${time(reply.timestamp)}`
+      : "";
+    $("confirm-quote").textContent = reply ? quoteText(reply) : "";
     $("confirm-text").textContent = result.finalText;
     $("confirm-original-text").textContent = result.originalText ?? text;
     $("confirm-original").hidden = !result.translated;
@@ -100,8 +128,9 @@ export async function prepare() {
     $<HTMLButtonElement>("confirm-send").disabled = false;
     $<HTMLDialogElement>("confirmation").showModal();
   } catch (reason) {
-    if (generation === state.chatGeneration) error(reason);
+    if (current()) error(reason);
   } finally {
+    if (state.preparing === action) state.preparing = null;
     if (
       action === state.actionGeneration &&
       contact.id === state.selected?.id
@@ -122,9 +151,13 @@ export async function send() {
     $("send-error").hidden = false;
     return;
   }
-  if (prepared.recipient?.id !== state.selected?.id) {
+  if (
+    !state.selected ||
+    prepared.recipient?.id !== state.selected.id ||
+    (prepared.replyToMessageId ?? null) !== (state.reply?.id ?? null)
+  ) {
     invalidatePreparation();
-    error("The selected conversation changed. Please review a new message.");
+    error("The conversation or reply changed. Please review a new message.");
     return;
   }
   state.sending = true;
@@ -145,6 +178,8 @@ export async function send() {
     state.reply = null;
     state.prepared = null;
     state.idempotencyKey = "";
+    $("confirm-quote").textContent = "";
+    $("confirm-reply").hidden = true;
     $<HTMLDialogElement>("confirmation").close();
     await loadMessages();
   } catch (reason) {
