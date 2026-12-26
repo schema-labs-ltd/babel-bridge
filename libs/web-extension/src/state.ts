@@ -87,6 +87,8 @@ export const state = {
   draftRevision: 0,
   send: false,
   loadingList: false,
+  hasContactPage: false,
+  searchTimer: undefined as number | undefined,
   loadingChat: false,
   busy: false,
   preparing: null as number | null,

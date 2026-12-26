@@ -258,16 +258,18 @@
         const count = (heldCounts.get(name) || 0) + 1;
         heldCounts.set(name, count);
         const enabled =
-          name === "prepare_message"
-            ? options.holdPrepare && count === 1
-            : name === "read_unified_messages"
-              ? (options.holdFeed && count === 1) ||
-                (options.holdOlder && args.before_message_id)
-              : name === "open_chat"
-                ? options.holdSource
-                : name === "read_messages"
-                  ? options.holdChat
-                  : false;
+          name === "list_contacts"
+            ? options.holdList && count === 1
+            : name === "prepare_message"
+              ? options.holdPrepare && count === 1
+              : name === "read_unified_messages"
+                ? (options.holdFeed && count === 1) ||
+                  (options.holdOlder && args.before_message_id)
+                : name === "open_chat"
+                  ? options.holdSource
+                  : name === "read_messages"
+                    ? options.holdChat
+                    : false;
         if (!enabled) return;
         return new Promise((resolve, reject) =>
           window.pending.push({ name, args, resolve, reject }),
