@@ -75,12 +75,20 @@ final class SavedSearchModel: Identifiable {
 
     func close() {
         session.savedSearchObservers[id] = nil
-        edit("")
+        query = ""
+        resetResults()
     }
 
     func edit(_ text: String) {
-        stop()
+        // The field can write its current value again when Search dismisses
+        // the keyboard. Only a real edit should retire the submitted search.
+        guard text != query else { return }
         query = text
+        resetResults()
+    }
+
+    func resetResults() {
+        stop()
         phrase = ""
         matches = []
         cursor = nil
@@ -106,7 +114,7 @@ final class SavedSearchModel: Identifiable {
 
     @discardableResult
     func submit() -> Task<Void, Never>? {
-        edit(query)
+        resetResults()
         do { phrase = try SavedMessageReader.phrase(query) }
         catch { failure = .invalidPhrase; return nil }
         return read()
@@ -193,7 +201,8 @@ final class SavedSearchModel: Identifiable {
                 switch reason {
                 case .messageChanged: markChanged()
                 case .signInRequired:
-                    edit("")
+                    query = ""
+                    resetResults()
                     failure = reason
                 default: failure = reason
                 }
@@ -237,7 +246,7 @@ final class SavedSearchModel: Identifiable {
     }
 
     private func markChanged() {
-        edit(query)
+        resetResults()
         changed = true
     }
 }

@@ -95,6 +95,42 @@ final class SavedSearchModelTests: XCTestCase {
         XCTAssertTrue(session.messages.isEmpty)
     }
 
+    func testEndingTextEntryDoesNotCancelTheSubmittedSearchOrClearItsResults() async throws {
+        let (_, reader, model) = try setupSearch()
+        let request = model.submit()
+        model.edit("  pine  ")
+        XCTAssertTrue(model.loading)
+        await request?.value
+        model.edit("  pine  ")
+        XCTAssertEqual(model.phrase, "pine")
+        XCTAssertEqual(model.matches.map(\.messageId), ["target"])
+        await model.preview(hit())?.value
+        model.edit("  pine  ")
+        XCTAssertTrue(model.mayOpen(hit()))
+        XCTAssertEqual(reader.searches, ["pine"])
+        model.edit("pine forest")
+        XCTAssertTrue(model.matches.isEmpty)
+        XCTAssertNil(model.window)
+        XCTAssertNil(model.selected)
+    }
+
+    func testCancelAndResubmitCanResetTheSameQuery() async throws {
+        let (_, reader, model) = try setupSearch()
+        let request = model.submit()
+        model.resetResults()
+        await request?.value
+        XCTAssertFalse(model.loading)
+        XCTAssertTrue(model.matches.isEmpty)
+        XCTAssertTrue(model.phrase.isEmpty)
+        XCTAssertEqual(model.query, "  pine  ")
+        reader.pages = [.success(.init(matches: [hit()], nextCursor: nil))]
+        await model.submit()?.value
+        XCTAssertEqual(model.matches.map(\.messageId), ["target"])
+        reader.pages = [.success(.init(matches: [hit("new")], nextCursor: nil))]
+        await model.submit()?.value
+        XCTAssertEqual(model.matches.map(\.messageId), ["new"])
+    }
+
     func testEmptyPageAndFailureKeepOpaqueBoundaryUntilRetrySucceeds() async throws {
         let (_, reader, model) = try setupSearch()
         let cursor = SavedMessageCursor(timestamp: 500, messageId: nil, boundary: "opaque")

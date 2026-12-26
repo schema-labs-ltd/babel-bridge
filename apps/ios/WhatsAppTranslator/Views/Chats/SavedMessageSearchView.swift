@@ -180,7 +180,7 @@ struct SavedMessageSearchView: View {
             Button("Cancel") {
                 if model.selected != nil { model.back() }
                 else if model.cursor != nil { model.stop() }
-                else { model.edit(model.query) }
+                else { model.resetResults() }
             }
             .buttonStyle(.borderless)
         }
