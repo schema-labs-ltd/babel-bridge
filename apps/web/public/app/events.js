@@ -1,7 +1,7 @@
 // Core DOM event bindings for the inbox, composer, attachments and message list.
 
 import { ignoreShortcut } from './keyboard.js';
-import { bindSavedSearch } from './saved-search.js?v=20261226-keys';
+import { bindSavedSearch } from './saved-search.js?v=20261226-match';
 import { observeComposer } from './composer-layout.js?v=20261220-composer';
 import { changePreview } from './conversation-scroll.js?v=20261220-history';
 
