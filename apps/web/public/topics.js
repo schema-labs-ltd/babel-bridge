@@ -1,4 +1,8 @@
-import { mergeMessageUpdate } from './send-recovery.js';
+import { mergeMessageUpdate } from './send-recovery.js?v=20261226-quote';
+import {
+  checkReply,
+  keepCached,
+} from './app/message-version.js?v=20261226-quote';
 
 export function topicsForChat(catalog, contactId) {
   return (catalog.topics || []).filter(
@@ -156,11 +160,7 @@ export function setupTopics(app) {
       const cached = app.messages.get(topic.contactId) || [];
       const messages = page.messages.filter((message) => {
         const latest = cached.find((item) => item.id === message.id);
-        return (
-          !latest ||
-          (latest.content?.edited_at_ms || 0) <=
-            (message.content?.edited_at_ms || 0)
-        );
+        return !keepCached(latest, message);
       });
       let next = older ? state.messages : [];
       for (const message of messages) next = mergeMessageUpdate(next, message);
@@ -169,6 +169,11 @@ export function setupTopics(app) {
       let all = cached;
       for (const message of messages) all = mergeMessageUpdate(all, message);
       app.messages.set(topic.contactId, all);
+      if (app.replySource)
+        checkReply(
+          app,
+          all.find((row) => row.id === app.replySource.id),
+        );
       app.refreshCurrentConversationView();
     } catch {
       if (quote) return 'retry';
@@ -199,10 +204,7 @@ export function setupTopics(app) {
       (item) => item.id === message.id && item.contactId === message.contactId,
     );
     if (!existing) return;
-    if (
-      (message.content?.edited_at_ms || 0) >
-      (existing.content?.edited_at_ms || 0)
-    ) {
+    if (keepCached(message, existing)) {
       state.messages = state.messages.filter((item) => item.id !== message.id);
       pageGeneration += 1;
       loading = false;

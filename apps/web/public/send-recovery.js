@@ -1,3 +1,5 @@
+import { keepCached } from './app/message-version.js?v=20261226-quote';
+
 export function isSendRequest(path, method = 'GET') {
   return (
     method === 'POST' &&
@@ -88,11 +90,7 @@ export function mergeMessageUpdate(messages, message) {
     (existing) =>
       existing.id === message.id && existing.contactId === message.contactId,
   );
-  if (
-    (previous?.content?.edited_at_ms || 0) >
-    (message.content?.edited_at_ms || 0)
-  )
-    message = previous;
+  if (keepCached(previous, message)) message = previous;
   return [
     ...messages.filter((existing) => existing.id !== message.id),
     message,

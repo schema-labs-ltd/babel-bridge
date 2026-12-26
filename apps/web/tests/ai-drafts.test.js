@@ -410,3 +410,30 @@ test('older browsers without a segmenter never cut a quote between UTF-16 surrog
   app.setReplyTo(incoming);
   assert.equal(app.replyingTo.text, prefix + '...');
 });
+
+test('retiring a photo quote cancels AI compose and clears its text and image', async (t) => {
+  const { app, calls, message, input, element } = fixture(t);
+  app.conversationSettingsClient = { get: () => ({ replyOnly: false }) };
+  app.replyOnlyBlocked = composerAssistMethods.replyOnlyBlocked;
+  app.setReplyTo({
+    ...message('a'),
+    content: { type: 'image', caption: 'old', mediaData: 'test' },
+  });
+  const pending = app.sendWithAI();
+  app.invalidateReply('Message unavailable');
+  assert.equal(calls[0].options.signal.aborted, true);
+  calls[0].success('stale response');
+  await pending;
+  assert.equal(app.replyingTo, null);
+  assert.equal(app.replySource, null);
+  assert.equal(input.disabled, false);
+  assert.equal(input.value, 'initial');
+  assert.equal(element('send-button').disabled, true);
+  assert.equal(element('voice-record-button').disabled, true);
+  assert.equal(element('attach-button').disabled, true);
+  await app.sendWithAI();
+  await app.sendMessage();
+  assert.equal(calls.length, 1);
+  app.clearReply();
+  assert.equal(element('send-button').disabled, false);
+});
