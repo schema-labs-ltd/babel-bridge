@@ -162,7 +162,7 @@ final class SavedSearchModel: Identifiable {
         guard active else { close(); return nil }
         let key = generation
         let target = selected
-        let query = phrase
+        let submittedPhrase = phrase
         let before = cursor
         loading = true
         let task = Task { [weak self, source] in
@@ -170,7 +170,7 @@ final class SavedSearchModel: Identifiable {
                 let reader = try await source()
                 guard self?.accepts(key) == true else { return }
                 if let target {
-                    let response = try await reader.context(for: target, query: query)
+                    let response = try await reader.context(for: target, query: submittedPhrase)
                     guard let self, accepts(key) else { return }
                     if !visible(target) || response.messages.contains(where: { edits.contains($0.messageId) }) {
                         markChanged()
@@ -183,7 +183,7 @@ final class SavedSearchModel: Identifiable {
                         earlierIncomplete: response.earlierIncomplete, laterIncomplete: response.laterIncomplete
                     )
                 } else {
-                    let response = try await reader.search(query, before: before)
+                    let response = try await reader.search(submittedPhrase, before: before)
                     guard let self, accepts(key) else { return }
                     let seen = Set(matches.map(\.messageId))
                     if response.matches.contains(where: { edits.contains($0.messageId) || seen.contains($0.messageId) }) {
@@ -201,7 +201,7 @@ final class SavedSearchModel: Identifiable {
                 switch reason {
                 case .messageChanged: markChanged()
                 case .signInRequired:
-                    query = ""
+                    self.query = ""
                     resetResults()
                     failure = reason
                 default: failure = reason
