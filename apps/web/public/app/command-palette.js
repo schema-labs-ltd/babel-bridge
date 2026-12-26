@@ -227,7 +227,8 @@ export const commandPaletteMethods = {
     const input = document.getElementById('command-palette-input');
     if (!container || !input) return;
 
-    input.value = this.commandPaletteQuery;
+    if (input.value !== this.commandPaletteQuery)
+      input.value = this.commandPaletteQuery;
     this.commandPaletteItems = this.getCommandPaletteItems(
       this.commandPaletteQuery,
     );
@@ -288,6 +289,8 @@ export const commandPaletteMethods = {
     const input = document.getElementById('command-palette-input');
     if (!palette || !input) return;
 
+    if (!this.commandPaletteOpen)
+      this.commandPaletteTrigger = document.activeElement;
     this.commandPaletteOpen = true;
     this.commandPaletteQuery = initialQuery;
     this.commandPaletteSelectionIndex = 0;
@@ -297,26 +300,62 @@ export const commandPaletteMethods = {
     input.select();
   },
 
-  closeCommandPalette() {
+  closeCommandPalette({ restoreFocus = false } = {}) {
+    const trigger = this.commandPaletteTrigger;
+    this.commandPaletteTrigger = null;
     this.commandPaletteOpen = false;
     this.commandPaletteQuery = '';
     this.commandPaletteSelectionIndex = 0;
     this.commandPaletteItems = [];
     document.getElementById('command-palette')?.classList.add('hidden');
+    if (restoreFocus && trigger?.isConnected)
+      trigger.focus({ preventScroll: true });
   },
 
-  moveCommandPaletteSelection(direction = 1) {
-    if (!this.commandPaletteOpen || this.commandPaletteItems.length === 0)
-      return;
-    const maxIndex = this.commandPaletteItems.length - 1;
-    this.commandPaletteSelectionIndex =
-      this.commandPaletteSelectionIndex + direction;
-    if (this.commandPaletteSelectionIndex < 0) {
-      this.commandPaletteSelectionIndex = maxIndex;
-    } else if (this.commandPaletteSelectionIndex > maxIndex) {
-      this.commandPaletteSelectionIndex = 0;
+  highlightCommand(index) {
+    if (!this.commandPaletteItems[index]) return;
+    this.commandPaletteSelectionIndex = index;
+    const results = document.getElementById('command-palette-results');
+    const button = results.querySelector(`[data-command-index="${index}"]`);
+    results.querySelector('.active')?.classList.remove('active');
+    button.classList.add('active');
+    button.scrollIntoView({ block: 'nearest' });
+  },
+
+  handleCommandPaletteKey(event) {
+    const input = document.getElementById('command-palette-input');
+    const buttons = [
+      ...document.querySelectorAll(
+        '#command-palette-results [data-command-index]',
+      ),
+    ];
+    const key = event.key;
+    if (key === 'Tab') {
+      event.preventDefault();
+      const controls = [input, ...buttons];
+      const step = event.shiftKey ? -1 : 1;
+      const next =
+        (controls.indexOf(event.target) + step + controls.length) %
+        controls.length;
+      controls[next].focus();
+    } else if (key === 'ArrowDown' || key === 'ArrowUp') {
+      event.preventDefault();
+      if (!buttons.length) return;
+      const step = key === 'ArrowDown' ? 1 : -1;
+      const next =
+        (this.commandPaletteSelectionIndex + step + buttons.length) %
+        buttons.length;
+      // Keep the search field editable, or move with the already focused button.
+      if (event.target === input) this.highlightCommand(next);
+      else buttons[next].focus();
+    } else if (key === 'Enter' && event.target === input) {
+      // Result buttons use their native Enter and Space click behaviour.
+      event.preventDefault();
+      if (!event.repeat) this.activateCommandPaletteSelection();
+    } else if (key === 'Escape') {
+      event.preventDefault();
+      this.closeCommandPalette({ restoreFocus: true });
     }
-    this.renderCommandPalette();
   },
 
   activateCommandPaletteSelection(index = this.commandPaletteSelectionIndex) {

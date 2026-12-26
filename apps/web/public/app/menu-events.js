@@ -1,5 +1,7 @@
 // Event bindings for pickers, menus, modals and keyboard shortcuts, plus mobile chat closing.
 
+import { ignoreShortcut } from './keyboard.js';
+
 export const menuEventsMethods = {
   // Emoji picker, send menu, header and settings buttons, context menu,
   // modals and keyboard shortcuts. Called at the end of bindEvents.
@@ -329,24 +331,25 @@ export const menuEventsMethods = {
         this.renderCommandPalette();
       });
 
-    document
-      .getElementById('command-palette-results')
-      ?.addEventListener('click', (event) => {
-        const item = event.target.closest('[data-command-index]');
-        if (!item) return;
-        this.commandPaletteSelectionIndex = Number(
-          item.dataset.commandIndex || 0,
-        );
-        this.activateCommandPaletteSelection();
-      });
+    const results = document.getElementById('command-palette-results');
+    results?.addEventListener('focusin', (event) => {
+      const item = event.target.closest('[data-command-index]');
+      if (item) this.highlightCommand(Number(item.dataset.commandIndex));
+    });
+    results?.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-command-index]');
+      if (item)
+        this.activateCommandPaletteSelection(Number(item.dataset.commandIndex));
+    });
 
     document
       .querySelector('#command-palette .command-palette-backdrop')
       ?.addEventListener('click', () => {
-        this.closeCommandPalette();
+        this.closeCommandPalette({ restoreFocus: true });
       });
 
     document.addEventListener('keydown', (e) => {
+      if (ignoreShortcut(e) || this.authExpired) return;
       const target = e.target;
       const isEditable =
         target instanceof HTMLElement &&
@@ -355,8 +358,9 @@ export const menuEventsMethods = {
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        if (e.repeat) return;
         if (this.commandPaletteOpen) {
-          this.closeCommandPalette();
+          this.closeCommandPalette({ restoreFocus: true });
         } else {
           this.openCommandPalette();
         }
@@ -364,19 +368,7 @@ export const menuEventsMethods = {
       }
 
       if (this.commandPaletteOpen) {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          this.moveCommandPaletteSelection(1);
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          this.moveCommandPaletteSelection(-1);
-        } else if (e.key === 'Enter') {
-          e.preventDefault();
-          this.activateCommandPaletteSelection();
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          this.closeCommandPalette();
-        }
+        this.handleCommandPaletteKey(e);
         return;
       }
 
@@ -397,18 +389,11 @@ export const menuEventsMethods = {
         e.preventDefault();
         this.toggleWorkspacePanel();
       }
-    });
 
-    // Close modal on Escape key
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.repeat) {
         if (!emojiPicker.classList.contains('hidden')) {
           this.closeEmojiPicker();
           emojiButton.focus();
-          return;
-        }
-        if (this.commandPaletteOpen) {
-          this.closeCommandPalette();
           return;
         }
         this.closeSettingsModal();

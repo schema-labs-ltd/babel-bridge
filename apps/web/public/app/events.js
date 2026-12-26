@@ -1,6 +1,7 @@
 // Core DOM event bindings for the inbox, composer, attachments and message list.
 
-import { bindSavedSearch } from './saved-search.js?v=20261221-search';
+import { ignoreShortcut } from './keyboard.js';
+import { bindSavedSearch } from './saved-search.js?v=20261226-keys';
 import { observeComposer } from './composer-layout.js?v=20261220-composer';
 import { changePreview } from './conversation-scroll.js?v=20261220-history';
 
@@ -161,9 +162,10 @@ export const eventsMethods = {
     // Send on Cmd+Enter (Mac) or Ctrl+Enter (Windows/Linux)
     // Plain Enter creates newlines (like WhatsApp desktop)
     input.addEventListener('keydown', (e) => {
+      if (ignoreShortcut(e) || this.commandPaletteOpen) return;
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
-        if (!sendButton.disabled) {
+        if (!e.repeat && !sendButton.disabled) {
           this.sendMessage();
         }
       }
@@ -272,6 +274,7 @@ export const eventsMethods = {
     });
 
     messagesList.addEventListener('keydown', (e) => {
+      if (ignoreShortcut(e)) return;
       const target = e.target;
       if (!(target instanceof Element)) {
         return;
