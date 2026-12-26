@@ -82,6 +82,22 @@ test("only continuous reading of an uncovered chat sends a receipt", async ({
     later.remove();
   });
   await page.clock.runFor(600);
+  // A mounted overlay can change visibility without changing its class.
+  const cover = page.locator("#short-cover");
+  await page.evaluate(() => {
+    const el = document.createElement("div");
+    el.className = "overlay";
+    el.id = "short-cover";
+    el.style.display = "none";
+    document.body.append(el);
+  });
+  await page.clock.runFor(600);
+  await cover.evaluate((el) => {
+    el.style.display = "flex";
+    el.style.display = "none";
+  });
+  await page.clock.runFor(600);
+  await cover.evaluate((el) => el.remove());
   // Keep the chat covered through another flush so a prematurely earned
   // receipt cannot masquerade as a successful read after the final return.
   const overlay = page.locator("#connecting-overlay");

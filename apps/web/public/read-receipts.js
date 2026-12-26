@@ -162,7 +162,8 @@ export function chatIsCovered() {
   for (const el of document.querySelectorAll(`${overlays}, dialog[open]`)) {
     if (
       !el.classList.contains('hidden') &&
-      el.getBoundingClientRect().height > 0
+      el.getBoundingClientRect().height > 0 &&
+      getComputedStyle(el).visibility === 'visible'
     )
       return true;
   }
@@ -197,7 +198,7 @@ export function bindViewingInterruptions(interrupt) {
   function watch(el) {
     observer.observe(el, {
       attributeOldValue: true,
-      attributeFilter: [el.matches('dialog') ? 'open' : 'class'],
+      attributeFilter: ['class', 'open', 'hidden', 'style'],
     });
   }
   for (const el of document.querySelectorAll(selector)) watch(el);
