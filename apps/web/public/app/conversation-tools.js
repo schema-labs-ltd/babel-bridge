@@ -53,8 +53,8 @@ export const conversationToolsMethods = {
         searchBarVisible || Boolean(this.messageSearchQuery),
       );
       searchButton.textContent = searchBarVisible
-        ? 'Hide search'
-        : 'Search messages';
+        ? 'Hide chat search'
+        : 'Search this chat';
     }
 
     if (starredButton) {

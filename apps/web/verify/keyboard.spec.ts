@@ -47,8 +47,8 @@ test("composition, keyboard focus and dismissal stay with the active control", a
   expect(sent).toEqual([]);
 
   await draft.press("Control+k");
-  await input.fill("dashboard");
-  await expect(buttons.first()).toContainText("dashboard");
+  await input.fill("saved messages");
+  await expect(buttons.first()).toContainText("Search saved messages");
   for (const key of ["ArrowDown", "Enter", "Escape"]) {
     await input.dispatchEvent("keydown", { key, isComposing: true });
     await expect(input).toBeFocused();
