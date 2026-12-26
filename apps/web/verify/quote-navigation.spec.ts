@@ -65,6 +65,10 @@ test("Follow a quote and return to the reply", async ({
   const delay = new Promise<void>((resolve) => {
     release = resolve;
   });
+  let finishRetry!: () => void;
+  const retryPage = new Promise<void>((resolve) => {
+    finishRetry = resolve;
+  });
   const requests: URLSearchParams[] = [];
   let broken = true;
   await page.route(
@@ -94,6 +98,7 @@ test("Follow a quote and return to the reply", async ({
         broken = false;
         return route.fulfill({ json: { messages: [], hasMore: true } });
       }
+      await retryPage;
       return route.fulfill({
         json: { messages: pageRows(-70, 10), hasMore: false },
       });
@@ -231,9 +236,26 @@ test("Follow a quote and return to the reply", async ({
     await activate(action);
     await expect(action).toHaveText("Try again");
     await expect(action).toBeFocused();
-    await activate(action);
+    // WebKit can blur a button between pointerup and click. Exercise that
+    // sequence on every engine, including those that normally focus on tap.
+    await action.evaluate((button: HTMLButtonElement) => {
+      button.addEventListener("click", () => button.blur(), {
+        once: true,
+        capture: true,
+      });
+    });
+    try {
+      await activate(action);
+      await expect(stop).toBeFocused();
+      await expect.poll(() => requests.length).toBe(6);
+      await input.focus();
+    } finally {
+      finishRetry();
+    }
     await expect(original).toHaveAttribute("data-message-id", "quote--67");
     await expect(original).toBeInViewport();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("Draft stays here");
     await activate(back);
     expect(
       requests

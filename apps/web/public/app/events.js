@@ -258,9 +258,14 @@ export const eventsMethods = {
 
     // Prevent pull-to-refresh on mobile when scrolling messages
     const messagesList = document.getElementById('messages-list');
-    document.getElementById('quote-action')?.addEventListener('click', () => {
-      this.resumeQuote();
-    });
+    document
+      .getElementById('quote-action')
+      ?.addEventListener('click', (event) => {
+        // Touch WebKit can blur the button just before click. Start the
+        // lookup with focus here, then respect any move away while it loads.
+        event.currentTarget.focus({ preventScroll: true });
+        this.resumeQuote();
+      });
     document.getElementById('quote-stop')?.addEventListener('click', () => {
       this.dismissQuote();
     });
