@@ -107,6 +107,12 @@ export async function loadContacts(append = false) {
   }
 }
 
+export function quoteText(message: NonNullable<typeof state.reply>) {
+  return (
+    message.text || message.originalText || `[${message.contentType} message]`
+  );
+}
+
 export function controls() {
   const selected = state.view === "chats" && !!state.selected;
   $("composer").hidden = !selected || !state.send;
@@ -121,8 +127,7 @@ export function controls() {
     !$<HTMLTextAreaElement>("draft").value.trim();
   $("reply").hidden = !selected || !state.reply;
   $("feed-note").hidden = state.view !== "messages";
-  $("reply-text").textContent =
-    state.reply?.text || state.reply?.originalText || "Message";
+  $("reply-text").textContent = state.reply ? quoteText(state.reply) : "";
 }
 
 export function drawMessages(scroll = false) {
@@ -221,6 +226,7 @@ export function drawMessages(scroll = false) {
       reply.disabled = state.sending;
       reply.onclick = () => {
         state.reply = message;
+        ++state.draftRevision;
         invalidatePreparation();
         controls();
         $("draft").focus();
@@ -257,7 +263,15 @@ export function drawMessages(scroll = false) {
 
 export function invalidatePreparation() {
   if (state.sending) return;
+  // An edit can supersede a pending preview, but not an unrelated action.
+  if (state.preparing === state.actionGeneration) {
+    ++state.actionGeneration;
+    state.busy = false;
+  }
+  state.preparing = null;
   state.prepared = null;
+  $("confirm-quote").textContent = "";
+  $("confirm-reply").hidden = true;
   state.idempotencyKey = "";
   $<HTMLDialogElement>("confirmation").close();
 }
