@@ -99,6 +99,29 @@ test('visibility clips to the message viewport and allows long messages without 
   assert.equal(isMessageVisible(rect(150, 1000), view), true);
 });
 
+test('interruptions between samples restart partial views without pausing delivery', async () => {
+  const sent = [];
+  const tracker = new ViewedMessageTracker({
+    send: async (chat, ids) => sent.push([chat, ids]),
+  });
+  const first = incoming('earned');
+  const next = incoming('partial');
+  tracker.sample([first], { active: true, now: 0 });
+  tracker.sample([first, next], { active: true, now: 700 });
+  tracker.sample([first, next], { active: true, now: 1300 });
+  tracker.interrupt();
+  tracker.sample([first, next], { active: true, now: 40000 });
+  tracker.sample([first, next], { active: true, now: 40699 });
+  await tracker.flush();
+  assert.deepEqual(sent, [['family@g.us', ['earned']]]);
+  tracker.sample([first, next], { active: true, now: 40700 });
+  await tracker.flush();
+  assert.deepEqual(sent, [
+    ['family@g.us', ['earned']],
+    ['family@g.us', ['partial']],
+  ]);
+});
+
 test('locking a chat resets dwell time and preserves earned receipts', async () => {
   const sent = [];
   const tracker = new ViewedMessageTracker({

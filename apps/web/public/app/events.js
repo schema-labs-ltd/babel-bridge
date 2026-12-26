@@ -1,5 +1,6 @@
 // Core DOM event bindings for the inbox, composer, attachments and message list.
 
+import { bindViewingInterruptions } from '../read-receipts.js?v=20261226-receipts';
 import { ignoreShortcut } from './keyboard.js';
 import { bindSavedSearch } from './saved-search.js?v=20261226-match';
 import { observeComposer } from './composer-layout.js?v=20261220-composer';
@@ -45,6 +46,7 @@ export const eventsMethods = {
   // Bind UI events
   bindEvents() {
     bindSavedSearch(this);
+    bindViewingInterruptions(() => this.viewedMessageTracker?.interrupt());
     // Logout button
     document.getElementById('logout-button')?.addEventListener('click', () => {
       this.handleLogout();
