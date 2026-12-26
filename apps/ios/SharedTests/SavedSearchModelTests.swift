@@ -158,6 +158,30 @@ final class SavedSearchModelTests: XCTestCase {
         XCTAssertTrue(model.matches.isEmpty)
     }
 
+    func testOnlyMatchingChatNamesAreResolvedAndChangesTakeEffectImmediately() async throws {
+        let (session, reader, model) = try setupSearch()
+        session.contacts.insert(
+            Contact(id: "elsewhere", name: "Other", phone: nil, type: "private", lastMessageTime: 300,
+                    unreadCount: 0, pinnedAt: nil, lastMessagePreview: "Unrelated"), at: 0
+        )
+        XCTAssertTrue(model.contacts.isEmpty)
+        reader.pages = [.success(.init(matches: [hit(), hit("second")], nextCursor: nil))]
+        await model.submit()?.value
+        XCTAssertEqual(model.contacts, ["family": "Family"])
+        var preferences = session.preferences.conversationPreferences(for: "family")
+        preferences.nickname = "Home"
+        session.preferences.setConversationPreferences(preferences, for: "family")
+        XCTAssertEqual(model.contacts, ["family": "Home"])
+        await model.preview(hit())?.value
+        session.contacts.removeAll { $0.id == "family" }
+        XCTAssertTrue(model.contacts.isEmpty)
+        XCTAssertFalse(model.mayOpen(hit()))
+        model.visibilityChanged()
+        XCTAssertTrue(model.changed)
+        XCTAssertNil(model.window)
+        XCTAssertTrue(model.matches.isEmpty)
+    }
+
     func testChangedOrUnauthorizedContextClearsEarlierResults() async throws {
         for reason in [SavedMessageReader.Failure.messageChanged, .signInRequired] {
             let (_, reader, model) = try setupSearch()
@@ -201,6 +225,21 @@ final class SavedSearchModelTests: XCTestCase {
         XCTAssertFalse(first.changed)
         second.close()
         XCTAssertTrue(session.savedSearchObservers.isEmpty)
+    }
+
+    func testPreviewAnchorIncludesThePhraseWithoutLosingContext() {
+        let paragraph = String(repeating: "Earlier line\n", count: 30)
+        let longLine = String(repeating: "🌲森", count: 180)
+        for (prefix, suffix) in [(paragraph, ""), ("", paragraph), (longLine, longLine), ("Short ", " line")] {
+            let value = prefix + "Pine 🌲" + suffix
+            let passage = SavedHighlight.passage(value, matching: "pine 🌲")
+            XCTAssertEqual(passage.before + passage.focus + passage.after, value)
+            XCTAssertTrue(passage.focus.contains("Pine 🌲"))
+            XCTAssertLessThan(passage.focus.count, 100)
+        }
+        let multiline = SavedHighlight.passage("Earlier\nRed\npine\nLater", matching: "red\npine")
+        XCTAssertEqual(multiline.focus, "Red\npine")
+        XCTAssertEqual(SavedHighlight.passage("Other", matching: "pine").focus, "Other")
     }
 
     func testLiteralUnicodeHighlightDoesNotTurnMessageMarkupIntoLinks() throws {

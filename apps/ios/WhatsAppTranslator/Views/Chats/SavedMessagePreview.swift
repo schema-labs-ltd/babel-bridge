@@ -14,6 +14,34 @@ extension SavedMessageResults.Match.Source {
 }
 
 enum SavedHighlight {
+    // A whole field can be taller than the screen. Give the scroll reader a
+    // short target containing the phrase, with the full context on either side.
+    static func passage(_ value: String, matching phrase: String) -> (before: String, focus: String, after: String) {
+        guard !phrase.isEmpty, let range = value.range(of: phrase, options: [.caseInsensitive, .literal]) else {
+            return ("", value, "")
+        }
+        let left = value[..<range.lowerBound]
+        let right = value[range.upperBound...]
+        let start: String.Index
+        if let newline = left.lastIndex(where: { $0.isNewline }) {
+            start = left.index(after: newline)
+        } else {
+            start = left.startIndex
+        }
+        let end = right.firstIndex(where: { $0.isNewline }) ?? right.endIndex
+        let leading = left[start...]
+        let trailing = right[..<end]
+        // Prefer a break between words on long lines. Unspaced writing
+        // still splits only at a complete Character boundary.
+        let lower = leading.count > 80
+            ? leading.suffix(40).firstIndex(where: { $0.isWhitespace }) ?? leading.suffix(40).startIndex
+            : leading.startIndex
+        let upper = trailing.count > 80
+            ? trailing.prefix(40).lastIndex(where: { $0.isWhitespace }) ?? trailing.prefix(40).endIndex
+            : trailing.endIndex
+        return (String(value[..<lower]), String(value[lower..<upper]), String(value[upper...]))
+    }
+
     // Plain attributed text keeps markup and URLs in private messages inert.
     static func text(_ value: String, matching phrase: String) -> AttributedString {
         var rendered = AttributedString(value)
@@ -126,8 +154,25 @@ struct SavedContextView: View {
     @ViewBuilder
     private func field(_ value: String, anchor: Bool) -> some View {
         if anchor {
-            Text(SavedHighlight.text(value, matching: phrase)).fixedSize(horizontal: false, vertical: true)
-                .id("matched-field")
+            let passage = SavedHighlight.passage(value, matching: phrase)
+            VStack(alignment: .leading, spacing: 0) {
+                if !passage.before.isEmpty {
+                    // The stack already supplies the line break at the join.
+                    let before = passage.before
+                    Text(verbatim: before.last?.isNewline == true ? String(before.dropLast()) : before)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(SavedHighlight.text(passage.focus, matching: phrase))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .id("matched-field")
+                if !passage.after.isEmpty {
+                    let after = passage.after
+                    Text(verbatim: after.first?.isNewline == true ? String(after.dropFirst()) : after)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: value))
         } else {
             Text(verbatim: value).fixedSize(horizontal: false, vertical: true)
         }

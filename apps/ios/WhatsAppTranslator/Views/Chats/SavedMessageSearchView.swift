@@ -8,12 +8,13 @@ struct SavedMessageSearchView: View {
     let open: (String) -> Void
 
     var body: some View {
+        let contacts = model.contacts
         NavigationStack {
             VStack(spacing: 0) {
                 searchBar
                 Divider()
                 if model.active {
-                    results
+                    results(contacts: contacts)
                 }
             }
             .navigationTitle("Search messages")
@@ -26,7 +27,7 @@ struct SavedMessageSearchView: View {
                 set: { if !$0 { model.back() } }
             )) {
                 if let hit = model.selected, model.active {
-                    preview(hit)
+                    preview(hit, name: contacts[hit.contactId])
                 }
             }
         }
@@ -42,7 +43,9 @@ struct SavedMessageSearchView: View {
             if !active { model.close(); dismiss() }
         }
         .onChange(of: session.preferences.hiddenMessageIDs) { model.visibilityChanged() }
-        .onChange(of: session.contacts.filter(\.showsInChatList).map(\.id)) { model.visibilityChanged() }
+        .onChange(of: Set(contacts.keys)) { previous, current in
+            if !previous.isSubset(of: current) { model.visibilityChanged() }
+        }
         .onDisappear { model.close() }
     }
 
@@ -88,7 +91,7 @@ struct SavedMessageSearchView: View {
     }
 
     @ViewBuilder
-    private var results: some View {
+    private func results(contacts: [String: String]) -> some View {
         if model.changed {
             ContentUnavailableView {
                 Label("Messages changed", systemImage: "arrow.clockwise")
@@ -107,7 +110,6 @@ struct SavedMessageSearchView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("saved-search-introduction")
         } else {
-            let contacts = model.contacts
             List {
                 ForEach(model.matches, id: \.messageId) { hit in
                     if let name = contacts[hit.contactId], !session.preferences.hiddenMessageIDs.contains(hit.messageId) {
@@ -141,9 +143,8 @@ struct SavedMessageSearchView: View {
         }
     }
 
-    private func preview(_ hit: SavedSearchModel.Match) -> some View {
-        let name = model.contacts[hit.contactId]
-        return Group {
+    private func preview(_ hit: SavedSearchModel.Match, name: String?) -> some View {
+        Group {
             if model.loading {
                 loading("Loading nearby messages…")
             } else if let failure = model.failure {

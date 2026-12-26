@@ -51,9 +51,22 @@ final class SavedSearchModel: Identifiable {
         isCurrent() && session.selectedContactID == origin && session.mainTab == .chats
     }
 
+    // Look up each matching chat once per page, without resolving every
+    // nickname in a large inbox or persisting names in the search state.
+    private func listedContacts(for items: [Match]) -> [String: Contact] {
+        var wanted = Set(items.map(\.contactId))
+        guard !wanted.isEmpty else { return [:] }
+        var found: [String: Contact] = [:]
+        for contact in session.contacts where contact.showsInChatList {
+            guard wanted.remove(contact.id) != nil else { continue }
+            found[contact.id] = contact
+            if wanted.isEmpty { break }
+        }
+        return found
+    }
+
     var contacts: [String: String] {
-        Dictionary(session.contacts.filter(\.showsInChatList).map { ($0.id, session.displayName(for: $0)) },
-                   uniquingKeysWith: { first, _ in first })
+        listedContacts(for: matches).mapValues { session.displayName(for: $0) }
     }
 
     func observeChanges() {
@@ -122,9 +135,14 @@ final class SavedSearchModel: Identifiable {
         return read()
     }
 
+    private func visible(_ items: [Match]) -> [Match] {
+        let listed = listedContacts(for: items)
+        let hidden = session.preferences.hiddenMessageIDs
+        return items.filter { listed[$0.contactId] != nil && !hidden.contains($0.messageId) }
+    }
+
     private func visible(_ match: Match) -> Bool {
-        !session.preferences.hiddenMessageIDs.contains(match.messageId) &&
-            session.contacts.contains { $0.id == match.contactId && $0.showsInChatList }
+        !visible([match]).isEmpty
     }
 
     func mayOpen(_ hit: Match) -> Bool {
@@ -164,7 +182,7 @@ final class SavedSearchModel: Identifiable {
                         markChanged()
                         return
                     }
-                    matches.append(contentsOf: response.matches.filter { visible($0) })
+                    matches.append(contentsOf: visible(response.matches))
                     cursor = response.nextCursor
                 }
                 self?.finish(key)
@@ -200,7 +218,7 @@ final class SavedSearchModel: Identifiable {
 
     func visibilityChanged() {
         guard active else { close(); return }
-        if matches.contains(where: { !visible($0) }) ||
+        if visible(matches).count != matches.count ||
             window?.messages.contains(where: { session.preferences.hiddenMessageIDs.contains($0.messageId) }) == true {
             markChanged()
         }
