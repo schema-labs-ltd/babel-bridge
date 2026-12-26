@@ -32,7 +32,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `python3 -m http.server ${port} --bind 127.0.0.1 --directory docs`,
+    command: `python3 tools/verify/website-server.py ${port}`,
     cwd: process.cwd(),
     url: baseURL + "/index.html",
     reuseExistingServer: false,
