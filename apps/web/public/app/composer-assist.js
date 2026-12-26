@@ -52,6 +52,7 @@ export const composerAssistMethods = {
   },
 
   updateReplyOnlyControls() {
+    this.voiceRecording?.check();
     const blocked = this.replyOnlyBlocked();
     const uploading = this.ownsComposerTarget(this.photoUpload);
     for (const id of [
