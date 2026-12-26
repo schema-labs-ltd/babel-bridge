@@ -83,6 +83,7 @@ function render(batch) {
 export const batchMethods = {
   resetTranslationWork({ refreshControls = false } = {}) {
     const batch = this.translationBatch;
+    this.translationComparison?.close();
     this.manualTranslations?.clear();
     this.translationRevision = Symbol();
     this.translationBatch = null;

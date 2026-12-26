@@ -12,20 +12,20 @@ import { inboxMethods } from './app/inbox.js?v=20261221-avatars';
 import { commandPaletteMethods } from './app/command-palette.js?v=20261226-search-actions';
 import { workspacePanelMethods } from './app/workspace-panel.js?v=20261220-batch';
 import { sessionMethods } from './app/session.js?v=20261226-quote';
-import { connectionMethods } from './app/connection.js?v=20261226-quote';
+import { connectionMethods } from './app/connection.js?v=20261226-compare';
 import { liveMessagesMethods } from './app/live-messages.js?v=20261226-quote';
 import { contactsMethods } from './app/contacts.js?v=20261226-receipts';
 import { conversationMethods } from './app/conversation.js?v=20261226-reselect';
-import { messageRenderMethods } from './app/message-render.js?v=20261226-quote';
+import { messageRenderMethods } from './app/message-render.js?v=20261226-compare';
 import { messageContentMethods } from './app/message-content.js?v=20261220-location';
 import { conversationToolsMethods } from './app/conversation-tools.js?v=20261226-search-actions';
 import { sendingMethods } from './app/sending.js?v=20261226-quote';
-import { translationMethods } from './app/translation.js?v=20261221-search';
+import { translationMethods } from './app/translation.js?v=20261226-compare';
 import { repliesAiMethods } from './app/replies-ai.js?v=20261226-quote';
 import { eventsMethods } from './app/events.js?v=20261226-search-actions';
 import { menuEventsMethods } from './app/menu-events.js?v=20261226-search-actions';
 import { formattingMethods } from './app/formatting.js?v=20261103-web-conversation';
-import { messageMediaMethods } from './app/message-media.js?v=20261220-composer';
+import { messageMediaMethods } from './app/message-media.js?v=20261226-compare';
 import { settingsModalMethods } from './app/settings-modal.js';
 
 class WhatsAppClient {

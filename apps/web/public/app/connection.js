@@ -191,6 +191,7 @@ export const connectionMethods = {
 
     this.ws.onopen = () => {
       this.savedSearch?.changed();
+      this.translationComparison?.changed();
       clearInterval(this.liveWatchdog);
       this.sendPresence(socket);
       this.liveWatchdog = setInterval(() => {
@@ -287,6 +288,7 @@ export const connectionMethods = {
 
   handleMessageUpdate(message) {
     this.savedSearch?.changed(message.id);
+    this.translationComparison?.changed(message.id);
     if (this.liveRecoveryRunning) this.liveRecoveryPending = true;
     this.prepareMessageForCache(message);
     this.topics?.update(message);
@@ -332,6 +334,7 @@ export const connectionMethods = {
 
       case 'voice_ready':
         this.savedSearch?.changed(data.message_id);
+        this.translationComparison?.changed(data.message_id);
         window.dispatchEvent(
           new CustomEvent('voice-ready', { detail: data.message_id }),
         );
@@ -341,6 +344,7 @@ export const connectionMethods = {
         break;
       case 'resync':
         this.savedSearch?.changed();
+        this.translationComparison?.changed();
         void this.recoverLiveMessages();
         break;
       case 'send_result':
@@ -348,6 +352,7 @@ export const connectionMethods = {
         break;
       case 'message':
         this.savedSearch?.changed(data.message.id);
+        this.translationComparison?.changed(data.message.id);
         this.handleNewMessage(data.message);
         break;
 
