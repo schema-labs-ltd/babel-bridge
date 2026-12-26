@@ -197,6 +197,21 @@ test("Apple checks require both Release/UI and Debug/unit matrices", () => {
   );
 });
 
+test("live Apple jobs cannot be skipped, missing or silently cancelled", () => {
+  const needs = { changes: ok, build: ok, ios: ok };
+  const tasks = ["ios", "ios-live"];
+  assert.deepEqual(checkResults(tasks, { ...needs, "ios-live": ok }), []);
+  assert.deepEqual(checkResults(tasks, needs), [
+    "ios-live: affected, but the workflow has no job for it",
+  ]);
+  for (const result of ["failure", "cancelled", "skipped"]) {
+    assert.deepEqual(
+      checkResults(tasks, { ...needs, "ios-live": { result } }),
+      [`ios-live: expected success, got ${result}`],
+    );
+  }
+});
+
 test("unaffected Apple jobs must actually skip", () => {
   assert.deepEqual(
     checkResults([], { changes: ok, build: skipped, ios: skipped }),

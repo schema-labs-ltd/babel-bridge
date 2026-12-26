@@ -17,6 +17,7 @@ const ALL = ["website", "server", "wa-bridge", "web", "web-extension"]
 // must fail the check, even if Nx reports an empty affected set.
 const IMPLEMENTED: string[] = [
   "ios",
+  "ios-live",
   "website",
   "server",
   "wa-bridge",
@@ -45,7 +46,7 @@ const CASES = [
     files: ["Dockerfile"],
     // wa-bridge too: its check builds the Dockerfile's go-builder stage.
     runs: ["server", "web", "web-extension", "wa-bridge"],
-    skips: ["website", "ios", "tools-scripts"],
+    skips: ["website", "ios", "ios-live", "tools-scripts"],
   },
   {
     files: ["apps/aws/scripts/run-server.sh"],
@@ -61,6 +62,11 @@ const CASES = [
     files: ["fixtures/api/responses/status.json"],
     runs: ["server", "web", "ios-live"],
     skips: ["website", "ios", "wa-bridge"],
+  },
+  {
+    files: ["apps/server/src/web/ai.rs"],
+    runs: ["server", "web", "web-extension", "ios-live"],
+    skips: ["ios", "website", "wa-bridge"],
   },
   {
     files: ["fixtures/bridge/events/qr.json"],
@@ -82,8 +88,11 @@ const CASES = [
     runs: ["ios", "ios-live"],
     skips: ["website", "server", "web"],
   },
-  { files: ["apps/web/public/sounds/tone.wav"], runs: ["ios"] },
-  { files: [".github/workflows/apple.yml"], runs: ["ios", "tools-scripts"] },
+  { files: ["apps/web/public/sounds/tone.wav"], runs: ["ios", "ios-live"] },
+  {
+    files: [".github/workflows/apple.yml"],
+    runs: ["ios", "ios-live", "tools-scripts"],
+  },
   {
     files: ["apps/server/src/main.rs"],
     runs: ["server", "web", "web-extension"],

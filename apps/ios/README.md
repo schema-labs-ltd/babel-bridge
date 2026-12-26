@@ -199,6 +199,37 @@ After a deliberate server payload change, run
 repository root and review the fixture diff. Only the simulator needs the
 extra `Simulator Target Bundle` field.
 
+### Live iPhone and Mac tests
+
+`ios:verify-live` runs on a fresh GitHub-hosted Mac for each platform. The
+job builds the Go bridge and the release Rust server natively, enables the
+fake WhatsApp and AI providers, and binds the server to loopback. XcodeGen
+uses `live-project.yml` in a private copy of the app to add two test schemes.
+Both apps use the default Keychain group. Xcode signs the iPhone simulator
+app ad hoc so setup can save its credentials. The private iPhone build
+keeps only the app’s Siri entitlement for the authorization request during
+startup and clears the Intents extension’s shared Keychain entitlement.
+The test declines permission prompts. The Mac app stays unsigned.
+
+XCTest enters the temporary URL and password on the connection screen.
+On iPhone it checks the three chat headings in Messages and taps a heading
+to open the conversation. On Mac it opens Chats and checks the three rows
+before choosing one. Both tests send a message, see its read receipt, turn
+on translation and translate a received message. The first API snapshot must
+already contain that translation because reading the conversation can
+start automatic translation. The runner also requires confirmation from
+the manual Translate step. A separate authenticated listener stops the process
+and starts a new one on the same data. The app must show a new message from
+another session without a tap or relaunch, then complete a second send.
+The runner checks both sends and the saved translation through the API.
+
+The `verify-live-iphone` and `verify-live-mac` artifacts contain phase names
+and results. If the iPhone test fails to connect, the runner can also report
+a known error category. If the app exits during setup, the runner looks for
+a crash report from that run and reports only a fixed category or “unknown”.
+The raw XCTest log and screen recordings can include keystrokes or chat
+details and stay in private temporary storage until cleanup.
+
 ## Xcode Cloud
 
 `apps/ios/ci_scripts/ci_post_clone.sh` is the repo-side hook. It downloads XcodeGen
