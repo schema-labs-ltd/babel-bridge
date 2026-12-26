@@ -1,5 +1,6 @@
 // Reply targeting, the send button and AI compose and reply.
 
+import { textPreview } from './text-preview.js?v=20261226-unicode';
 import { suggestDemoReply } from '../app-state.js?v=20261103-web-conversation';
 
 // Each generation owns one input, quote, visit and session. Cancelling a
@@ -84,11 +85,6 @@ export const repliesAiMethods = {
         previewText = '[ Message ]';
     }
 
-    // Truncate long messages
-    if (previewText.length > 100) {
-      previewText = previewText.substring(0, 100) + '...';
-    }
-
     // Get sender name
     let senderName = 'You';
     if (!isFromMe) {
@@ -119,7 +115,7 @@ export const repliesAiMethods = {
       messageId: message.id,
       senderJid: senderJid,
       senderName: senderName,
-      text: previewText,
+      text: textPreview(previewText, 100),
       isFromMe: isFromMe,
       imageData: imageData,
       imageType: imageType,
