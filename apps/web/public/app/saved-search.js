@@ -1,3 +1,4 @@
+import { ignoreShortcut } from './keyboard.js';
 import {
   canSearch,
   checkContext,
@@ -356,7 +357,8 @@ export function bindSavedSearch(app) {
     (event) => {
       if (!dialog.open) return;
       event.stopPropagation();
-      if (event.key === 'Escape' && !event.isComposing) {
+      if (ignoreShortcut(event)) return;
+      if (event.key === 'Escape') {
         event.preventDefault();
         backToResults();
       }
