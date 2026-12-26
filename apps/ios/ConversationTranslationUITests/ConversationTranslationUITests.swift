@@ -173,7 +173,7 @@ final class ConversationTranslationUITests: XCTestCase {
         // A tap on the final, frozen frame can leave AVKit's controls hidden.
         // Use Close during playback. Rotation and the screenshot can outlast
         // the first overlay, so reveal it away from the transport buttons if
-        // needed. Only tap a measured, hittable Close, and only tap it once.
+        // needed. Tap the hittable Close button itself, just once.
         let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close", "Exit Full Screen"])).firstMatch
         if !done.exists || !done.isHittable {
             player.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.32)).tap()
@@ -181,7 +181,7 @@ final class ConversationTranslationUITests: XCTestCase {
                 return XCTFail("Missing the full-screen close control\n\(app.debugDescription)")
             }
         }
-        app.center(of: done).tap()
+        done.tap()
         XCTAssertTrue(player.waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(caption.wait(for: \.isHittable, toEqual: true, timeout: 5),
                       "Closing the player must return to the same message\n\(app.debugDescription)")
