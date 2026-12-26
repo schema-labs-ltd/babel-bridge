@@ -104,6 +104,8 @@ struct SavedMessageSearchView: View {
         } else if model.phrase.isEmpty {
             ContentUnavailableView("Find a message in any chat", systemImage: "text.magnifyingglass",
                                    description: Text("Search saved text, translations and captions. Preview a result without marking messages as read."))
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("saved-search-introduction")
         } else {
             let contacts = model.contacts
             List {
