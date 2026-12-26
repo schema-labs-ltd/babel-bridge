@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- Generated from docs/_updates by npx nx build website. Edit the dated sources there. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What’s new · WhatsApp Translator</title>
+  <meta name="description" content="Recent changes to WhatsApp Translator and the Babel Bridge apps, with tips for using new features.">
+  <meta name="theme-color" content="#f5f0e9">
+  <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="whats-new.css">
+  <script defer src="whats-new.js"></script>
+</head>
+<body class="updates-page" id="top">
+  <div class="page-backdrop" aria-hidden="true"></div>
+  <div class="site-shell">
+    <header class="site-header">
+      <a class="brand" href="index.html" aria-label="WhatsApp Translator home">
+        <img class="brand-mark" src="assets/logo-mark.svg" alt="">
+        <span class="brand-copy">
+          <strong>WhatsApp Translator</strong>
+          <small>Open source, self-hosted, and built for real message work</small>
+        </span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="index.html#product">Product</a>
+        <a href="index.html#features">Features</a>
+        <a href="setup.html">Setup</a>
+        <a class="updates-link" href="whats-new.html" aria-current="page">What’s new</a>
+        <a href="index.html#contribute">Contribute</a>
+      </nav>
+      <div class="header-actions">
+        <a class="button button-ghost" href="https://github.com/schema-labs-ltd/babel-bridge" target="_blank" rel="noreferrer">View on GitHub</a>
+        <a class="button button-primary" href="setup.html">Get started</a>
+      </div>
+    </header>
+
+    <main class="updates">
+      <header class="updates-intro">
+        <p class="eyebrow">Babel Bridge</p>
+        <h1>What’s new</h1>
+        <p>New features, fixes and a few tips for using them.</p>
+      </header>
+      <div class="update-filters" role="group" aria-label="Filter updates" hidden>
+        <button type="button" data-filter="all" aria-pressed="true">All updates</button>
+        <button type="button" data-filter="web" aria-pressed="false">Web</button>
+        <button type="button" data-filter="apple" aria-pressed="false">Apple apps</button>
+        <button type="button" data-filter="server" aria-pressed="false">Server</button>
+        <button type="button" data-filter="integrations" aria-pressed="false">Integrations</button>
+      </div>
+      <p class="update-count" role="status"></p>
+
+<!-- releases -->
+    </main>
+
+    <footer class="site-footer">
+      <a href="index.html">WhatsApp Translator home</a>
+      <a href="#top">Back to top ↑</a>
+    </footer>
+  </div>
+</body>
+</html>

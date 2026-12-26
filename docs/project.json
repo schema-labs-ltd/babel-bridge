@@ -5,6 +5,19 @@
   "sourceRoot": "docs",
   "tags": ["type:site", "lang:html"],
   "targets": {
+    "build": {
+      "command": "node docs/_updates/build.mjs",
+      "inputs": ["{projectRoot}/_updates/**/*", "sharedGlobals"],
+      "outputs": ["{projectRoot}/whats-new.html"]
+    },
+    "check": {
+      "command": "node docs/_updates/build.mjs --check",
+      "inputs": [
+        "{projectRoot}/_updates/**/*",
+        "{projectRoot}/whats-new.html",
+        "sharedGlobals"
+      ]
+    },
     "verify": {
       "command": "node tools/verify/website.mjs",
       "inputs": [
@@ -12,7 +25,8 @@
         "{workspaceRoot}/README.md",
         "verifyGlobals",
         "sharedGlobals"
-      ]
+      ],
+      "dependsOn": ["check"]
     }
   }
 }
