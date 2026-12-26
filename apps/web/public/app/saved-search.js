@@ -390,8 +390,6 @@ export function bindSavedSearch(app) {
   chat.addEventListener('click', () => {
     const id = selected?.hit.contactId;
     if (!ready() || chat.hidden || !contact(id)) return stale();
-    // Reselecting the active chat resets its reading position and reply.
-    if (id === app.currentContactId) return close();
     void app.selectContact(id);
   });
   // A disabled or hidden button can briefly leave focus on the document.

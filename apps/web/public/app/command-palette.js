@@ -203,10 +203,7 @@ export const commandPaletteMethods = {
           subtitle: snapshot.summary || snapshot.headline,
           rank,
           snapshot,
-          run: () => {
-            this.closeCommandPalette();
-            this.selectContact(contact.id);
-          },
+          run: () => this.selectContact(contact.id),
         };
       })
       .filter(Boolean)

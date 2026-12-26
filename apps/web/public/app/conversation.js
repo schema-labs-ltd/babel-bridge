@@ -62,6 +62,18 @@ export const conversationMethods = {
   },
   // Select a contact
   async selectContact(contactId) {
+    // Inbox clicks, notifications and the palette can all point at the
+    // displayed conversation. Dismiss the picker without starting a new
+    // visit, losing the quoted reply or pushing a second Back entry.
+    if (
+      contactId === this.currentContactId &&
+      document.getElementById('main-container')?.classList.contains('chat-open')
+    ) {
+      // Pop the search entry. Only a different chat replaces it below.
+      this.savedSearch?.close();
+      this.closeCommandPalette({ restoreFocus: true });
+      return;
+    }
     const replaceSearch = this.savedSearch?.close(this.isMobile());
     try {
       this.closeCommandPalette();

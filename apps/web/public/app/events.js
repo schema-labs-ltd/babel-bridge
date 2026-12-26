@@ -2,7 +2,7 @@
 
 import { bindViewingInterruptions } from '../read-receipts.js?v=20261226-receipts';
 import { ignoreShortcut } from './keyboard.js';
-import { bindSavedSearch } from './saved-search.js?v=20261226-match';
+import { bindSavedSearch } from './saved-search.js?v=20261226-reselect';
 import { observeComposer } from './composer-layout.js?v=20261220-composer';
 import { changePreview } from './conversation-scroll.js?v=20261220-history';
 
