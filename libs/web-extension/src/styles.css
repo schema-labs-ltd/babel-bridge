@@ -663,6 +663,15 @@ dialog strong {
   font-size: 15px;
   overflow-wrap: anywhere;
 }
+#confirm-quote {
+  margin: 0;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 6em;
+  overflow: auto;
+  line-height: 1.45;
+}
 .final-text {
   background: var(--outgoing);
   padding: 16px;

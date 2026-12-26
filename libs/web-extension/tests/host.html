@@ -96,6 +96,8 @@
           contentType: "text",
         },
       ];
+      if (options.longQuote)
+        messages[0].text = "<em>Sample</em> " + "x".repeat(500);
       if (options.xss) contacts[0].name = "<img src=x onerror=alert(1)>";
       const sourceOnlyContacts = [
         {
@@ -256,14 +258,16 @@
         const count = (heldCounts.get(name) || 0) + 1;
         heldCounts.set(name, count);
         const enabled =
-          name === "read_unified_messages"
-            ? (options.holdFeed && count === 1) ||
-              (options.holdOlder && args.before_message_id)
-            : name === "open_chat"
-              ? options.holdSource
-              : name === "read_messages"
-                ? options.holdChat
-                : false;
+          name === "prepare_message"
+            ? options.holdPrepare && count === 1
+            : name === "read_unified_messages"
+              ? (options.holdFeed && count === 1) ||
+                (options.holdOlder && args.before_message_id)
+              : name === "open_chat"
+                ? options.holdSource
+                : name === "read_messages"
+                  ? options.holdChat
+                  : false;
         if (!enabled) return;
         return new Promise((resolve, reject) =>
           window.pending.push({ name, args, resolve, reject }),
@@ -424,7 +428,8 @@
               if (options.slowPrepare)
                 await new Promise((resolve) => setTimeout(resolve, 500));
               result = structured({
-                preparationToken: "synthetic-preview",
+                preparationToken:
+                  "synthetic-preview-" + (args.reply_to_message_id || "plain"),
                 expiresAt: options.expired
                   ? Date.now() - 1
                   : Date.now() + 60000,
@@ -433,7 +438,11 @@
                 finalText: "À bientôt !",
                 translated: true,
                 targetLanguage: "French",
-                replyToMessageId: args.reply_to_message_id,
+                replyToMessageId: options.wrongQuote
+                  ? "unexpected"
+                  : options.missingQuote
+                    ? null
+                    : args.reply_to_message_id,
               });
             } else if (name === "send_message" || name === "reply_to_message") {
               if (sendFailures-- > 0) throw Error("Synthetic timeout");
