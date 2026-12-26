@@ -146,6 +146,12 @@
   background: rgba(var(--accent-rgb), 0.12);
   border-inline-start: 4px solid var(--accent-color);
 }
+#saved-search mark {
+  color: #302108;
+  background: #ffdf85;
+  border-radius: 3px;
+  box-decoration-break: clone;
+}
 #saved-search .saved-match {
   display: inline-block;
   font-size: 12px;

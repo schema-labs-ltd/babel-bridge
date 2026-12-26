@@ -6,6 +6,14 @@ How the apps behave for everyday messaging. Setup and deployment are in the [REA
 
 Incoming messages send WhatsApp read receipts only after they remain visible for 0.7 seconds in the active app or browser tab. This applies to conversations, combined Messages, and the selected full-screen media item. Loading, syncing, translating, and offscreen messages do not send receipts. Viewed IDs are queued offline and retried after reconnecting; group receipts preserve the original sender, and WhatsApp read-receipt privacy settings still apply.
 
+## Find a saved message
+
+If you remember a phrase but have forgotten which chat it came from, choose **Search messages** beside **Search chats** in the web inbox. Enter the words in order and choose **Search**. Capitalisation can differ. Punctuation counts, so try a shorter phrase if a result is missing.
+
+Search checks text your server has already saved, including originals, translations, captions and voice note transcripts. It shows the newest matches first. A search can reach the end of a batch without finding a match. Choose **Search older** to keep looking when that button appears.
+
+Open a result to jump to the highlighted phrase. You can read up to six messages on either side and choose **Back to results** to return to your place. Previewing a result leaves messages unread and does not download attachments or start a translation. Choose **Open chat** to enter the conversation, where the usual [read receipt rules](#read-receipts) apply.
+
 ## Translation
 
 Translation defaults **off for every person and group**, including existing conversations. Open **Conversation settings → Translate messages** to enable it for a particular chat. The server saves the choice by conversation ID and shares it across web, iOS/iPadOS, macOS, and unified **Messages**. In Messages, long-press or right-click a message's conversation heading to open those same settings. Disabled conversations send text and captions as written and voice notes as original recordings, without language detection or other translation AI calls. Disabling also cancels queued incoming translations and releases pending notifications; saved language, style, and original-follow-up preferences are retained.

@@ -5,6 +5,7 @@ import {
   checkContext,
   checkPage,
   contextTarget,
+  splitMatch,
   readSaved,
 } from '../public/app/saved-search-data.js';
 import { sessionMethods } from '../public/app/session.js';
@@ -167,4 +168,21 @@ test('no request until the account contacts are installed; a missing message dif
   assert.equal(await load(), null);
   app.reliableFetch = async () => ({ status: 503 });
   await assert.rejects(load(), /Search unavailable/);
+});
+
+test('saved matches retain the original spelling and character offsets', () => {
+  for (const [text, query, parts] of [
+    ['İ🌿 HÉLLO hello', 'héllo', ['İ🌿 ', 'HÉLLO', ' hello']],
+    ['…κόσμος…', 'ΚΌΣΜΟΣ', ['…', 'κόσμος', '…']],
+    ['aa a', 'a', ['', 'a', 'a a']],
+    ['a\nb', '\n', ['a', '\n', 'b']],
+    ['before <img> after', '<IMG>', ['before ', '<img>', ' after']],
+  ]) {
+    assert.deepEqual(splitMatch(text, query), parts);
+    assert.equal(parts.join(''), text);
+  }
+  const symbols = '.*+?^${}()|[]\\🌲';
+  assert.deepEqual(splitMatch(symbols, symbols), ['', symbols, '']);
+  assert.equal(splitMatch('no match', '.*'), null);
+  assert.equal(splitMatch('text', ''), null);
 });
