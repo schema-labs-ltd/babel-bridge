@@ -216,7 +216,7 @@ struct PhotoGalleryViewer: View {
     let reply: (ChatMessage) -> Void
     let aiReply: (ChatMessage) -> Void
     @State private var selectedIndex: Int?
-    @State private var showOriginal = false
+    @State private var showAlternate = false
 
     private var index: Int {
         PhotoGalleryLayout.page(after: 0, current: selectedIndex ?? messages.firstIndex(where: { $0.id == initialPhotoID }) ?? 0, count: messages.count)
@@ -232,7 +232,7 @@ struct PhotoGalleryViewer: View {
         // On a partially open iPhone Duo the photo fills one pane and the details the other.
         FoldAwareMediaLayout {
             #if os(iOS)
-            TabView(selection: Binding(get: { index }, set: { selectedIndex = $0; showOriginal = false })) {
+            TabView(selection: Binding(get: { index }, set: { selectedIndex = $0; showAlternate = false })) {
                 ForEach(Array(messages.enumerated()), id: \.element.id) { offset, original in
                     page(for: current(original), paged: true).tag(offset)
                 }
@@ -278,7 +278,8 @@ struct PhotoGalleryViewer: View {
     }
 
     private var details: some View {
-        VStack(spacing: 10) {
+        let choice = MessageTextChoice(message, showAlternate: showAlternate)
+        return VStack(spacing: 10) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     if let context = message.content?.replyContext {
@@ -286,7 +287,7 @@ struct PhotoGalleryViewer: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if message.contentText != nil {
-                        Text(MessageTextLinkifier.attributedString(from: showOriginal ? (message.alternateText ?? message.displayText) : message.displayText))
+                        Text(MessageTextLinkifier.attributedString(from: choice.text))
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if let reactions = message.reactions, !reactions.isEmpty {
@@ -320,8 +321,8 @@ struct PhotoGalleryViewer: View {
                             Task { await session.translate(selected) }
                         }
                     }
-                    if message.alternateText != nil {
-                        Button(showOriginal ? "Show translated" : "Show original") { showOriginal.toggle() }
+                    if let action = choice.action {
+                        Button(action.title) { showAlternate.toggle() }
                     }
                     if message.canGenerateAIReply {
                         Button("AI reply", systemImage: "sparkles") {
@@ -354,6 +355,6 @@ struct PhotoGalleryViewer: View {
 
     private func move(_ offset: Int) {
         selectedIndex = PhotoGalleryLayout.page(after: offset, current: index, count: messages.count)
-        showOriginal = false
+        showAlternate = false
     }
 }

@@ -14,19 +14,8 @@ extension MessageBubble {
         #endif
     }
 
-    /// The text Copy puts on the pasteboard: what the bubble shows, for text and captions.
-    var copyText: String? {
-        // An album shows the caption of whichever photo has one, so Copy takes that one.
-        let source = albumMessages.count > 1
-            ? albumMessages.first { !($0.content?.caption?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) }
-            : message
-        guard let source, source.normalizedContentType != "revoked",
-              source.contentText != nil || Self.usesInlineTextContent(source) else { return nil }
-        return showAlternate ? (source.alternateText ?? source.displayText) : source.displayText
-    }
-
-    private static func usesInlineTextContent(_ message: ChatMessage) -> Bool {
-        ["text", "conversation", "extendedtextmessage"].contains(message.normalizedContentType)
+    var textChoice: MessageTextChoice {
+        MessageTextChoice(message, album: albumMessages, showAlternate: showAlternate)
     }
 
     func copyToPasteboard(_ text: String) {
@@ -40,15 +29,14 @@ extension MessageBubble {
 
     var messageMetadata: some View {
         HStack(spacing: 6) {
-            if message.isTranslated {
+            if let action = textChoice.action {
                 Button {
                     withAnimation(.snappy) { showAlternate.toggle() }
                 } label: {
-                    Image(systemName: showAlternate ? "character" : "character.bubble")
-
+                    Image(systemName: action == .original ? "character.bubble" : "character")
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(showAlternate ? "Show translated message" : "Show original message")
+                .accessibilityLabel(action.label(caption: textChoice.isCaption))
             }
             if isBusy { ProgressView().controlSize(.mini) }
             if isStarred { Image(systemName: "star.fill").foregroundStyle(.yellow) }
@@ -278,7 +266,7 @@ extension MessageBubble {
             if pendingSend.failed {
                 Button("Resend", systemImage: "arrow.clockwise") { session.retrySend(pendingSend.id) }
             }
-            if let copyText {
+            if let copyText = textChoice.copyText {
                 Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(copyText) }
             }
             if pendingSend.failed {
@@ -323,7 +311,7 @@ extension MessageBubble {
         if actionTargets.contains(where: AppSession.canForward) {
             Button("Forward", systemImage: "arrowshape.turn.up.right") { chosenTargets = actionTargets; showForward = true }
         }
-        if let copyText {
+        if let copyText = textChoice.copyText {
             Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(copyText) }
         }
         if message.isFromMe {
@@ -339,9 +327,9 @@ extension MessageBubble {
         if message.ownReactionEmoji != nil {
             Button("Remove reaction", systemImage: "minus.circle") { react("") }
         }
-        if message.alternateText != nil {
+        if let action = textChoice.action {
             Divider()
-            Button(showAlternate ? "Show translated" : "Show original", systemImage: "arrow.left.arrow.right") {
+            Button(action.title, systemImage: "arrow.left.arrow.right") {
                 showAlternate.toggle()
             }
         }

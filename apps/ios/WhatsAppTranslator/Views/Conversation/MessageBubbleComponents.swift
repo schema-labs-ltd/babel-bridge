@@ -5,9 +5,68 @@ import UIKit
 import AppKit
 #endif
 
+/// The same choice drives the visible text, Copy, the menu and VoiceOver.
+/// A sent draft normally starts on the original. Received messages normally
+/// start on the translation. Check the text itself for stored outgoing echoes.
+struct MessageTextChoice {
+    enum Action: Equatable {
+        case original, translation
+
+        var title: String { self == .original ? "Show original" : "Show translation" }
+
+        func label(caption: Bool) -> String {
+            if caption { return self == .original ? "Show original caption" : "Show translated caption" }
+            return self == .original ? "Show original message" : "Show translated message"
+        }
+    }
+
+    let text: String
+    let copyText: String?
+    let action: Action?
+    let isCaption: Bool
+
+    init(_ message: ChatMessage, album: [ChatMessage] = [], showAlternate: Bool) {
+        let source = album.count > 1 ? album.first(where: Self.hasCaption) : message
+        guard let source, !["revoked", "deleted"].contains(source.normalizedContentType) else {
+            text = message.displayText
+            copyText = nil
+            action = nil
+            isCaption = false
+            return
+        }
+
+        let kind = source.normalizedContentType
+        let inline = ["text", "conversation", "extendedtextmessage"].contains(kind)
+        isCaption = Self.hasCaption(source) && ["image", "video", "document"].contains(kind)
+        let primary = source.displayText
+        // VoiceTranslationPlayer has its own recording and transcript controls.
+        if source.isTranslated, isCaption || (inline && source.standaloneEmojiText == nil),
+           let translated = Self.nonblank(source.translatedText),
+           let original = Self.nonblank(source.originalText) ?? source.contentText,
+           original != translated, primary == original || primary == translated {
+            let showingTranslation = (primary == translated) != showAlternate
+            text = showingTranslation ? translated : original
+            action = showingTranslation ? .original : .translation
+        } else {
+            text = primary
+            action = nil
+        }
+        copyText = inline || source.contentText != nil ? text : nil
+    }
+
+    private static func hasCaption(_ item: ChatMessage) -> Bool {
+        nonblank(item.content?.caption) != nil
+    }
+
+    private static func nonblank(_ value: String?) -> String? {
+        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return value
+    }
+}
+
 struct PhotoAlbumGrid: View {
     let messages: [ChatMessage]
-    let showAlternate: Bool
+    let caption: String?
     let images: [String: PlatformImage]
     let loadingIDs: Set<String>
     let failedIDs: Set<String>
@@ -50,8 +109,8 @@ struct PhotoAlbumGrid: View {
                 }
             }
             Text("\(messages.count) photos").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            if let caption = messages.first(where: { !($0.content?.caption?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) }) {
-                Text(MessageTextLinkifier.attributedString(from: showAlternate ? (caption.alternateText ?? caption.displayText) : caption.displayText))
+            if let caption {
+                Text(MessageTextLinkifier.attributedString(from: caption))
                     .font(.body).lineLimit(2)
             }
         }

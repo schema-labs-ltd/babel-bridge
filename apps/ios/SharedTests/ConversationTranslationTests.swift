@@ -66,6 +66,83 @@ final class ConversationTranslationTests: XCTestCase {
 }
 
 @MainActor
+final class MessageTextChoiceTests: XCTestCase {
+    func testSentDraftOffersTranslationFirstAndIncomingDoesTheReverse() throws {
+        let samples = try XCTUnwrap(ChatMessage.demoMessages["virag@s.whatsapp.net"])
+        let sent = try XCTUnwrap(samples.first { $0.isFromMe && $0.isTranslated })
+        let received = try XCTUnwrap(samples.first { !$0.isFromMe && $0.isTranslated })
+        for message in [sent, received] {
+            for showAlternate in [false, true] {
+                let choice = MessageTextChoice(message, showAlternate: showAlternate)
+                let showsOriginal = message.isFromMe != showAlternate
+                XCTAssertEqual(choice.text, showsOriginal ? message.originalText : message.translatedText)
+                XCTAssertEqual(choice.copyText, choice.text)
+                XCTAssertEqual(choice.action?.title, showsOriginal ? "Show translation" : "Show original")
+                XCTAssertEqual(choice.action?.label(caption: choice.isCaption),
+                               showsOriginal ? "Show translated message" : "Show original message")
+            }
+        }
+    }
+
+    func testAlbumActionsAndCopyFollowTheFirstVisibleCaption() throws {
+        let blank = try media("first", caption: " \n")
+        let caption = try media("second", caption: "Hello")
+        let other = try media("third", caption: "Other", translated: "Más")
+        let album = [blank, caption, other]
+        let draft = MessageTextChoice(blank, album: album, showAlternate: false)
+        XCTAssertEqual(draft.copyText, "Hello")
+        XCTAssertEqual(draft.action?.label(caption: draft.isCaption), "Show translated caption")
+        let translation = MessageTextChoice(blank, album: album, showAlternate: true)
+        XCTAssertEqual(translation.text, "Szia")
+        XCTAssertEqual(translation.copyText, translation.text)
+        XCTAssertEqual(translation.action?.title, "Show original")
+        let single = MessageTextChoice(caption, showAlternate: true)
+        XCTAssertEqual(single.text, translation.text)
+        XCTAssertEqual(single.action?.label(caption: single.isCaption), "Show original caption")
+        let incoming = try media("received", caption: "Hello", fromMe: false)
+        XCTAssertEqual(MessageTextChoice(incoming, showAlternate: false).action, .original)
+        XCTAssertEqual(MessageTextChoice(incoming, showAlternate: true).copyText, "Hello")
+    }
+
+    func testNoTextToggleForEmptyIdenticalOrUnavailableVersions() throws {
+        let blank = try media("first", caption: " ")
+        let same = try media("same", caption: "Hello", translated: "Hello")
+        let audio = try media("audio", caption: "", kind: "audio")
+        let missing = try media("missing", caption: "Hello", translated: "\n")
+        let revoked = try media("deleted", caption: "Hello", kind: "revoked")
+        for message in [blank, same, audio, missing, revoked] {
+            let choice = MessageTextChoice(message, showAlternate: true)
+            XCTAssertNil(choice.action)
+            XCTAssertEqual(choice.text, message.displayText)
+        }
+        XCTAssertNil(MessageTextChoice(revoked, showAlternate: false).copyText)
+        XCTAssertNil(MessageTextChoice(blank, album: [blank, blank], showAlternate: false).copyText)
+        XCTAssertNil(MessageTextChoice(same, album: [same, try media("later", caption: "Hello")],
+                                      showAlternate: false).action)
+    }
+
+    func testOutgoingEchoThatAlreadyDisplaysTheTranslationOffersOriginal() throws {
+        let echo = try media("echo", caption: "Szia", original: "Hello")
+        let choice = MessageTextChoice(echo, showAlternate: false)
+        XCTAssertEqual(choice.text, "Szia")
+        XCTAssertEqual(choice.action, .original)
+        XCTAssertEqual(MessageTextChoice(echo, showAlternate: true).text, "Hello")
+    }
+
+    private func media(_ id: String, caption: String, kind: String = "image",
+                       fromMe: Bool = true, original: String? = nil,
+                       translated: String = "Szia") throws -> ChatMessage {
+        let object: [String: Any] = [
+            "id": id, "contactId": "example", "timestamp": 123, "isFromMe": fromMe,
+            "isForwarded": false, "chatType": "private", "contentType": kind,
+            "content": ["type": kind, "caption": caption],
+            "originalText": original ?? caption, "translatedText": translated, "isTranslated": true
+        ]
+        return try JSONDecoder().decode(ChatMessage.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+}
+
+@MainActor
 final class PendingAIReplyTests: XCTestCase {
     private func incoming() throws -> ChatMessage {
         let json = #"{"id":"source","contactId":"family@g.us","timestamp":100,"isFromMe":false,"isForwarded":false,"chatType":"group","contentType":"Image","content":{"caption":"Dinner?"},"isTranslated":false}"#
