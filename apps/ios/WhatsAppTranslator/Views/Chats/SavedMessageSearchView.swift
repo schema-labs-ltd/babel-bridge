@@ -53,7 +53,10 @@ struct SavedMessageSearchView: View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Words or phrase", text: Binding(get: { model.query }, set: model.edit))
+                TextField("Words or phrase", text: Binding(
+                    get: { model.query },
+                    set: { model.edit($0) }
+                ))
                     .textFieldStyle(.plain)
                     .autocorrectionDisabled()
                     #if os(iOS)
@@ -61,7 +64,7 @@ struct SavedMessageSearchView: View {
                     .submitLabel(.search)
                     #endif
                     .focused($typing)
-                    .onSubmit(submit)
+                    .onSubmit { submit() }
                     .accessibilityIdentifier("saved-search-input")
                 if !model.query.isEmpty {
                     Button {
@@ -76,7 +79,7 @@ struct SavedMessageSearchView: View {
             .padding(.horizontal, 12)
             .frame(minHeight: 40)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-            Button("Search", action: submit)
+            Button("Search") { submit() }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.loading || model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("saved-search-submit")
@@ -97,7 +100,7 @@ struct SavedMessageSearchView: View {
                 Label("Messages changed", systemImage: "arrow.clockwise")
             } description: {
                 Text("Search again to see current results.")
-            } actions: { Button("Search again", action: submit) }
+            } actions: { Button("Search again") { submit() } }
         } else if model.failure == .signInRequired {
             ContentUnavailableView("Sign in again", systemImage: "lock",
                                    description: Text(SavedMessageReader.Failure.signInRequired.searchDescription))
