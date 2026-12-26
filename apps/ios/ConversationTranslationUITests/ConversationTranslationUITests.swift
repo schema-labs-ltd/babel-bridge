@@ -154,6 +154,14 @@ final class ConversationTranslationUITests: XCTestCase {
         let caption = app.staticTexts["A sample video to try full screen and picture in picture."].firstMatch
         XCTAssertTrue(caption.waitForExistence(timeout: 5))
         video.tap()
+        // Pause while AVKit's initial controls are up. During playback the
+        // controls can fade between XCTest finding Close and delivering its tap.
+        let pause = app.buttons["Pause"].firstMatch
+        guard pause.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            return XCTFail("Missing the playback control\n\(app.debugDescription)")
+        }
+        pause.tap()
+        XCTAssertTrue(app.buttons["Play"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         let player = app.descendants(matching: .any)["message-video-player"].firstMatch
         XCTAssertTrue(player.waitForExistence(timeout: 5), app.debugDescription)
         player.waitUntilStill()
@@ -170,10 +178,8 @@ final class ConversationTranslationUITests: XCTestCase {
         screenshot.name = "Video full screen"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        // A tap on the final, frozen frame can leave AVKit's controls hidden.
-        // Use Close during playback. Rotation and the screenshot can outlast
-        // the first overlay, so reveal it away from the transport buttons if
-        // needed. Tap the hittable Close button itself, just once.
+        // Reveal the controls away from the transport buttons if rotation hid
+        // them. Tap the actual Close button, never its last known position.
         let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close", "Exit Full Screen"])).firstMatch
         if !done.exists || !done.isHittable {
             player.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.32)).tap()
