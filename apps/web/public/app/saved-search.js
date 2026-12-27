@@ -1,3 +1,4 @@
+import { rememberReading } from './conversation-scroll.js?v=20261227-dialog';
 import { ignoreShortcut } from './keyboard.js';
 import {
   canSearch,
@@ -157,7 +158,7 @@ export function bindSavedSearch(app) {
   }
   // A single mobile Back entry contains no query, chat or message data.
   // Reopening during history.back() waits for its pop before marking again.
-  let returnFocus;
+  let returnFocus, restorePlace;
   let returning = false;
   let mobile = false;
   function markOpen() {
@@ -179,6 +180,8 @@ export function bindSavedSearch(app) {
       if (document.activeElement === control) break;
     }
     returnFocus = null;
+    restorePlace?.();
+    restorePlace = null;
     if (!returning && history.state?.savedSearch) {
       if (replacing === true) return true;
       returning = true;
@@ -366,6 +369,10 @@ export function bindSavedSearch(app) {
   function open(trigger) {
     if (dialog.open) return;
     returnFocus = trigger;
+    restorePlace = rememberReading(
+      app,
+      document.getElementById('messages-list'),
+    );
     session = app.avatarSession;
     session?.signal.addEventListener('abort', close);
     reset(prompt);

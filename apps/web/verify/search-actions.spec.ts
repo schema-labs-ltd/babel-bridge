@@ -1,13 +1,33 @@
-import { expect, FAKE, openApp, openChat, test } from "./support.ts";
+import { expect, openApp, openChat, test } from "./support.ts";
 
 test("search from a chat returns to its draft, quote and visible trigger", async ({
   page,
   guard,
 }, info) => {
+  // Use a stable conversation. Lucía receives a timed message from the bridge.
+  // Keep the first day in view with a short, scrollable chat on small screens.
+  const chat = "447700900003@s.whatsapp.net";
+  const messages = Array.from(
+    { length: page.viewportSize()!.height < 700 ? 4 : 12 },
+    (_, i) => ({
+      id: "search-anchor-" + i,
+      timestamp: 1797638400000 + i * 1000 + (i >= 3 ? 86_400_000 : 0),
+      contactId: chat,
+      isFromMe: false,
+      content: { type: "text", body: "Saved message " + i },
+    }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/messages/" + encodeURIComponent(chat),
+    (route) => route.fulfill({ json: { messages, hasMore: false } }),
+  );
+  await page.route("**/api/contacts/*/read", (route) =>
+    route.fulfill({ json: { success: true, unreadCount: 0 } }),
+  );
   await openApp(page);
   const inbox = page.locator("#inbox-search-input");
-  await inbox.fill("Lucía");
-  await openChat(page, FAKE.lucia);
+  await inbox.fill("Sam");
+  await openChat(page, chat);
   const mobile = await page.locator("#back-button").isVisible();
   const menu = page.locator("#chat-menu-button");
   const draft = page.locator("#message-input");
@@ -46,7 +66,14 @@ test("search from a chat returns to its draft, quote and visible trigger", async
   await expect(quote).toBeVisible();
   const before = page.url();
   const quoted = await quote.textContent();
-  const position = await list.evaluate((el) => el.scrollTop);
+  await guard.waitForApiIdle();
+  const position = await list.evaluate((el) => {
+    // WebKit scrolls the first reply control into view. Keep that native
+    // position, or scroll into history on browsers that leave it at the top.
+    if (!el.scrollTop) el.scrollTop = (el.scrollHeight - el.clientHeight) / 3;
+    return el.scrollTop;
+  });
+  expect(position).toBeGreaterThan(0);
   const requests: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
@@ -60,7 +87,7 @@ test("search from a chat returns to its draft, quote and visible trigger", async
     await expect(draft).toHaveValue("Quote in progress");
     await expect(quote).toBeVisible();
     expect(await quote.textContent()).toBe(quoted);
-    await expect(inbox).toHaveValue("Lucía");
+    await expect(inbox).toHaveValue("Sam");
     await expect(current).toBeHidden();
     expect(await list.evaluate((el) => el.scrollTop)).toBeCloseTo(position, 0);
   };
@@ -125,10 +152,10 @@ test("search from a chat returns to its draft, quote and visible trigger", async
   await palette.press("Enter");
   await expect(inbox).toBeVisible();
   await expect(inbox).toBeFocused();
-  await expect(inbox).toHaveValue("Lucía");
+  await expect(inbox).toHaveValue("Sam");
   if (mobile) {
     await expect(draft).toBeHidden();
-    await openChat(page, FAKE.lucia);
+    await openChat(page, chat);
     await expect(draft).toHaveValue("Quote in progress");
     await menu.press("/");
     await expect(inbox).toBeFocused();
