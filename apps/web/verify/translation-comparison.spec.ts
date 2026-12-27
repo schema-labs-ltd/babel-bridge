@@ -24,6 +24,9 @@ test("Compare translations without leaving a reply or sending message text", asy
     isFromMe: true,
     content: { type: "text", body: "Sample " + i },
   }));
+  // The preceding message reflows across many lines on a phone. The new
+  // landscape scroll range can be shorter than the original reading offset.
+  rows[11].content.body = "A long message before the comparison. ".repeat(120);
   const incoming = {
     ...rows[12],
     id: 't"] & #. /[b',
@@ -183,11 +186,13 @@ test("Compare translations without leaving a reply or sending message text", asy
   await expect(input).toHaveValue("My unfinished reply");
   await expect(preview).toContainText("Sample 27");
 
+  const beforeResize = await offset();
   await activate(trigger);
   const size = page.viewportSize()!;
   for (const viewport of [
     { width: 320, height: 640 },
     { width: 844, height: 390 },
+    { width: 1366, height: 1024 },
     size,
   ]) {
     await page.setViewportSize(viewport);
@@ -221,6 +226,20 @@ test("Compare translations without leaving a reply or sending message text", asy
   }
   await activate(close);
   await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport();
+  expect(await offset()).toBeCloseTo(beforeResize, 0);
+
+  // A reader can also dismiss the dialog without rotating back. The old
+  // offset may fall outside the new viewport, but the action must be visible.
+  await activate(trigger);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(close).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport();
+  await expect(input).toHaveValue("My unfinished reply");
+  await expect(preview).toContainText("Sample 27");
+  await page.setViewportSize(size);
 
   const sent = list.getByRole("button", action).nth(1);
   await activate(sent);

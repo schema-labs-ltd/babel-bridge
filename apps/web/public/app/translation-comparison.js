@@ -2,6 +2,7 @@ import {
   conversationPoint,
   sameConversation,
 } from './conversation-context.js?v=20261220-quote';
+import { rememberReading } from './conversation-scroll.js?v=20261227-dialog';
 import { ignoreShortcut } from './keyboard.js';
 
 function available(...values) {
@@ -102,6 +103,7 @@ export function compareTranslation(app, trigger) {
   const versions = read();
   if (!versions) return;
   app.translationComparison?.close();
+  const restorePlace = rememberReading(app, list);
   const dialog = element('dialog');
   dialog.id = 'translation-comparison';
   dialog.setAttribute('aria-labelledby', 'translation-comparison-title');
@@ -144,8 +146,17 @@ export function compareTranslation(app, trigger) {
     dialog.close();
     dialog.remove();
     dialog.replaceChildren();
-    if (!session?.signal.aborted)
-      currentTrigger()?.focus({ preventScroll: true });
+    if (session?.signal.aborted) return;
+    const target = currentTrigger();
+    if (!target) return;
+    restorePlace?.();
+    // If the screen stayed rotated, the original offset might now be
+    // outside the conversation. Keep the action reachable in that case.
+    const clip = list.getBoundingClientRect();
+    const bounds = target.getBoundingClientRect();
+    if (bounds.bottom <= clip.top || bounds.top >= clip.bottom)
+      target.scrollIntoView({ block: 'nearest' });
+    target.focus({ preventScroll: true });
   }
   function check() {
     if (closed) return false;
