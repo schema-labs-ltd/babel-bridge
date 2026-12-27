@@ -146,7 +146,7 @@ final class ConversationTranslationUITests: XCTestCase {
     }
     func testVideoOpensFullScreenAndReturnsToTheSameMessage() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "-demoVideo"]
+        app.launchArguments = ["-demo", "-demoVideo", "-demoPauseVideo"]
         app.launch()
         // Tapping the bubble opens the shared player full screen and plays it.
         let video = app.named("Play video full screen")
@@ -154,8 +154,12 @@ final class ConversationTranslationUITests: XCTestCase {
         let caption = app.staticTexts["A sample video to try full screen and picture in picture."].firstMatch
         XCTAssertTrue(caption.waitForExistence(timeout: 5))
         video.tap()
-        let player = app.descendants(matching: .any)["message-video-player"].firstMatch
-        XCTAssertTrue(player.waitForExistence(timeout: 5), app.debugDescription)
+        // Wait for actual playback. Pausing the fixture on its media clock
+        // avoids racing the system controls as they fade on a busy simulator.
+        let player = app.descendants(matching: .any)["message-video-player-paused"].firstMatch
+        guard player.waitForExistence(timeout: 15) else {
+            return XCTFail("Video did not play through the first second\n\(app.debugDescription)")
+        }
         player.waitUntilStill()
         XCTAssertGreaterThan(player.frame.width, app.frame.width * 0.95, app.debugDescription)
         XCTAssertGreaterThan(player.frame.height, app.frame.height * 0.95, app.debugDescription)
@@ -163,25 +167,27 @@ final class ConversationTranslationUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         if UIDevice.current.userInterfaceIdiom == .phone {
             XCUIDevice.shared.orientation = .landscapeLeft
+            let deadline = Date().addingTimeInterval(8)
+            while app.frame.width <= app.frame.height && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            }
+            player.waitUntilStill()
             XCTAssertGreaterThan(app.frame.width, app.frame.height)
         }
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Video full screen"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        // The 60-second fixture plays once. AVKit hides controls in less
-        // time than a busy simulator can take to deliver a tap. Let the
-        // clip finish before looking up Close. At the end some versions
-        // show Play or Replay automatically and others hide all controls.
-        let idle = player.buttons.matching(NSPredicate(format: "label IN %@", ["Play", "Replay"])).firstMatch
-        _ = idle.waitForExistence(timeout: 70)
+        // Reveal the controls away from the transport buttons if rotation hid
+        // them. Tap the actual Close button, never its last known position.
         let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close", "Exit Full Screen"])).firstMatch
-        if !done.exists || !done.isHittable {
-            player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+        if !done.wait(for: \.isHittable, toEqual: true, timeout: 2) {
+            player.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.32)).tap()
+            guard done.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+                return XCTFail("Missing the full-screen close control\n\(app.debugDescription)")
+            }
         }
-        guard done.wait(for: \.isHittable, toEqual: true, timeout: 10) else {
-            return XCTFail("Missing the full-screen close control\n\(app.debugDescription)")
-        }
+        XCTAssertTrue(app.buttons["Play"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         done.tap()
         XCTAssertTrue(player.waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(caption.wait(for: \.isHittable, toEqual: true, timeout: 5),
