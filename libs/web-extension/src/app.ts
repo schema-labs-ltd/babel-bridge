@@ -11,7 +11,6 @@ import {
   drawFeed,
   loadFeed,
   loadMessages,
-  searchTimer,
   selectChat,
   showChats,
   showFeed,
@@ -98,9 +97,12 @@ app.ontoolresult = (result) => {
       void selectChat(initial.contact, initial).catch((reason) =>
         error(reason),
       );
-      void loadContacts();
+      if (!state.loadingList) void loadContacts();
     } else if (initial.contacts) {
+      // Host results carry no query or filter to match against the user's search.
+      if (state.query || state.filter !== "all" || state.loadingList) return;
       ++state.listGeneration;
+      state.hasContactPage = true;
       state.loadingList = false;
       state.contacts = initial.contacts;
       state.chatCursor =
@@ -125,7 +127,9 @@ app.ontoolcancelled = () => {
   ++state.draftRevision;
   state.busy = false;
   state.loadingChat = false;
+  clearTimeout(state.searchTimer);
   state.loadingList = false;
+  if (state.view === "chats") drawContacts();
   state.loadingFeed = false;
   invalidatePreparation();
   controls();
@@ -147,7 +151,7 @@ app.onteardown = async () => {
   ++state.chatGeneration;
   ++state.actionGeneration;
   ++state.listGeneration;
-  clearTimeout(searchTimer);
+  clearTimeout(state.searchTimer);
   state.drafts.clear();
   state.prepared = null;
   state.feedMessages = [];

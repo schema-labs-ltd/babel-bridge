@@ -15,6 +15,9 @@ extension AppSession {
         case "message", "reaction", "message_updated":
             if recoveryTask != nil { recoveryNeedsAnotherPass = true }
             guard let message = event.message else { return }
+            if event.type == "message_updated" || message.normalizedContentType == "revoked" || message.isEdited {
+                for notify in savedSearchObservers.values { notify(message.id) }
+            }
             let affectedID = message.isReaction ? message.content?.targetMessageId : message.id
             var conversation = messages[message.contactId] ?? []
             // A feed message can be outside the conversation's currently loaded page.
@@ -65,6 +68,9 @@ extension AppSession {
             liveUpdatesReconnecting = true
             scheduleConnectingIndicator()
         case "live_restored", "resync", "send_result":
+            if event.type != "send_result" {
+                for notify in savedSearchObservers.values { notify(nil) }
+            }
             if event.type == "live_restored" { AppLog.live.notice("Live updates restored") }
             clearConnectingIndicator()
             if recoveryTask != nil { recoveryNeedsAnotherPass = true; return }

@@ -13,11 +13,15 @@ export class ViewedMessageTracker {
     this.paused = false;
   }
 
+  interrupt() {
+    // Losing sight of the chat only cancels unfinished views. Already
+    // earned receipts can still be delivered or retried.
+    this.since.clear();
+  }
+
   setPaused(paused) {
     this.paused = paused;
-    // The password screen breaks continuous viewing. Keep receipts that
-    // were already earned while the chat was visible.
-    if (paused) this.since.clear();
+    if (paused) this.interrupt();
   }
 
   sample(messages, { active, now }) {
@@ -150,4 +154,55 @@ export function visibleIncoming(rows, viewport, messages, contactId) {
     visible.push(messages[index]);
   }
   return visible;
+}
+
+const overlays = '.modal, .overlay, #command-palette';
+
+export function chatIsCovered() {
+  for (const el of document.querySelectorAll(`${overlays}, dialog[open]`)) {
+    if (
+      !el.classList.contains('hidden') &&
+      el.getBoundingClientRect().height > 0 &&
+      getComputedStyle(el).visibility === 'visible'
+    )
+      return true;
+  }
+  return false;
+}
+
+// Browsers can suspend the sampling timer in the background. A dialog can
+// also open and close between ticks. Watch just the app's overlay elements,
+// never the message list or its descendants.
+export function bindViewingInterruptions(interrupt) {
+  window.addEventListener('blur', interrupt);
+  window.addEventListener('pagehide', interrupt);
+  document.addEventListener('visibilitychange', interrupt);
+  const selector = `${overlays}, dialog`;
+  const observer = new MutationObserver((changes) => {
+    for (const change of changes) {
+      if (change.type === 'childList') {
+        for (const el of [...change.addedNodes, ...change.removedNodes]) {
+          if (!el.matches?.(selector)) continue;
+          // A newly mounted dialog may already have opened and closed.
+          interrupt();
+          if (el.isConnected) watch(el);
+        }
+      } else if (
+        change.target.getAttribute(change.attributeName) !== change.oldValue
+      ) {
+        // Reconnects can add "hidden" again to an already hidden overlay.
+        interrupt();
+      }
+    }
+  });
+  function watch(el) {
+    observer.observe(el, {
+      attributeOldValue: true,
+      attributeFilter: ['class', 'open', 'hidden', 'style'],
+    });
+  }
+  for (const el of document.querySelectorAll(selector)) watch(el);
+  // Native dialogs mount on body, and custom overlays mount on #app.
+  observer.observe(document.body, { childList: true });
+  observer.observe(document.getElementById('app'), { childList: true });
 }

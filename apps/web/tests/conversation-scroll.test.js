@@ -3,10 +3,11 @@ import test from 'node:test';
 import {
   captureReading,
   movedUp,
+  rememberReading,
   updateReading,
 } from '../public/app/conversation-scroll.js';
 
-test('paging requires upward travel in the same scrollable layout', (t) => {
+function withoutJumpButton(t) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
@@ -17,6 +18,10 @@ test('paging requires upward travel in the same scrollable layout', (t) => {
       ? Object.defineProperty(globalThis, 'document', previous)
       : delete globalThis.document,
   );
+}
+
+test('paging requires upward travel in the same scrollable layout', (t) => {
+  withoutJumpButton(t);
   const app = { currentContactId: 'one', chatVisit: Symbol() };
   const list = { clientHeight: 600, scrollHeight: 600, scrollTop: 0 };
   captureReading(app, list);
@@ -52,4 +57,45 @@ test('paging requires upward travel in the same scrollable layout', (t) => {
   updateReading(app, list);
   app.topics = { selectedId: 'topic' };
   assert.equal(movedUp(app, { ...list, scrollTop: 1 }), false);
+});
+
+test('a dialog returns to the same visible row only within the captured view', (t) => {
+  withoutJumpButton(t);
+  const app = { currentContactId: 'one', chatVisit: Symbol() };
+  const list = {
+    clientHeight: 370,
+    scrollHeight: 481,
+    scrollTop: 47,
+    getBoundingClientRect: () => ({ top: 0, bottom: 370 }),
+    querySelectorAll: () => [row],
+  };
+  let start = 76;
+  const row = {
+    dataset: { messageId: 'first' },
+    getBoundingClientRect: () => ({
+      top: start - list.scrollTop,
+      bottom: start + 90 - list.scrollTop,
+    }),
+  };
+  captureReading(app, list);
+  const resume = rememberReading(app, list);
+  list.scrollTop += 10;
+  start += 4;
+  resume();
+  assert.equal(list.scrollTop, 51);
+  assert.equal(row.getBoundingClientRect().top, 29);
+
+  const stale = rememberReading(app, list);
+  app.messageSearchQuery = 'changed';
+  list.scrollTop = 11;
+  stale();
+  assert.equal(list.scrollTop, 11);
+  captureReading(app, list);
+  app.messageSearchQuery = undefined;
+  captureReading(app, list);
+  stale();
+  assert.equal(list.scrollTop, 11);
+
+  list.scrollTop = list.scrollHeight - list.clientHeight;
+  assert.equal(rememberReading(app, list), undefined);
 });

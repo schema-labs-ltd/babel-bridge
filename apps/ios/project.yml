@@ -331,6 +331,7 @@ targets:
       - path: SharedTests/AppIconTests.swift
       - path: SharedTests/ServerURLTests.swift
       - path: SharedTests/SavedMessageReaderTests.swift
+      - path: SharedTests/SavedSearchModelTests.swift
       - path: SharedTests/FoldableLayoutTests.swift
     dependencies:
       - target: WhatsAppTranslator
@@ -367,6 +368,7 @@ targets:
       - path: SharedTests/AppIconTests.swift
       - path: SharedTests/ServerURLTests.swift
       - path: SharedTests/SavedMessageReaderTests.swift
+      - path: SharedTests/SavedSearchModelTests.swift
       - path: SharedTests/FoldableLayoutTests.swift
     dependencies:
       - target: BabelBridgeMac

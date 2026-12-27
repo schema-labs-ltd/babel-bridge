@@ -242,11 +242,13 @@ test("Search messages opens a saved match without reading or leaving the inbox",
   await expect(filter).toHaveValue("Lucía");
 
   // Explicitly opening a chat is the only step that uses normal chat reads.
-  async function openFamily() {
+  const initialSize = page.viewportSize()!;
+  async function openFamily(rotateBack = false) {
     await launch.click();
     await field.fill(query);
     await field.press("Enter");
     await hit.click();
+    if (rotateBack) await page.setViewportSize(initialSize);
     await action("Open chat").click();
     await expect(dialog).toBeHidden();
     await expect(page.locator("#chat-name")).toContainText("Family");
@@ -263,12 +265,21 @@ test("Search messages opens a saved match without reading or leaving the inbox",
     "Photos from yesterday",
   );
   await composer.fill("My reply in progress");
-  await openFamily();
+  await openFamily(mobile);
   await expect(composer).toHaveValue("My reply in progress");
   await expect(page.locator("#reply-preview")).toContainText(
     "Photos from yesterday",
   );
   await expect(filter).toHaveValue("Lucía");
+  if (mobile) {
+    // Dismissing the picker should pop its entry and leave exactly one chat.
+    await expect
+      .poll(() => page.evaluate(() => history.state?.chat))
+      .toBe("120363000000000001@g.us");
+    await page.goBack();
+    await expect(page.locator("#chat-view")).toBeHidden();
+    await expect(filter).toBeVisible();
+  }
 });
 
 test("a long caption opens at the literal translated match and respects manual scrolling", async ({

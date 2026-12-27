@@ -13,6 +13,7 @@ struct ChatListView: View {
 
     @State private var filter: ChatFilter = .all
     @State private var showArchived = false
+    @State private var savedSearch: SavedSearchModel?
 
     private var listedContacts: [Contact] {
         // Like WhatsApp, a search also finds archived chats.
@@ -39,6 +40,7 @@ struct ChatListView: View {
                     if horizontalSizeClass == .compact {
                         MainNavigationToolbar(showSettings: $showSettings)
                     }
+                    ToolbarItem(placement: .topBarLeading) { searchMessages }
                     ToolbarItem(placement: .topBarLeading) {
                         updatesToolbarButton(inVerticalBar: verticalBarEdge != nil)
                     }
@@ -86,12 +88,36 @@ struct ChatListView: View {
         #if os(macOS)
         .toolbar {
             MainNavigationToolbar(showSettings: $showSettings)
+            ToolbarItem(placement: .navigation) { searchMessages }
             ToolbarItem(placement: .navigation) { updatesToolbarButton(inVerticalBar: false) }
         }
         #endif
         .sheet(isPresented: $showSettings) {
             AppSettingsView()
         }
+        .sheet(item: $savedSearch) { model in
+            SavedMessageSearchView(model: model) { contactID in
+                guard session.selectedContactID != contactID else { return }
+                if !listedContacts.contains(where: { $0.id == contactID }) {
+                    filter = .all
+                    showArchived = session.preferences.isArchived(contactID)
+                    session.searchText = ""
+                }
+                session.selectedContactID = contactID
+            }
+        }
+    }
+
+    private var searchMessages: some View {
+        Button("Search saved messages", systemImage: "text.magnifyingglass") {
+            savedSearch = SavedSearchModel(session: session)
+        }
+        .accessibilityIdentifier("saved-search-launch")
+        .help("Search saved messages")
+        .disabled(session.requiresWhatsAppLink)
+        #if os(macOS)
+        .keyboardShortcut("f", modifiers: [.command, .shift])
+        #endif
     }
 
     /// The Updates shortcut. A vertical bar on iPhone Duo only shows items made of a title and a

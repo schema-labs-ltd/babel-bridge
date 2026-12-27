@@ -108,10 +108,34 @@ final class MessageVideoPlayback: NSObject {
             let audio = AVAudioSession.sharedInstance()
             try audio.setCategory(.playback, mode: .moviePlayback)
             try audio.setActive(true)
+            #if DEBUG
+            pauseVideoFixtureIfRequested()
+            #endif
         } catch {
             player.pause()
         }
     }
+
+    #if DEBUG
+    // Only the dismissal test holds the bundled clip. Its first second must
+    // actually play, even on a slow simulator. AVKit still owns the controls.
+    private func pauseVideoFixtureIfRequested() {
+        guard ProcessInfo.processInfo.arguments.contains("-demoPauseVideo"),
+              let fixture = Bundle.main.url(forResource: "video-playback-fixture", withExtension: "mp4"),
+              let asset = player.currentItem?.asset as? AVURLAsset, asset.url == fixture else { return }
+        Task { @MainActor [weak self] in
+            for _ in 0..<100 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self, self.isFullScreen else { return }
+                guard self.player.timeControlStatus == .playing,
+                      self.player.currentTime().seconds >= 1 else { continue }
+                self.player.pause()
+                self.controller.view.accessibilityIdentifier = "message-video-player-paused"
+                return
+            }
+        }
+    }
+    #endif
 
     func attach() { isAttached = true }
 

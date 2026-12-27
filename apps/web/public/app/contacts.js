@@ -4,8 +4,9 @@ import { avatarMethods } from './avatars.js?v=20261221-avatars';
 import { markArrivalsViewed } from './live-arrivals.js';
 import {
   ViewedMessageTracker,
+  chatIsCovered,
   visibleIncoming,
-} from '../read-receipts.js?v=20261220-sampling';
+} from '../read-receipts.js?v=20261226-receipts';
 import {
   describeMessageForPreview,
   getDraftPreview,
@@ -281,17 +282,10 @@ export const contactsMethods = {
       if (tracker.paused) return;
       const root = document.getElementById('messages-list');
       const chatView = document.getElementById('chat-view');
-      const covered = [
-        ...document.querySelectorAll('.modal, #saved-search[open]'),
-      ].some(
-        (el) =>
-          !el.classList.contains('hidden') &&
-          el.getBoundingClientRect().height > 0,
-      );
       const active =
         document.visibilityState === 'visible' &&
         document.hasFocus() &&
-        !covered &&
+        !chatIsCovered() &&
         root &&
         chatView &&
         !chatView.classList.contains('hidden') &&

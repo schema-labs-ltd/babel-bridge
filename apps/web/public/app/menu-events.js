@@ -1,5 +1,6 @@
 // Event bindings for pickers, menus, modals and keyboard shortcuts, plus mobile chat closing.
 
+import { chatIsCovered } from '../read-receipts.js?v=20261226-receipts';
 import { ignoreShortcut } from './keyboard.js';
 
 export const menuEventsMethods = {
@@ -99,6 +100,13 @@ export const menuEventsMethods = {
       ?.addEventListener('click', () => {
         this.toggleChatSearch();
         this.closeConversationMenu();
+      });
+
+    document
+      .getElementById('chat-saved-search')
+      ?.addEventListener('click', () => {
+        this.closeConversationMenu();
+        this.savedSearch?.open(document.getElementById('chat-menu-button'));
       });
 
     document
@@ -357,6 +365,7 @@ export const menuEventsMethods = {
           ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        if (!this.commandPaletteOpen && chatIsCovered()) return;
         e.preventDefault();
         if (e.repeat) return;
         if (this.commandPaletteOpen) {
@@ -377,17 +386,12 @@ export const menuEventsMethods = {
         e.key === '/' &&
         !e.metaKey &&
         !e.ctrlKey &&
-        !e.altKey
+        !e.altKey &&
+        !chatIsCovered()
       ) {
         e.preventDefault();
-        document.getElementById('inbox-search-input')?.focus();
-        document.getElementById('inbox-search-input')?.select();
+        this.focusInboxSearch();
         return;
-      }
-
-      if (!isEditable && e.key.toLowerCase() === 'w' && this.currentContactId) {
-        e.preventDefault();
-        this.toggleWorkspacePanel();
       }
 
       if (e.key === 'Escape' && !e.repeat) {

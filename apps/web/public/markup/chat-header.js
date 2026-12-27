@@ -79,7 +79,15 @@ export default `
                     type="button"
                     role="menuitem"
                   >
-                    Search messages
+                    Search this chat
+                  </button>
+                  <button
+                    id="chat-saved-search"
+                    class="chat-menu-item"
+                    type="button"
+                    role="menuitem"
+                  >
+                    Search saved messages
                   </button>
                   <button
                     id="chat-starred-toggle"

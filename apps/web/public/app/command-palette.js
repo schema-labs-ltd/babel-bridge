@@ -1,29 +1,37 @@
 // Command palette actions, search and keyboard selection.
 
 export const commandPaletteMethods = {
+  focusInboxSearch() {
+    if (this.isMobile() && this.currentContactId) this.closeChat();
+    const field = document.getElementById('inbox-search-input');
+    field?.focus();
+    field?.select();
+  },
+
   getCommandPaletteActions() {
     const actions = [
       {
-        id: 'action-dashboard',
+        id: 'action-saved-search',
         kind: 'action',
-        title: 'Go to Today dashboard',
-        subtitle: 'Return to the visitor overview and action queue',
-        keywords: 'today dashboard home overview',
+        title: 'Search saved messages',
+        subtitle: 'Find original text, translations and captions across chats',
+        keywords: 'search all messages saved history',
         run: () => {
+          const trigger = this.commandPaletteTrigger;
           this.closeCommandPalette();
-          this.closeChat();
+          this.closeConversationMenu();
+          this.savedSearch?.open(trigger);
         },
       },
       {
         id: 'action-inbox-search',
         kind: 'action',
         title: 'Search inbox',
-        subtitle: 'Focus the left-side inbox search box',
+        subtitle: 'Find a conversation in the inbox',
         keywords: 'search inbox chats filters',
         run: () => {
           this.closeCommandPalette();
-          document.getElementById('inbox-search-input')?.focus();
-          document.getElementById('inbox-search-input')?.select();
+          this.focusInboxSearch();
         },
       },
       {
@@ -75,40 +83,29 @@ export const commandPaletteMethods = {
     ];
 
     if (this.currentContactId) {
-      actions.unshift(
-        {
-          id: 'action-workspace',
-          kind: 'action',
-          title: this.workspaceExpanded
-            ? 'Collapse workspace panel'
-            : 'Expand workspace panel',
-          subtitle: 'Show or hide the conversation context card',
-          keywords: 'workspace panel context notes checklist',
-          run: () => {
-            this.closeCommandPalette();
-            this.toggleWorkspacePanel();
-          },
+      actions.splice(1, 0, {
+        id: 'action-chat-search',
+        kind: 'action',
+        title: 'Search current conversation',
+        subtitle: 'Open in-chat search and focus it immediately',
+        keywords: 'search messages current chat',
+        run: () => {
+          this.closeCommandPalette();
+          if (
+            document
+              .getElementById('chat-search-bar')
+              ?.classList.contains('hidden')
+          ) {
+            this.toggleChatSearch();
+          } else {
+            document.getElementById('chat-search-input')?.focus();
+            document.getElementById('chat-search-input')?.select();
+          }
         },
-        {
-          id: 'action-chat-search',
-          kind: 'action',
-          title: 'Search current conversation',
-          subtitle: 'Open in-chat search and focus it immediately',
-          keywords: 'search messages current chat',
-          run: () => {
-            this.closeCommandPalette();
-            if (
-              document
-                .getElementById('chat-search-bar')
-                ?.classList.contains('hidden')
-            ) {
-              this.toggleChatSearch();
-            } else {
-              document.getElementById('chat-search-input')?.focus();
-              document.getElementById('chat-search-input')?.select();
-            }
-          },
-        },
+      });
+      actions.splice(
+        3,
+        0,
         {
           id: 'action-copy-brief',
           kind: 'action',
@@ -203,10 +200,7 @@ export const commandPaletteMethods = {
           subtitle: snapshot.summary || snapshot.headline,
           rank,
           snapshot,
-          run: () => {
-            this.closeCommandPalette();
-            this.selectContact(contact.id);
-          },
+          run: () => this.selectContact(contact.id),
         };
       })
       .filter(Boolean)

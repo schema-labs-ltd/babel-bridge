@@ -1,3 +1,4 @@
+import { rememberReading } from './conversation-scroll.js?v=20261227-dialog';
 import { ignoreShortcut } from './keyboard.js';
 import {
   canSearch,
@@ -157,6 +158,7 @@ export function bindSavedSearch(app) {
   }
   // A single mobile Back entry contains no query, chat or message data.
   // Reopening during history.back() waits for its pop before marking again.
+  let returnFocus, restorePlace;
   let returning = false;
   let mobile = false;
   function markOpen() {
@@ -170,7 +172,16 @@ export function bindSavedSearch(app) {
     input.value = '';
     reset();
     dialog.close();
-    launch.focus({ preventScroll: true });
+    // The inbox can be hidden by a phone chat, including after rotation.
+    const menu = document.getElementById('chat-menu-button');
+    for (const control of [returnFocus, menu, launch]) {
+      if (!control?.isConnected || control === document.body) continue;
+      control.focus({ preventScroll: true });
+      if (document.activeElement === control) break;
+    }
+    returnFocus = null;
+    restorePlace?.();
+    restorePlace = null;
     if (!returning && history.state?.savedSearch) {
       if (replacing === true) return true;
       returning = true;
@@ -355,8 +366,13 @@ export function bindSavedSearch(app) {
     }
   }
 
-  launch.addEventListener('click', () => {
+  function open(trigger) {
     if (dialog.open) return;
+    returnFocus = trigger;
+    restorePlace = rememberReading(
+      app,
+      document.getElementById('messages-list'),
+    );
     session = app.avatarSession;
     session?.signal.addEventListener('abort', close);
     reset(prompt);
@@ -365,7 +381,8 @@ export function bindSavedSearch(app) {
     mobile = app.isMobile() || window.matchMedia('(pointer: coarse)').matches;
     markOpen();
     input.focus();
-  });
+  }
+  launch.addEventListener('click', () => open(launch));
   input.addEventListener('input', () => reset(input.value ? '' : prompt));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -390,8 +407,6 @@ export function bindSavedSearch(app) {
   chat.addEventListener('click', () => {
     const id = selected?.hit.contactId;
     if (!ready() || chat.hidden || !contact(id)) return stale();
-    // Reselecting the active chat resets its reading position and reply.
-    if (id === app.currentContactId) return close();
     void app.selectContact(id);
   });
   // A disabled or hidden button can briefly leave focus on the document.
@@ -419,6 +434,7 @@ export function bindSavedSearch(app) {
     if (!dialog.open) close();
   });
   app.savedSearch = {
+    open,
     close,
     changed,
     contactsChanged() {

@@ -1,7 +1,8 @@
 // Core DOM event bindings for the inbox, composer, attachments and message list.
 
+import { bindViewingInterruptions } from '../read-receipts.js?v=20261226-receipts';
 import { ignoreShortcut } from './keyboard.js';
-import { bindSavedSearch } from './saved-search.js?v=20261226-match';
+import { bindSavedSearch } from './saved-search.js?v=20261226-search-actions';
 import { observeComposer } from './composer-layout.js?v=20261220-composer';
 import { changePreview } from './conversation-scroll.js?v=20261220-history';
 
@@ -45,6 +46,7 @@ export const eventsMethods = {
   // Bind UI events
   bindEvents() {
     bindSavedSearch(this);
+    bindViewingInterruptions(() => this.viewedMessageTracker?.interrupt());
     // Logout button
     document.getElementById('logout-button')?.addEventListener('click', () => {
       this.handleLogout();
@@ -258,9 +260,14 @@ export const eventsMethods = {
 
     // Prevent pull-to-refresh on mobile when scrolling messages
     const messagesList = document.getElementById('messages-list');
-    document.getElementById('quote-action')?.addEventListener('click', () => {
-      this.resumeQuote();
-    });
+    document
+      .getElementById('quote-action')
+      ?.addEventListener('click', (event) => {
+        // Touch WebKit can blur the button just before click. Start the
+        // lookup with focus here, then respect any move away while it loads.
+        event.currentTarget.focus({ preventScroll: true });
+        this.resumeQuote();
+      });
     document.getElementById('quote-stop')?.addEventListener('click', () => {
       this.dismissQuote();
     });

@@ -161,6 +161,20 @@ export function captureReading(app, list) {
   return { anchors, top: list.scrollTop };
 }
 
+// Rotation while a dialog covers the conversation can move the first
+// visible row on WebKit. Reuse the redraw anchors only for the same view.
+// A reader following the latest message should keep following new arrivals.
+export function rememberReading(app, list) {
+  if (!list?.clientHeight || !sameView(app)) return;
+  const view = app.reading;
+  const position = captureReading(app, list);
+  if (!position) return;
+  return () => {
+    if (view === app.reading && sameView(app) && list.clientHeight)
+      restoreReading(app, list, position);
+  };
+}
+
 export function restoreReading(app, list, position, arrival) {
   if (!position || !sameView(app)) {
     app.scrollToBottom();

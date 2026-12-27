@@ -19,6 +19,7 @@ import {
   invalidatePreparation,
   loadContacts,
   rememberDraft,
+  searchContacts,
 } from "./chats";
 
 function changeView(view: "chats" | "messages") {
@@ -29,7 +30,7 @@ function changeView(view: "chats" | "messages") {
   ++state.feedGeneration;
   ++state.linkGeneration;
   ++state.draftRevision;
-  clearTimeout(searchTimer);
+  clearTimeout(state.searchTimer);
   state.loadingChat = false;
   state.loadingList = false;
   state.loadingFeed = false;
@@ -73,6 +74,11 @@ function chatHeader() {
     : "Choose a chat to get started";
 }
 
+function restoreContacts() {
+  if (state.hasContactPage) drawContacts();
+  else void loadContacts();
+}
+
 export function showChats() {
   if (state.sending) return;
   rememberDraft();
@@ -84,8 +90,7 @@ export function showChats() {
     $("messages").replaceChildren(
       node("p", "empty", "Choose a chat to get started."),
     );
-  drawContacts();
-  if (!state.contacts.length) void loadContacts();
+  restoreContacts();
 }
 
 export async function showFeed() {
@@ -254,7 +259,7 @@ export async function selectChat(
   chatHeader();
   $<HTMLTextAreaElement>("draft").value = state.drafts.get(contact.id) || "";
   controls();
-  drawContacts();
+  restoreContacts();
   if (initial) {
     state.messages = initial.messages ?? [];
     state.messageCursor =
@@ -333,12 +338,6 @@ export async function loadMessages(older = false) {
   }
 }
 
-export let searchTimer: ReturnType<typeof setTimeout>;
-
 $<HTMLInputElement>("search").oninput = () => {
-  if (state.view !== "chats") return;
-  state.query = $<HTMLInputElement>("search").value.trim();
-  ++state.listGeneration;
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => void loadContacts(), 200);
+  searchContacts($<HTMLInputElement>("search").value.trim());
 };

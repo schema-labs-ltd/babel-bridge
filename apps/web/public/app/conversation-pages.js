@@ -1,4 +1,6 @@
 // One owner for the ordinary history pane. Topic pages manage their own cursor.
+import { checkReply, keepCached } from './message-version.js?v=20261226-quote';
+
 function compare(a, b) {
   return a.timestamp - b.timestamp || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
@@ -160,8 +162,7 @@ function runLoad(app, contactId, kind, work) {
 // clocks are independent of the text revision and include removed reactions.
 function reconcile(app, row, latest, before) {
   if (!latest || latest === row) return row;
-  const newer =
-    (row.content?.edited_at_ms || 0) > (latest.content?.edited_at_ms || 0);
+  const newer = keepCached(row, latest);
   const changed =
     latest !== before?.message ||
     (latest.translatedText ?? latest.translated_text) !== before?.translation;
@@ -270,6 +271,7 @@ export const conversationPageMethods = {
   loadMessages(contactId, full) {
     full ??= needsFullHistory(this);
     return runLoad(this, contactId, full ? 'all' : 'recent', async (load) => {
+      const reply = this.replySource;
       const snapshot = new Map(
         (this.messages.get(contactId) || []).map((message) => [
           message.id,
@@ -303,7 +305,20 @@ export const conversationPageMethods = {
           row.id,
           reconcile(this, row, latest.get(row.id), snapshot.get(row.id)),
         );
+      // A short recent page says nothing about an older quote. Only treat
+      // absence as removal within the range this request actually covered.
+      const original = reply && latest.get(reply.id);
+      const missing =
+        reply &&
+        reply.contactId === contactId &&
+        reply === this.replySource &&
+        snapshot.get(reply.id)?.message === original &&
+        !merged.has(reply.id) &&
+        (!result.hasMore || compare(reply, result.cursor) >= 0);
+      if (missing) this.invalidateReply('Message unavailable');
+      if (this.replySource) checkReply(this, merged.get(this.replySource.id));
       for (const row of cached) {
+        if (missing && row.id === reply.id) continue;
         if (
           !merged.has(row.id) &&
           (full ||
@@ -370,6 +385,7 @@ export const conversationPageMethods = {
           // A live or topic update can already sit behind our raw cursor.
           const merged = reconcile(this, row, latest);
           existing.set(row.id, merged);
+          checkReply(this, merged);
           if (merged !== latest || Object.keys(row.reactionStates || {}).length)
             refreshed = true;
         }

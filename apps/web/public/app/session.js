@@ -98,6 +98,7 @@ export const sessionMethods = {
     this.resetReading?.();
     this.cancelConversationLoad?.();
     this.authExpired = true;
+    this.invalidateReply?.('Session ended');
     this.resetAvatars?.();
     this.textSends?.clear();
     this.recentArrivals?.clear();
