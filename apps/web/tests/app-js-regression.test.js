@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { liveMessagesMethods } from '../public/app/live-messages.js';
+import { messageRenderMethods } from '../public/app/message-render.js';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -449,12 +451,7 @@ test('a history response captured before a live edit cannot restore its old text
     isReactionMessage: () => false,
     isDisplayableMessage: () => true,
   };
-  app.normalizeLoadedMessages = new Function(
-    'contactId',
-    'rawMessages',
-    'additionalReactionTargets',
-    extractMethodBody(appJs, 'normalizeLoadedMessages'),
-  );
+  app.normalizeLoadedMessages = liveMessagesMethods.normalizeLoadedMessages;
   assert.deepEqual(app.normalizeLoadedMessages('chat', [original], []), [
     edited,
   ]);
@@ -473,15 +470,8 @@ test('incoming embedded quotes reach web rendering without an original history m
         .replaceAll('>', '&gt;')
         .replaceAll('"', '&quot;'),
   };
-  app.prepareMessageForCache = new Function(
-    'message',
-    extractMethodBody(appJs, 'prepareMessageForCache'),
-  );
-  app.renderMessage = new Function(
-    'message',
-    'isMessageStarred',
-    extractMethodBody(appJs, 'renderMessage'),
-  );
+  app.prepareMessageForCache = liveMessagesMethods.prepareMessageForCache;
+  app.renderMessage = messageRenderMethods.renderMessage;
   const quote = {
     messageId: 'outside-history',
     senderName: 'Alex',
@@ -496,7 +486,7 @@ test('incoming embedded quotes reach web rendering without an original history m
     content: { type: 'text', body: 'Thanks!', reply_context: quote },
   });
   const restored = JSON.parse(JSON.stringify(message));
-  const html = app.renderMessage(restored, () => false);
+  const html = app.renderMessage(restored);
   assert.match(html, /class="quoted-sender">Alex</);
   assert.match(html, /class="quoted-text">Yep I can &lt;bring lunch&gt;</);
   assert.match(html, /data-message-id="reply"/);

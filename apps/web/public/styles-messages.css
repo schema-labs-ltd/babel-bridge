@@ -804,6 +804,19 @@
   text-overflow: ellipsis;
 }
 
+.reply-preview.reply-invalid .reply-preview-content {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.reply-preview.reply-invalid .reply-preview-sender,
+.reply-preview.reply-invalid .reply-preview-text {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .reply-preview-close {
   background: transparent;
   border: none;

@@ -5,7 +5,7 @@ import {
   placeResult,
 } from './conversation-context.js?v=20261220-quote';
 import { quoteMethods } from './conversation-quote.js?v=20261220-history';
-import { conversationPageMethods } from './conversation-pages.js?v=20261220-history';
+import { conversationPageMethods } from './conversation-pages.js?v=20261226-quote';
 import {
   captureReading,
   movedUp,
