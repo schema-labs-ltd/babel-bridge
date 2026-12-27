@@ -121,19 +121,6 @@
     font-size: 16px;
   }
 
-  /* Translation tooltip adjustments for mobile */
-  .translation-indicator .original-tooltip {
-    position: fixed;
-    bottom: auto;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    min-width: 280px;
-    max-width: calc(100vw - 40px);
-    max-height: 60vh;
-    overflow-y: auto;
-  }
-
   /* Empty state mobile */
   .empty-chat-content h2 {
     font-size: 20px;

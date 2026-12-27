@@ -1,5 +1,6 @@
 // Message list clicks, linkify, markdown, link previews, media and emoji.
 
+import { compareTranslation } from './translation-comparison.js?v=20261226-compare';
 import { changePreview } from './conversation-scroll.js?v=20261220-history';
 
 export const messageMediaMethods = {
@@ -9,21 +10,12 @@ export const messageMediaMethods = {
       return;
     }
 
-    const tooltipClose = target.closest(
-      '[data-message-action="close-translation-tooltip"]',
+    const translationIndicator = target.closest(
+      '[data-message-action="compare-translation"]',
     );
-    if (tooltipClose) {
-      event.stopPropagation();
-      tooltipClose
-        .closest('.translation-indicator')
-        ?.classList.remove('show-tooltip');
-      return;
-    }
-
-    const translationIndicator = target.closest('.translation-indicator');
     if (translationIndicator) {
       event.stopPropagation();
-      translationIndicator.classList.toggle('show-tooltip');
+      compareTranslation(this, translationIndicator);
       return;
     }
 

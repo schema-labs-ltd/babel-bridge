@@ -2,10 +2,11 @@
 @import url("styles-base.css?v=20261026-split");
 @import url("styles-contacts.css?v=20261026-split");
 @import url("styles-messages.css?v=20261226-quote");
-@import url("styles-simplified.css?v=20261103-web-conversation");
-@import url("styles-responsive.css?v=20261220-composer");
+@import url("styles-simplified.css?v=20261226-compare");
+@import url("styles-responsive.css?v=20261226-compare");
 @import url("styles-menus.css?v=20261226-search-actions");
 @import url("styles-workspace.css?v=20261220-quote");
 @import url("styles-command-palette.css?v=20261103-web-conversation");
-@import url("styles-features.css?v=20261103-web-conversation");
+@import url("styles-features.css?v=20261226-compare");
 @import url("styles-saved-search.css?v=20261226-match");
+@import url("styles-translation-comparison.css?v=20261226-compare");

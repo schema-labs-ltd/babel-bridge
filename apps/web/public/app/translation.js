@@ -12,7 +12,7 @@ import {
   sameSource,
   sourceFor,
   translationTarget,
-} from './translation-batch.js?v=20261220-batch';
+} from './translation-batch.js?v=20261226-compare';
 
 export const translationMethods = {
   ...batchMethods,
@@ -199,6 +199,7 @@ export const translationMethods = {
       }
 
       this.savedSearch?.changed(messageId);
+      this.translationComparison?.changed(messageId);
       // Update the local message with translation
       message.translated_text = result.translatedText;
       message.translatedText = result.translatedText;
