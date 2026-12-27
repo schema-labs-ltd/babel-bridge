@@ -107,7 +107,7 @@ struct MessageBubble: View {
                             .accessibilityLabel("Emoji: \(emoji)")
                     } else if usesInlineText {
                         CompactMessageLayout {
-                            Text(MessageTextLinkifier.attributedString(from: showAlternate ? (message.alternateText ?? message.displayText) : message.displayText))
+                            Text(MessageTextLinkifier.attributedString(from: textChoice.text))
                                 .font(.body)
                                 .textSelection(.enabled)
                             messageMetadata
@@ -115,7 +115,7 @@ struct MessageBubble: View {
                     } else if albumMessages.count > 1 {
                         PhotoAlbumGrid(
                             messages: albumMessages,
-                            showAlternate: showAlternate,
+                            caption: textChoice.copyText,
                             images: albumImages,
                             loadingIDs: albumLoadingIDs,
                             failedIDs: albumFailedIDs,
@@ -126,7 +126,7 @@ struct MessageBubble: View {
                     } else {
                         RichMessageContentView(
                             message: message,
-                            displayText: showAlternate ? (message.alternateText ?? message.displayText) : message.displayText,
+                            displayText: textChoice.text,
                             image: image,
                             mediaURL: mediaURL,
                             isLoading: mediaIsLoading,
