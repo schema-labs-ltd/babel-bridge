@@ -1,5 +1,6 @@
 // Sending messages, images and reactions.
 
+import { replyChange } from './message-version.js?v=20261226-quote';
 import {
   simulateTranslation,
   upsertDraft,
@@ -154,6 +155,18 @@ export const sendingMethods = {
     this.textSends ??= new Map();
     this.textSends.set(contactId, operation);
     const active = () => this.textSendFor(contactId) === operation;
+    const source = this.replySource;
+    const retired = new Error('Quoted message changed');
+    const canQuote = () => {
+      if (!source) return true;
+      if (source.invalidated) return false;
+      const row = this.messages
+        .get(contactId)
+        ?.find((entry) => entry.id === source.id);
+      // An active older quote can be outside a partial refresh. Once we
+      // navigate away, require the original row to still be verifiable.
+      return row ? !replyChange(source, row) : this.replySource === source;
+    };
     const uncertain =
       'Couldn’t confirm delivery. Check this chat before retrying.';
     let confirmed = false;
@@ -180,6 +193,9 @@ export const sendingMethods = {
         body: JSON.stringify(requestBody),
         beforeSend() {
           if (!active()) throw new Error('Session changed');
+          // Hashing the send body is asynchronous. Preserve a confirmed
+          // choice across navigation, but never dispatch a stale source.
+          if (!canQuote()) throw retired;
         },
       });
 
@@ -314,7 +330,14 @@ export const sendingMethods = {
       if (result.originalFollowUpError)
         operation.notice =
           'Translation sent. Check the chat for the original before sending it again.';
-    } catch {
+    } catch (error) {
+      if (error === retired) {
+        if (source === this.replySource)
+          this.invalidateReply('Message changed');
+        else if (!this.replyInvalidated || this.currentContactId !== contactId)
+          operation.notice = 'Message not sent. Choose a reply again.';
+        return;
+      }
       operation.notice = confirmed
         ? 'Message sent. Refresh to see the latest messages.'
         : uncertain;

@@ -1,6 +1,7 @@
 // Rendering a single message bubble.
 
 import { isMessageStarred } from '../app-state.js?v=20261103-web-conversation';
+import { removed } from './message-version.js?v=20261226-quote';
 
 export const messageRenderMethods = {
   // Render a single message
@@ -95,14 +96,16 @@ export const messageRenderMethods = {
     `;
 
     // Reply button
-    const replyButton = `
+    const replyButton = removed(message)
+      ? ''
+      : `
       <button class="message-action-btn" type="button" data-message-action="reply" data-message-id="${messageIdAttr}" title="Reply">
         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/></svg>
       </button>
     `;
 
     // AI Reply button (only for incoming messages with text content)
-    const canAIReply = !isOutgoing && hasText;
+    const canAIReply = !isOutgoing && hasText && !removed(message);
     const aiReplyButton = canAIReply
       ? `
       <button class="message-action-btn ai-reply-btn" 

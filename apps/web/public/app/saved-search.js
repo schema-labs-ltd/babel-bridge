@@ -4,8 +4,9 @@ import {
   checkContext,
   checkPage,
   contextTarget,
+  splitMatch,
   readSaved,
-} from './saved-search-data.js?v=20261221-search';
+} from './saved-search-data.js?v=20261226-match';
 
 const labels = {
   original: 'Original',
@@ -36,30 +37,43 @@ function node(tag, text, style) {
   return item;
 }
 
-function hitButton(hit, name) {
+// Build only text nodes, even when the search phrase or message looks like HTML.
+function highlighted(tag, text, query, style) {
+  const parts = query && splitMatch(text, query);
+  if (!parts) return node(tag, text, style);
+  const [before, match, after] = parts;
+  const item = node(tag, '', style);
+  item.append(before, node('mark', match), after);
+  return item;
+}
+
+function hitButton(hit, name, query) {
   const button = node('button', '', 'saved-hit');
   button.type = 'button';
   button.append(
     node('strong', name),
-    node('span', hit.excerpt, 'saved-excerpt'),
+    highlighted('span', hit.excerpt, query, 'saved-excerpt'),
     node('small', labels[hit.source] + ' · ' + when.format(hit.timestamp)),
   );
   return button;
 }
 
-function messageLine(row, name, selected) {
+function messageLine(row, name, query) {
   const line = node('article', '');
   const speaker = row.isFromMe ? 'You' : row.senderName || name;
   line.append(node('strong', speaker));
-  if (selected) {
+  if (query) {
     line.setAttribute('aria-current', 'true');
     line.tabIndex = -1;
     line.append(node('span', 'Match', 'saved-match'));
   }
   if (row.kind !== 'text') line.append(node('small', media[row.kind]));
-  if (row.originalText) line.append(node('p', row.originalText));
+  if (row.originalText) line.append(highlighted('p', row.originalText, query));
   if (row.translatedText && row.translatedText !== row.originalText)
-    line.append(node('small', 'Translation'), node('p', row.translatedText));
+    line.append(
+      node('small', 'Translation'),
+      highlighted('p', row.translatedText, query, 'saved-translation'),
+    );
   line.append(node('small', when.format(row.timestamp)));
   return line;
 }
@@ -173,27 +187,46 @@ export function bindSavedSearch(app) {
     if (!id || ids.has(id) || selected?.neighbors.has(id)) return stale();
     request?.changes.add(id);
   }
-  // The saved pixel offset still wins if the row is in view. Wrapping
-  // changes the heights of earlier rows when rotating the device.
-  function keepInView() {
+  // A long original can put the matching translation far outside the pane.
+  // On rotation, follow the phrase only if the reader hasn't scrolled away.
+  context.addEventListener('scroll', () => {
+    if (
+      !selected?.anchor ||
+      selected.width !== context.clientWidth ||
+      selected.height !== context.clientHeight
+    )
+      return;
+    const view = context.getBoundingClientRect();
+    const row = selected.anchor.getBoundingClientRect();
+    selected.follow = row.bottom > view.top && row.top < view.bottom;
+  });
+  function keepInView(opening = false) {
     if (!dialog.open) return;
     const list = selected ? context : results;
-    const item = selected
-      ? context.querySelector('[aria-current]')
-      : document.activeElement;
-    if (item?.parentElement !== list) return;
+    const item = selected ? selected.anchor : document.activeElement;
+    if (!item || !list.contains(item)) return;
+    if (selected) {
+      selected.width = list.clientWidth;
+      selected.height = list.clientHeight;
+      if (!selected.follow) return;
+    }
     const view = list.getBoundingClientRect();
     const row = item.getBoundingClientRect();
     const visible =
       Math.min(view.bottom, row.bottom) - Math.max(view.top, row.top);
-    if (visible < Math.min(44, view.height, row.height))
-      item.scrollIntoView({ block: 'center' });
+    // Preserve the saved offset in the list unless the result is out of view.
+    const needed = selected ? row.height : Math.min(44, row.height);
+    if (opening || visible + 0.5 < Math.min(needed, view.height))
+      item.scrollIntoView({
+        block: row.height > view.height ? 'start' : 'center',
+      });
   }
+  const resized = () => keepInView();
   if (typeof ResizeObserver !== 'undefined') {
-    const observer = new ResizeObserver(keepInView);
+    const observer = new ResizeObserver(resized);
     observer.observe(results);
     observer.observe(context);
-  } else window.addEventListener('resize', keepInView);
+  } else window.addEventListener('resize', resized);
 
   function backToResults() {
     if (!selected) return close();
@@ -244,7 +277,7 @@ export function bindSavedSearch(app) {
           return stale();
         const name = app.getContactDisplayName(contact(target.contactId));
         const lines = data.messages.map((m) =>
-          messageLine(m, name, m.messageId === target.messageId),
+          messageLine(m, name, m.messageId === target.messageId ? query : ''),
         );
         selected.neighbors = new Set(data.messages.map((m) => m.messageId));
         context.append(...lines);
@@ -257,8 +290,18 @@ export function bindSavedSearch(app) {
         status.textContent = name + ' · Saved messages';
         chat.hidden = false;
         const match = context.querySelector('[aria-current]');
-        match.scrollIntoView({ block: 'center' });
+        const translated = ['translation', 'translatedCaption'].includes(
+          selected.hit.source,
+        );
+        // Prefer the field from the result. The translation may have changed
+        // since the search, and identical fields are only displayed once.
+        selected.anchor =
+          (translated && match.querySelector('.saved-translation mark')) ||
+          match.querySelector('mark') ||
+          match;
+        selected.follow = true;
         match.focus({ preventScroll: true });
+        keepInView(true);
       } else {
         checkPage(data, cursor, ids);
         if (
@@ -271,6 +314,7 @@ export function bindSavedSearch(app) {
           const button = hitButton(
             hit,
             app.getContactDisplayName(contact(hit.contactId)),
+            query,
           );
           button.addEventListener('click', () => {
             if (!ready() || !results.contains(button)) return;

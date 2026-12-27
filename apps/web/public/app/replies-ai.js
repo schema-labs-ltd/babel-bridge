@@ -1,5 +1,11 @@
 // Reply targeting, the send button and AI compose and reply.
 
+import {
+  removed,
+  replyChange,
+  replySource,
+} from './message-version.js?v=20261226-quote';
+import { textPreview } from './text-preview.js?v=20261226-unicode';
 import { suggestDemoReply } from '../app-state.js?v=20261103-web-conversation';
 
 // Each generation owns one input, quote, visit and session. Cancelling a
@@ -55,7 +61,11 @@ function demoDraft(app, message) {
 export const repliesAiMethods = {
   // Set reply state for a message
   setReplyTo(message) {
+    const source = replySource(message, this.currentContactId);
+    if (source.contactId !== this.currentContactId || removed(message)) return;
     this.cancelAiDraft?.();
+    this.replyInvalidated = null;
+    this.replySource = source;
     const content = message.content;
     const isFromMe = Boolean(message.isFromMe || message.is_from_me);
 
@@ -82,11 +92,6 @@ export const repliesAiMethods = {
         break;
       default:
         previewText = '[ Message ]';
-    }
-
-    // Truncate long messages
-    if (previewText.length > 100) {
-      previewText = previewText.substring(0, 100) + '...';
     }
 
     // Get sender name
@@ -119,7 +124,7 @@ export const repliesAiMethods = {
       messageId: message.id,
       senderJid: senderJid,
       senderName: senderName,
-      text: previewText,
+      text: textPreview(previewText, 100),
       isFromMe: isFromMe,
       imageData: imageData,
       imageType: imageType,
@@ -131,9 +136,22 @@ export const repliesAiMethods = {
     document.getElementById('message-input').focus();
   },
 
-  // Clear reply state
+  invalidateReply(reason) {
+    if (!this.replyingTo) return;
+    if (this.replySource) this.replySource.invalidated = true;
+    this.replySource = null;
+    this.replyInvalidated = reason;
+    this.replyingTo = null;
+    this.replyVisit = Symbol();
+    this.cancelAiDraft?.();
+    this.updateReplyPreview();
+  },
+
+  // Only a deliberate cancellation or new selection releases an invalid reply.
   clearReply() {
     this.cancelAiDraft?.();
+    this.replyInvalidated = null;
+    this.replySource = null;
     this.replyVisit = Symbol();
     this.replyingTo = null;
     this.updateReplyPreview();
@@ -145,13 +163,18 @@ export const repliesAiMethods = {
     const previewContainer = document.getElementById('reply-preview');
     if (!previewContainer) return;
 
-    if (this.replyingTo) {
-      const senderEl = previewContainer.querySelector('.reply-preview-sender');
-      const textEl = previewContainer.querySelector('.reply-preview-text');
-
-      if (senderEl) senderEl.textContent = this.replyingTo.senderName;
-      if (textEl) textEl.textContent = this.replyingTo.text;
-
+    const senderEl = previewContainer.querySelector('.reply-preview-sender');
+    const textEl = previewContainer.querySelector('.reply-preview-text');
+    const reason = this.replyInvalidated;
+    if (senderEl)
+      senderEl.textContent = reason || this.replyingTo?.senderName || '';
+    if (textEl)
+      textEl.textContent = reason
+        ? 'Choose Reply again or cancel this reply.'
+        : this.replyingTo?.text || '';
+    if (reason) previewContainer.classList.add('reply-invalid');
+    else previewContainer.classList.remove('reply-invalid');
+    if (this.replyingTo || reason) {
       previewContainer.classList.remove('hidden');
     } else {
       previewContainer.classList.add('hidden');
@@ -276,8 +299,8 @@ export const repliesAiMethods = {
     const source = () =>
       this.messages.get(contactId)?.find((m) => m.id === messageId);
     const message = source();
-    if (!message) return;
-    const edit = message.content?.edited_at_ms;
+    if (!message || removed(message)) return;
+    const original = replySource(message, contactId);
     const input = document.getElementById('message-input');
     const button = Array.from(
       document.querySelectorAll('#messages-list .ai-reply-btn'),
@@ -286,7 +309,7 @@ export const repliesAiMethods = {
     const currentSource = () => {
       if (!ownsDraft(this, request)) return null;
       const current = source();
-      return current?.content?.edited_at_ms === edit ? current : null;
+      return current && !replyChange(original, current) ? current : null;
     };
     try {
       let text;

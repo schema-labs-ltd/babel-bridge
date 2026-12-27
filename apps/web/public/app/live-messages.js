@@ -1,5 +1,6 @@
 // Incoming message handling: reactions, notifications, typing and contact list updates.
 
+import { keepCached, removed } from './message-version.js?v=20261226-quote';
 import { recordArrival, notifyArrival } from './live-arrivals.js';
 
 export const liveMessagesMethods = {
@@ -150,10 +151,7 @@ export const liveMessagesMethods = {
     );
     for (let message of rawMessages || []) {
       const current = cached.get(message.id);
-      if (
-        (current?.content?.edited_at_ms || 0) >
-        (message.content?.edited_at_ms || 0)
-      ) {
+      if (keepCached(current, message)) {
         if (message.reactionStates) this.mergeReactionClocks(current, message);
         message = current;
       }
@@ -218,6 +216,10 @@ export const liveMessagesMethods = {
     }
 
     const messages = this.messages.get(message.contactId);
+    if (removed(message) && messages.some((row) => row.id === message.id)) {
+      this.handleMessageUpdate(message);
+      return;
+    }
     // A replay is not another unread message or a new typing event.
     // Edits, translations and delivery updates have their own socket events.
     const incoming = !message.isFromMe && !message.is_from_me;

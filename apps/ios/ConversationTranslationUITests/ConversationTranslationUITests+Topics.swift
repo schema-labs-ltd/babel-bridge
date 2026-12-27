@@ -3,6 +3,40 @@ import UIKit
 import XCTest
 
 extension ConversationTranslationUITests {
+    func testSavedMessageSearchPreviewsContextThenOpensTheChat() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-demoUnifiedFeed"]
+        app.launch()
+        let chats = app.buttons["Chats"].firstMatch
+        XCTAssertTrue(chats.waitForExistence(timeout: 10))
+        chats.tap()
+        let search = app.named("saved-search-launch")
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        search.tap()
+        let input = app.named("saved-search-input")
+        XCTAssertTrue(input.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let intro = app.named("saved-search-introduction")
+        XCTAssertTrue(intro.waitForExistence(timeout: 5))
+        let empty = XCTAttachment(screenshot: intro.screenshot())
+        empty.name = "Search saved messages before entering a phrase"
+        empty.lifetime = .keepAlways
+        add(empty)
+        input.tap()
+        input.typeText("colours")
+        XCTAssertFalse(app.named("saved-search-hit").exists)
+        app.named("saved-search-submit").tap()
+        let result = app.named("saved-search-hit")
+        XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        result.tap()
+        XCTAssertTrue(app.named("saved-search-match").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.named("The new draft is ready.").waitForExistence(timeout: 5))
+        let open = app.named("saved-search-open-chat")
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        open.tap()
+        XCTAssertTrue(open.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Could you take a look at the colours?"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testOutgoingMessageShowsSavedTopicInItsMenu() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-demoTopics", "-demoOutgoingTopic"]

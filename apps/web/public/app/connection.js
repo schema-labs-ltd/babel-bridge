@@ -1,7 +1,11 @@
 // Viewport, WebSocket connection, live status and QR linking.
 
 import { markArrivalsViewed } from './live-arrivals.js';
-import { reconnectDelay, mergeMessageUpdate } from '../send-recovery.js';
+import { checkReply } from './message-version.js?v=20261226-quote';
+import {
+  reconnectDelay,
+  mergeMessageUpdate,
+} from '../send-recovery.js?v=20261226-quote';
 import { calculateViewportLayout } from '../viewport.js?v=20260616-reactions-ui';
 
 export const connectionMethods = {
@@ -99,6 +103,7 @@ export const connectionMethods = {
         this.topics?.reset();
         this.resetAvatars?.();
         this.currentContactId = null;
+        this.clearReply?.();
         this.composerSession = Symbol();
         this.textSends?.clear();
         this.recentArrivals?.clear();
@@ -285,10 +290,16 @@ export const connectionMethods = {
     if (this.liveRecoveryRunning) this.liveRecoveryPending = true;
     this.prepareMessageForCache(message);
     this.topics?.update(message);
-    this.messages.set(
-      message.contactId,
-      mergeMessageUpdate(this.messages.get(message.contactId) || [], message),
+    const rows = mergeMessageUpdate(
+      this.messages.get(message.contactId) || [],
+      message,
     );
+    this.messages.set(message.contactId, rows);
+    if (this.replySource?.id === message.id)
+      checkReply(
+        this,
+        rows.find((row) => row.id === message.id),
+      );
     this.scheduleRenderContacts();
     if (this.currentContactId === message.contactId)
       this.refreshCurrentConversationView();

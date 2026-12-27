@@ -74,7 +74,7 @@ export default `
                     sending.
                   </p>
                   <div id="reply-preview" class="reply-preview hidden">
-                    <div class="reply-preview-content">
+                    <div class="reply-preview-content" role="status">
                       <span class="reply-preview-sender">Name</span>
                       <span class="reply-preview-text">Message text...</span>
                     </div>

@@ -137,3 +137,17 @@ export async function readSaved(app, signal, path, body) {
   if (!data) throw new Error('Invalid response');
   return data;
 }
+
+// Use the first literal, case-insensitive Unicode match just as the server
+// does. Slicing a lowercased copy can shift the offsets in the original.
+export function splitMatch(text, query) {
+  if (!query) return null;
+  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = new RegExp(literal, 'iu').exec(text);
+  if (!match) return null;
+  return [
+    text.slice(0, match.index),
+    match[0],
+    text.slice(match.index + match[0].length),
+  ];
+}

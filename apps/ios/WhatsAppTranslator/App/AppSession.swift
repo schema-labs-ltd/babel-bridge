@@ -95,6 +95,8 @@ final class AppSession {
     let preferences: AppPreferencesStore
     let appIcons = AppIconController()
     var readReceiptCovers: Set<UUID> = []
+    // Each Mac window can have its own read-only saved search sheet.
+    @ObservationIgnored var savedSearchObservers: [UUID: (String?) -> Void] = [:]
     var viewedReceiptMessageIDs: Set<String> = []
     /// Messages that arrived over the live connection, per chat, so a conversation can tell them
     /// from history pages and refreshes whatever their timestamps.

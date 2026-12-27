@@ -2,6 +2,7 @@ import {
   $,
   act,
   call,
+  clearError,
   dateLabel,
   displayName,
   error,
@@ -15,6 +16,7 @@ import { messageAction } from "./compose";
 
 export function drawContacts() {
   const list = $("chat-list");
+  list.setAttribute("aria-busy", String(state.loadingList));
   list.replaceChildren();
   if (!state.contacts.length)
     list.append(
@@ -23,9 +25,11 @@ export function drawContacts() {
         "empty",
         state.loadingList
           ? "Finding your conversations…"
-          : state.query
-            ? "No conversations match your search."
-            : "No conversations here yet.",
+          : !state.hasContactPage
+            ? "Conversations unavailable. Refresh to try again."
+            : state.query
+              ? "No conversations match your search."
+              : "No conversations here yet.",
       ),
     );
   for (const contact of state.contacts) {
@@ -62,15 +66,43 @@ export function drawContacts() {
   ($("more-chats") as HTMLButtonElement).disabled = state.loadingList;
 }
 
+const retryContacts = () => loadContacts();
+const retryMoreContacts = () => loadContacts(true);
+
+function clearContactError() {
+  if (state.retry === retryContacts || state.retry === retryMoreContacts)
+    clearError();
+}
+
+function resetContacts() {
+  clearContactError();
+  state.hasContactPage = false;
+  state.contacts = [];
+  state.chatCursor = null;
+  $("count").textContent = "—";
+}
+
+export function searchContacts(query: string) {
+  if (state.view !== "chats" || query === state.query) return;
+  state.query = query;
+  ++state.listGeneration;
+  clearTimeout(state.searchTimer);
+  // The old cursor and rows belong to a different query, even before
+  // the next list_contacts request starts.
+  resetContacts();
+  state.loadingList = true;
+  drawContacts();
+  state.searchTimer = window.setTimeout(() => void loadContacts(), 200);
+}
+
 export async function loadContacts(append = false) {
   if (state.view !== "chats") return;
   if (append && (state.loadingList || state.chatCursor === null)) return;
+  clearTimeout(state.searchTimer);
   const generation = ++state.listGeneration;
   state.loadingList = true;
-  if (!append) {
-    state.contacts = [];
-    state.chatCursor = null;
-  }
+  if (append) clearContactError();
+  else resetContacts();
   drawContacts();
   try {
     const result = await call("list_contacts", {
@@ -81,6 +113,7 @@ export async function loadContacts(append = false) {
       ...(append ? { cursor: state.chatCursor } : {}),
     });
     if (generation !== state.listGeneration) return;
+    state.hasContactPage = true;
     state.contacts = append
       ? [
           ...new Map(
@@ -98,13 +131,19 @@ export async function loadContacts(append = false) {
     );
   } catch (reason) {
     if (generation === state.listGeneration)
-      error(reason, () => loadContacts(append));
+      error(reason, append ? retryMoreContacts : retryContacts);
   } finally {
     if (generation === state.listGeneration) {
       state.loadingList = false;
       drawContacts();
     }
   }
+}
+
+export function quoteText(message: NonNullable<typeof state.reply>) {
+  return (
+    message.text || message.originalText || `[${message.contentType} message]`
+  );
 }
 
 export function controls() {
@@ -121,8 +160,7 @@ export function controls() {
     !$<HTMLTextAreaElement>("draft").value.trim();
   $("reply").hidden = !selected || !state.reply;
   $("feed-note").hidden = state.view !== "messages";
-  $("reply-text").textContent =
-    state.reply?.text || state.reply?.originalText || "Message";
+  $("reply-text").textContent = state.reply ? quoteText(state.reply) : "";
 }
 
 export function drawMessages(scroll = false) {
@@ -221,6 +259,7 @@ export function drawMessages(scroll = false) {
       reply.disabled = state.sending;
       reply.onclick = () => {
         state.reply = message;
+        ++state.draftRevision;
         invalidatePreparation();
         controls();
         $("draft").focus();
@@ -257,7 +296,15 @@ export function drawMessages(scroll = false) {
 
 export function invalidatePreparation() {
   if (state.sending) return;
+  // An edit can supersede a pending preview, but not an unrelated action.
+  if (state.preparing === state.actionGeneration) {
+    ++state.actionGeneration;
+    state.busy = false;
+  }
+  state.preparing = null;
   state.prepared = null;
+  $("confirm-quote").textContent = "";
+  $("confirm-reply").hidden = true;
   state.idempotencyKey = "";
   $<HTMLDialogElement>("confirmation").close();
 }

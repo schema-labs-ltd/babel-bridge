@@ -195,6 +195,28 @@ test("narrow chat navigation preserves drafts and cancelling review sends nothin
 
 test.describe("read-only connection", () => {
   test.use({ readOnly: true });
+  test("returning to Chats completes a search without writing to a conversation", async ({
+    ui,
+    page,
+  }) => {
+    await expect(
+      ui.getByRole("button", { name: "Open chat with Lucía" }),
+    ).toBeVisible();
+    await ui.getByRole("searchbox").evaluate((input: HTMLInputElement) => {
+      input.value = "Family";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      document
+        .querySelector<HTMLButtonElement>('[data-view="messages"]')!
+        .click();
+    });
+    await expect(ui.locator(".feed-item").first()).toBeVisible();
+    await ui.getByRole("button", { name: "Chats", exact: true }).click();
+    await expect(ui.getByRole("searchbox")).toHaveValue("Family");
+    await expect(ui.locator(".row-name")).toHaveText(["Family"]);
+    await expect(ui.locator("#count")).toHaveText("1");
+    expect(await writes(page)).toEqual([]);
+  });
+
   test("a chat can be read without offering send or reaction actions", async ({
     ui,
     page,

@@ -368,3 +368,82 @@ test('a confirmed translation with a failed follow-up keeps a scoped notice and 
   assert.match(notice.querySelector('span').textContent, /Translation sent/);
   assert.equal(app.messages.get('first').length, 1);
 });
+
+test('an edit before dispatch cancels a pending send even if the warning is dismissed', async (t) => {
+  const { app, calls, input, notice, effects } = fixture(t);
+  const source = {
+    id: 'source',
+    contactId: 'first',
+    content: { type: 'text', body: 'old' },
+  };
+  app.messages.set('first', [source]);
+  app.setReplyTo(source);
+  const pending = app.sendMessage();
+  app.invalidateReply('Message edited');
+  app.clearReply();
+  assert.throws(
+    () => calls[0].beforeSend(),
+    (error) => {
+      calls[0].fail(error);
+      return error.message === 'Quoted message changed';
+    },
+  );
+  await pending;
+  assert.equal(input.value, 'First draft');
+  assert.match(notice.querySelector('span').textContent, /not sent/);
+  assert.deepEqual(effects, []);
+});
+
+test('an already dispatched send completes without clearing a reselected quote', async (t) => {
+  const { app, calls, input } = fixture(t);
+  const source = {
+    id: 'source',
+    contactId: 'first',
+    content: { type: 'text', body: 'old' },
+  };
+  app.messages.set('first', [source]);
+  app.setReplyTo(source);
+  const pending = app.sendMessage();
+  calls[0].beforeSend();
+  app.invalidateReply('Message edited');
+  app.setReplyTo({
+    ...source,
+    content: { type: 'text', body: 'new', edited_at_ms: 2 },
+  });
+  calls[0].ok('sent');
+  await pending;
+  assert.equal(input.value, 'First draft');
+  assert.equal(app.replyingTo.text, 'new');
+  assert.equal(
+    app.messages.get('first').find((m) => m.id === 'sent').replyContext.text,
+    'old',
+  );
+  assert.equal(app.textSends.size, 0);
+});
+
+test('a delayed dispatch cannot reuse a missing source after leaving its chat', async (t) => {
+  const { app, calls, visit, effects } = fixture(t);
+  const source = {
+    id: 'source',
+    contactId: 'first',
+    timestamp: 5,
+    content: { type: 'text', body: 'old' },
+  };
+  app.messages.set('first', [source]);
+  app.setReplyTo(source);
+  const pending = app.sendMessage();
+  visit('second');
+  app.messages.set('first', []);
+  assert.throws(
+    () => calls[0].beforeSend(),
+    (error) => {
+      calls[0].fail(error);
+      return error.message === 'Quoted message changed';
+    },
+  );
+  await pending;
+  assert.deepEqual(effects, []);
+  assert.match(app.textSendFor('first').notice, /not sent/);
+  assert.equal(app.currentContactId, 'second');
+  assert.equal(app.replyInvalidated, null);
+});

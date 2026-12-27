@@ -45,14 +45,24 @@ export const composerAssistMethods = {
   },
 
   replyOnlyBlocked() {
-    return !canSendInConversation(
-      this.conversationSettingsClient.get(this.currentContactId),
-      this.replyingTo,
+    return (
+      Boolean(this.replyInvalidated) ||
+      !canSendInConversation(
+        this.conversationSettingsClient.get(this.currentContactId),
+        this.replyingTo,
+      )
     );
   },
 
   updateReplyOnlyControls() {
+    this.voiceRecording?.check();
     const blocked = this.replyOnlyBlocked();
+    const canEdit =
+      this.replyInvalidated &&
+      canSendInConversation(
+        this.conversationSettingsClient.get(this.currentContactId),
+        null,
+      );
     const uploading = this.ownsComposerTarget(this.photoUpload);
     for (const id of [
       'message-input',
@@ -65,7 +75,8 @@ export const composerAssistMethods = {
       const control = document.getElementById(id);
       if (control)
         control.disabled =
-          blocked ||
+          (blocked &&
+            !(canEdit && (id === 'message-input' || id === 'emoji-button'))) ||
           (this.aiDraft?.kind === 'compose' &&
             (id === 'message-input' ||
               id === 'emoji-button' ||
@@ -76,7 +87,7 @@ export const composerAssistMethods = {
     }
     this.updateSendButton?.();
     const hint = document.getElementById('reply-only-hint');
-    if (hint) hint.hidden = !blocked;
+    if (hint) hint.hidden = !blocked || Boolean(canEdit);
   },
 
   renderComposerAssist() {

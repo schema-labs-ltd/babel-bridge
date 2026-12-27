@@ -45,7 +45,7 @@ export type Payload = {
   finalText?: string;
   translated?: boolean;
   targetLanguage?: string;
-  replyToMessageId?: string;
+  replyToMessageId?: string | null;
 };
 
 export const app = new App(
@@ -87,8 +87,11 @@ export const state = {
   draftRevision: 0,
   send: false,
   loadingList: false,
+  hasContactPage: false,
+  searchTimer: undefined as number | undefined,
   loadingChat: false,
   busy: false,
+  preparing: null as number | null,
   sending: false,
   reply: null as Message | null,
   prepared: null as Payload | null,
